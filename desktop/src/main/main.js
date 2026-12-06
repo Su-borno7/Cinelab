@@ -20,7 +20,7 @@ const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
 
-const ACCENT = '#E0B15C';
+const ACCENT = '#E50914';
 
 let state = null;
 let extensions = null;

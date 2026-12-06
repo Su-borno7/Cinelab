@@ -33,14 +33,15 @@ A fork of [recloudstream/cloudstream](https://github.com/recloudstream/cloudstre
   detail pages, episode/season browser, ExoPlayer-based playback, downloads, subtitles.
 - **Cinelab branding** throughout (app name, icons, colours). All app icons — Android
   launcher (adaptive + themed monochrome), TV banner, Play Store listing, splash,
-  desktop installer, favicon — render the same **Première mark** (faceted champagne-gold
-  plane on warm graphite), regenerated deterministically by `tools/make_icons.py`.
-- **Redesigned interface** — warm graphite palette with a champagne-gold accent,
-  rounded Material 3 component shapes, and **Inter** as the default typeface
-  (Google Sans remains selectable); visually distinct from stock CloudStream.
-- **Première** is the default theme (warm graphite + champagne gold, matching the desktop
-  Première design); **Glass** remains available (frosted panels, full-capsule pills and a
-  warm gold aurora backdrop).
+  desktop installer, favicon — render the same **Netflix-style mark** (flat cinema-red
+  `C` on a black badge), regenerated deterministically by `tools/make_icons.py`.
+- **Redesigned interface** — Netflix-style `#141414` canvas with a flat cinema-red
+  (`#E50914`) accent, white primary text on dark-gray surfaces, rounded Material 3
+  component shapes, and **Inter** as the default typeface (Google Sans remains
+  selectable); visually distinct from stock CloudStream.
+- **Netflix** is the default theme (true near-black canvas + flat red accent, matching
+  the desktop app); **Glass** remains available (frosted panels, full-capsule pills
+  and a cinema-red aurora backdrop).
 - **In-app updater** points at `Su-borno7/Skystream` GitHub releases — installing
   `android-v*` releases delivers updates inside the app.
 - Settings → About links to this repository.
@@ -125,9 +126,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 
 ### Appearance & behaviour
 
-- Theme (**Première** default / **Dark** / **Noir** / **Linen**), **accent colour** palette
-  (defaults to champagne gold), bundled **Inter** typeface; top command bar navigation,
-  grid poster walls, editorial hero banner — visually distinct from stock CloudStream.
+- Theme (**Netflix** default / **Amoled Black** / **Linen Light**), **accent colour**
+  palette (defaults to cinema red `#E50914`), bundled **Inter** typeface; top command
+  bar navigation, grid poster walls, spotlight hero banner — visually distinct from
+  stock CloudStream.
 - **Reduce motion** (accessibility), **hardware acceleration** toggle.
 - Default quality (Auto / Highest / Lowest), skip-intro seconds, autoplay next episode,
   remember position.

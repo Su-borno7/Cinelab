@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="colorPrimary">#E0B15C</color>
+    <color name="colorPrimary">#E50914</color>
     <color name="colorPrimarySecond">@color/colorPrimary</color>
-    <color name="colorSearch">#252119</color> <!--#3444D1 @color/itemBackground-->
-    <color name="colorOngoing">#F53B66</color> <!--FF8181-->
-    <color name="colorPrimaryDark">#141110</color>
-    <color name="colorAccent">#E0B15C</color> <!-- 818fff-->
+    <color name="colorSearch">#2F2F2F</color> <!-- Netflix search-field gray -->
+    <color name="colorOngoing">#E50914</color> <!-- Netflix red -->
+    <color name="colorPrimaryDark">#141414</color>
+    <color name="colorAccent">#E50914</color>
 
-    <color name="primaryGrayBackground">#1D1A16</color> <!--0f0f10 0E0E10 303135 2B2C30-->
-    <color name="primaryBlackBackground">#141110</color> <!--1C1C20 191a1f 19181E 202125 1C1C20-->
-    <color name="iconGrayBackground">#1A1714</color> <!--141419 202125-->
-    <color name="boxItemBackground">#1D1A16</color> <!-- 17171B 1B1B20-->
+    <color name="primaryGrayBackground">#181818</color> <!-- Netflix surface -->
+    <color name="primaryBlackBackground">#141414</color> <!-- Netflix canvas -->
+    <color name="iconGrayBackground">#141414</color> <!-- status bar matches canvas -->
+    <color name="boxItemBackground">#1F1F1F</color> <!-- Netflix card gray -->
 
-    <color name="textColor">#EDE3D0</color> <!--FFF-->
-    <color name="grayTextColor">#A99B86</color> <!-- 5e5f62-->
-    <color name="grayShimmer">#DCDCDC</color> <!-- 5e5f62-->
+    <color name="textColor">#FFFFFF</color> <!-- Netflix primary text -->
+    <color name="grayTextColor">#B3B3B3</color> <!-- Netflix secondary text -->
+    <color name="grayShimmer">#8C8C8C</color>
 
     <color name="searchColorTransparent">#1AFFFFFF</color> <!--DADADA-->
     <color name="transparent">#00000000</color>
@@ -26,32 +26,32 @@
 
     <color name="whiteText">#FFF</color>
     <color name="blackText">#000</color>
-    <color name="skyContrast">#231806</color>
-    <!-- Glass theme (frosted deep-space glassmorphism) -->
-    <color name="glassBlackBg">#CC141110</color>
-    <color name="glassGrayBg">#CC1D1A16</color>
-    <color name="glassIconGrayBg">#CC252119</color>
-    <color name="glassBoxItemBg">#C4322D24</color>
-    <color name="glassTextColor">#EDE3D0</color>
-    <color name="glassGrayTextColor">#A99B86</color>
+    <color name="skyContrast">#FFFFFF</color> <!-- white on Netflix red -->
+    <!-- Glass theme (frosted dark gray, Netflix backdrop) -->
+    <color name="glassBlackBg">#CC141414</color>
+    <color name="glassGrayBg">#CC181818</color>
+    <color name="glassIconGrayBg">#CC1F1F1F</color>
+    <color name="glassBoxItemBg">#CC2B2B2B</color>
+    <color name="glassTextColor">#FFFFFF</color>
+    <color name="glassGrayTextColor">#B3B3B3</color>
 
     <color name="progressBackgroundColor">#1AFFFFFF</color>
 
-    <color name="dubColorText">#231806</color>
+    <color name="dubColorText">#FFFFFF</color>
     <color name="amoledModeLight">#101318</color>
 
-    <color name="dubColorBg">#E0B15C</color>
-    <color name="subColorText">#571711</color> <!--F53B66 FA3D79-->
-    <color name="subColorBg">#F53B66</color>
-    <color name="typeColorText">#E0B15C</color>
-    <color name="typeColorBg">#2A2417</color>
+    <color name="dubColorBg">#E50914</color>
+    <color name="subColorText">#FFFFFF</color>
+    <color name="subColorBg">#B81D24</color> <!-- deep red -->
+    <color name="typeColorText">#FFFFFF</color>
+    <color name="typeColorBg">#2B2B2B</color>
 
     <!--
     <color name="ratingColor">#4C3115</color>
     <color name="ratingColorBg">#FFA662</color>
     -->
 
-    <color name="adultColor">#FF6F63</color> <!-- same as sub color -->
+    <color name="adultColor">#F40612</color>
 
     <color name="video_ripple">#80FFFFFF</color>
     <color name="video_button_ripple">#32FFFFFF</color>
@@ -60,31 +60,31 @@
     <color name="darkBarTransparent">#C0121212</color>
     <color name="skipOpTransparent">#4D121212</color>
     <color name="darkBar">#121212</color>
-    <color name="videoProgress">#66B5B5B5</color> <!--66B5B5B5-->
+    <color name="videoProgress">#66FFFFFF</color>
     <!--<color name="videoCache">#663D50FA</color>--> <!--66B5B5B5-->
 
-    <color name="iconColor">#A99B86</color>
+    <color name="iconColor">#B3B3B3</color>
 
     <!-- <color name="usedStorageColor">?attr/white</color>#fff-->
     <!-- <color name="freeStorageColor">?attr/grayTextColor</color> #676767-->
 
-    <!--Première Theme (default: warm graphite backdrop, champagne gold glow, matches the desktop Première design)-->
-    <color name="skyPrimaryGrayBg">#E61D1A16</color>
-    <color name="skyPrimaryBlackBg">#181410</color>
-    <color name="skyIconGrayBg">#1D1A16</color>
-    <color name="skyBoxItemBg">#252119</color>
-    <color name="skyTextColor">#EDE3D0</color>
-    <color name="skyGrayTextColor">#A99B86</color>
-    <color name="skyIconColor">#A99B86</color>
+    <!-- Netflix Theme (default: true #141414 canvas, #181818 surfaces, flat #E50914 accent) -->
+    <color name="skyPrimaryGrayBg">#E6181818</color>
+    <color name="skyPrimaryBlackBg">#141414</color>
+    <color name="skyIconGrayBg">#141414</color>
+    <color name="skyBoxItemBg">#1F1F1F</color>
+    <color name="skyTextColor">#FFFFFF</color>
+    <color name="skyGrayTextColor">#B3B3B3</color>
+    <color name="skyIconColor">#B3B3B3</color>
 
     <!--Light Mode -->
-    <color name="lightPrimaryGrayBackground">#EDF0F7</color>
-    <color name="lightBitDarkerGrayBackground">#fff</color>
-    <color name="lightGrayBackground">#E2E6EF</color>
-    <color name="lightItemBackground">#E2E6EF</color>
-    <color name="lightTextColor">#161C26</color>
-    <color name="lightGrayTextColor">#5A6478</color>
-    <color name="lightIconColor">#5A6478</color>
+    <color name="lightPrimaryGrayBackground">#F2F2F2</color>
+    <color name="lightBitDarkerGrayBackground">#FFFFFF</color>
+    <color name="lightGrayBackground">#E3E3E3</color>
+    <color name="lightItemBackground">#E7E7E7</color>
+    <color name="lightTextColor">#141414</color>
+    <color name="lightGrayTextColor">#5E5E5E</color>
+    <color name="lightIconColor">#5E5E5E</color>
 
     <!--Dracula Theme-->
     <color name="DraculaPrimaryGrayBackground">#414450</color>

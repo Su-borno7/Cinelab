@@ -1,8 +1,9 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. Material3 -->
     <style name="AppTheme" parent="Theme.Material3.Dark.NoActionBar">
+        <!-- Netflix-style splash: flat #141414 canvas, red C mark -->
         <item name="android:windowBackground">@drawable/splash_background</item>
-        <item name="android:colorEdgeEffect">?attr/textColor</item>
+        <item name="android:colorEdgeEffect">?attr/colorPrimary</item>
 
         <item name="android:navigationBarColor">?attr/primaryBlackBackground</item>
         <item name="android:statusBarColor">?attr/iconGrayBackground</item>
@@ -129,7 +130,7 @@
         <item name="textColor">?attr/textColor</item>
     </style>
 
-    <!-- Frosted glass look: translucent deep-space surfaces over a glowing gradient backdrop -->
+    <!-- Frosted glass look: translucent dark-gray surfaces over the canvas -->
     <style name="GlassMode">
         <item name="android:windowBackground">@drawable/glass_background</item>
         <item name="primaryGrayBackground">@color/glassGrayBg</item>
@@ -190,7 +191,7 @@
         <item name="android:text">@string/quality_hd</item>
     </style>
 
-    <!-- Première backdrop: warm graphite gradient, champagne glow, umber clouds (matches the desktop Première design) -->
+    <!-- Netflix backdrop: flat #141414 canvas (same design language as the desktop app) -->
     <style name="SkyMode">
         <item name="android:windowBackground">@drawable/sky_background</item>
         <item name="primaryGrayBackground">@color/skyPrimaryGrayBg</item>

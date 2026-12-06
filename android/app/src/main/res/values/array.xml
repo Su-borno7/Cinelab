@@ -316,7 +316,7 @@
         <item>Lavender Dreams</item>
         <item>Silent Blue</item>
         <item>Glass</item>
-        <item>Première</item>
+        <item>Netflix</item>
     </string-array>
     <string-array name="themes_names_values">
         <item>AmoledLight</item>
@@ -329,7 +329,7 @@
         <item>Lavender</item>
         <item>SilentBlue</item>
         <item>Glass</item>
-        <item>Première</item>
+        <item>Netflix</item>
     </string-array>
 
     <string-array name="extension_statuses">

@@ -55,7 +55,7 @@ const state = {
 };
 
 /* ═══════════ settings ═══════════ */
-const ACCENTS = ['#E0B15C', '#C98A3F', '#B5651D', '#46C783', '#2EC4B6', '#B388E8', '#D6455B', '#38BDF8'];
+const ACCENTS = ['#E50914', '#B81D24', '#F40612', '#46C783', '#2EC4B6', '#B388E8', '#D6455B', '#38BDF8'];
 const SUBTITLE_COLORS = ['#FFFFFF', '#FBBF24', '#34D399', '#67E8F9'];
 
 async function loadSettings() {
@@ -66,8 +66,8 @@ function applySettings(s) {
   if (!s) return;
   document.documentElement.dataset.theme = s.theme || 'premiere';
   document.documentElement.dataset.reduceMotion = s.reduceMotion ? 'true' : 'false';
-  document.documentElement.style.setProperty('--accent', s.accent || '#E0B15C');
-  document.documentElement.style.setProperty('--accent-hover', shadeAccent(s.accent || '#E0B15C'));
+  document.documentElement.style.setProperty('--accent', s.accent || '#E50914');
+  document.documentElement.style.setProperty('--accent-hover', shadeAccent(s.accent || '#E50914'));
 }
 function shadeAccent(hex) {
   // lighten toward white by ~12%
@@ -1836,9 +1836,9 @@ async function renderSettings() {
 
   // ── Appearance ────────────────────────────────────────────────────────────
   const appearance = settingsCard('Appearance', 'Theme, accent and motion');
-  appearance.appendChild(settingRow('Theme', 'Première is warm graphite with champagne gold; Noir is true-black; Linen is warm paper light', (() => {
+  appearance.appendChild(settingRow('Theme', 'Netflix is near-black with the cinema-red accent; Noir is AMOLED true black; Linen is a neutral light theme', (() => {
     const seg = el('div', 'segmented');
-    for (const [value, label] of [['premiere', 'Première'], ['noir', 'Noir'], ['linen', 'Linen']]) {
+    for (const [value, label] of [['premiere', 'Netflix'], ['noir', 'Amoled Black'], ['linen', 'Linen Light']]) {
       const b = el('button', settings.theme === value ? 'active' : '', label);
       b.onclick = async () => { await patchSettings({ theme: value }); renderSettings(); };
       seg.appendChild(b);

@@ -1,31 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Glass theme backdrop: deep-space gradient with two soft aurora glows (cyan + violet) -->
+<!-- Glass theme backdrop: deep charcoal gradient with two soft cinema-red glows -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape>
             <gradient android:type="linear" android:angle="135"
-                      android:startColor="#17202F" android:endColor="#090E16" />
+                      android:startColor="#1A1A1A" android:endColor="#0A0A0A" />
         </shape>
     </item>
     <item>
         <shape>
             <gradient android:type="radial" android:gradientRadius="1400"
                       android:centerX="0.85" android:centerY="0.08"
-                      android:startColor="#57E0B15C" android:centerColor="#1FE0B15C" android:endColor="#00E0B15C" />
+                      android:startColor="#57E50914" android:centerColor="#1FE50914" android:endColor="#00E50914" />
         </shape>
     </item>
     <item>
         <shape>
             <gradient android:type="radial" android:gradientRadius="1400"
                       android:centerX="0.1" android:centerY="0.95"
-                      android:startColor="#4AB5651D" android:centerColor="#18B5651D" android:endColor="#00B5651D" />
+                      android:startColor="#4A802626" android:centerColor="#18802626" android:endColor="#00802626" />
         </shape>
     </item>
     <item>
         <shape>
             <gradient android:type="radial" android:gradientRadius="1100"
                       android:centerX="0.58" android:centerY="1.12"
-                      android:startColor="#29F472B6" android:centerColor="#0DF472B6" android:endColor="#00F472B6" />
+                      android:startColor="#29B81D24" android:centerColor="#0DB81D24" android:endColor="#00B81D24" />
         </shape>
     </item>
     <item>

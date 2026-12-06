@@ -1,66 +1,46 @@
 #!/usr/bin/env python3
 """Generates the Cinelab mark and every icon asset deterministically.
 
-Design: "Cinelab Première" — a faceted paper plane rendered in champagne
-gold on a warm-graphite badge (see docs/FEATURES.md). Replaces the old
-navy/cyan cloud logo and the navy paper-plane iteration.
+Design: "Netflix style" — a flat black badge (#141414) with a single,
+bold, flat-red (#E50914) ring-segment "C", echoing the letter-on-black
+app icons of the big streamers. No gradients, no glow, no shadows.
 
 Run from anywhere:  python3 tools/make_icons.py
 Requires: Pillow (pip install pillow)
 
-Plane geometry lives in the Android vector drawables too
-(drawable/ic_launcher_foreground_sky is a raster; the small-icon and
-wordmark vectors carry the same pathData):
+The same ring-segment geometry is carried by the Android vector drawables
+(values/drawable sky_logo_solid, ic_banner_foreground, mipmap adaptive
+icons via the 432px raster foregrounds written here):
 
-  outer facet  M8,44 L93,10 L57,88 L42,55 Z
-  right facet  M42,55 L93,10 L57,88 Z
-  kite facet   M42,55 L55,66 L49,78 Z
+  ring segment, outer radius 34, inner 18, 52° gap on the right,
+  viewport 100x100, centered on (50, 50).
 """
 import os
 import struct
+import math
+from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 
 SS = 4  # supersample factor
 
-# ── palette (Première) ──────────────────────────────────────────────
-WING   = (0xEF, 0xCE, 0x8B)   # champagne light — left facet
-BODY   = (0xC7, 0x9A, 0x4B)   # antique gold   — right facet
-KITE   = (0xFF, 0xF6, 0xDC)   # highlight      — kite facet
-BG_TOP = (0x26, 0x20, 0x1A)   # badge gradient start (warm umber)
-BG_BOT = (0x14, 0x11, 0x10)   # badge gradient end   (graphite)
-GOLD   = (0xE0, 0xB1, 0x5C)   # accent
-INK    = (0xED, 0xE3, 0xD0)   # cream text
+# ── palette (Netflix style) ────────────────────────────────────────
+RED    = (0xE5, 0x09, 0x14)   # cinema red (the only brand color)
+BLACK  = (0x14, 0x14, 0x14)   # Netflix canvas / badge
+WHITE  = (0xFF, 0xFF, 0xFF)   # wordmark / monochrome glyph
+MUTED  = (0xB3, 0xB3, 0xB3)   # secondary text on black
 
 
-def lerp(a, b, t):
-    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
-
-
-def diagonal_gradient(size, c1, c2):
-    w, h = size
-    g = Image.new("RGB", size)
-    px = g.load()
-    for y in range(h):
-        for x in range(w):
-            px[x, y] = lerp(c1, c2, (x + y) / (w - 1 + h - 1))
-    return g
-
-
-def radial_glow(size, center, radius, color, peak_alpha=90):
-    """Soft radial glow layer (RGBA) centered at `center`."""
-    w, h = size
-    glow = Image.new("RGBA", size, (0, 0, 0, 0))
-    px = glow.load()
-    cx, cy = center
-    r2 = radius * radius
-    for y in range(h):
-        dy = y - cy
-        for x in range(w):
-            d2 = (x - cx) ** 2 + dy * dy
-            if d2 < r2:
-                t = 1.0 - (d2 ** 0.5) / radius
-                px[x, y] = (color[0], color[1], color[2], int(peak_alpha * (t ** 2)))
-    return glow
+def c_polygon(cx, cy, r_out, r_in, gap_deg, steps=72):
+    """Ring-segment "C" as a single polygon (gap centered on the +x axis)."""
+    a0, a1 = gap_deg, 360 - gap_deg
+    pts = []
+    for i in range(steps + 1):
+        t = math.radians(a0 + (a1 - a0) * i / steps)
+        pts.append((cx + r_out * math.cos(t), cy + r_out * math.sin(t)))
+    for i in range(steps + 1):
+        t = math.radians(a1 - (a1 - a0) * i / steps)
+        pts.append((cx + r_in * math.cos(t), cy + r_in * math.sin(t)))
+    return pts
 
 
 def rounded_mask(size, radius_ratio=0.225):
@@ -70,50 +50,32 @@ def rounded_mask(size, radius_ratio=0.225):
     return m
 
 
-def plane_mask(size):
-    """Alpha mask of the three facets, unified silhouette."""
+def draw_c(draw, size, color, scale=1.0, center=None):
+    """Draw the flat red C centered in `size` (in 100-unit design space)."""
     w, h = size
-    u = min(w, h) / 1000.0
-    m = Image.new("L", size, 0)
-    d = ImageDraw.Draw(m)
-    outer = [(80, 440), (930, 100), (570, 880), (420, 550)]
-    d.polygon([(x * u, y * u) for x, y in outer], fill=255)
-    return m
+    if center is None:
+        center = (w / 2, h / 2)
+    u = min(w, h) / 100.0 * scale
+    cx, cy = center
+    pts = [(cx + (x - 50) * u, cy + (y - 50) * u) for x, y in c_polygon(50, 50, 34, 18, 52)]
+    draw.polygon(pts, fill=color + (255,))
 
 
-def facet_images(size):
-    """Render the three gold facets as separate RGBA layers."""
-    w, h = size
-    u = min(w, h) / 1000.0
-    wing = Image.new("RGBA", size, (0, 0, 0, 0))
-    body = Image.new("RGBA", size, (0, 0, 0, 0))
-    kite = Image.new("RGBA", size, (0, 0, 0, 0))
-    ImageDraw.Draw(wing).polygon([(x * u, y * u) for x, y in [(80, 440), (930, 100), (570, 880), (420, 550)]],
-                                 fill=WING + (255,))
-    ImageDraw.Draw(body).polygon([(x * u, y * u) for x, y in [(420, 550), (930, 100), (570, 880)]],
-                                 fill=BODY + (255,))
-    ImageDraw.Draw(kite).polygon([(x * u, y * u) for x, y in [(420, 550), (550, 660), (490, 780)]],
-                                 fill=KITE + (255,))
-    return wing, body, kite
-
-
-def render_mark(size, with_bg=True, bg_rounded=True, mark_scale=0.80):
-    """Full Cinelab Première mark. size = final px."""
+def render_mark(size, with_bg=True, bg_rounded=True, mark_scale=0.78):
+    """Full Cinelab Netflix-style mark. size = final px."""
     S = size * SS
     canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     if with_bg:
-        bg = diagonal_gradient((S, S), BG_TOP, BG_BOT).convert("RGBA")
-        bg = Image.alpha_composite(bg, radial_glow((S, S), (S * 0.86, S * 0.10), S * 0.75, GOLD, 64))
+        bg = Image.new("RGBA", (S, S), BLACK + (255,))
         if bg_rounded:
             canvas.paste(bg, (0, 0), rounded_mask((S, S)))
         else:
             canvas.paste(bg, (0, 0))
     mark_S = int(S * mark_scale)
     mark = Image.new("RGBA", (mark_S, mark_S), (0, 0, 0, 0))
-    for layer in facet_images((mark_S, mark_S)):
-        mark = Image.alpha_composite(mark, layer)
-    offset = ((S - mark_S) // 2, (S - mark_S) // 2)
-    canvas.alpha_composite(mark, offset)
+    draw_c(ImageDraw.Draw(mark), (mark_S, mark_S), RED)
+    off = ((S - mark_S) // 2, (S - mark_S) // 2)
+    canvas.alpha_composite(mark, off)
     return canvas.resize((size, size), Image.LANCZOS)
 
 
@@ -126,13 +88,12 @@ def flat_icon(size):
 
 
 def foreground(size):
-    """Adaptive-icon foreground: facets only, transparent, safe-zone padded."""
+    """Adaptive-icon foreground: red C on transparent, safe-zone padded."""
     S = size * SS
     canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     mark_S = int(S * 0.62)
     mark = Image.new("RGBA", (mark_S, mark_S), (0, 0, 0, 0))
-    for layer in facet_images((mark_S, mark_S)):
-        mark = Image.alpha_composite(mark, layer)
+    draw_c(ImageDraw.Draw(mark), (mark_S, mark_S), RED)
     off = ((S - mark_S) // 2, (S - mark_S) // 2)
     canvas.alpha_composite(mark, off)
     return canvas.resize((size, size), Image.LANCZOS)
@@ -143,48 +104,59 @@ def monochrome(size):
     S = size * SS
     canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     mark_S = int(S * 0.62)
-    u = mark_S / 1000.0
-    m = Image.new("L", (mark_S, mark_S), 0)
-    d = ImageDraw.Draw(m)
-    # silhouette = union of the three facets
-    for pts in ([(80, 440), (930, 100), (570, 880), (420, 550)],
-                [(420, 550), (550, 660), (490, 780)]):
-        d.polygon([(x * u, y * u) for x, y in pts], fill=255)
-    white = Image.new("RGBA", (mark_S, mark_S), (255, 255, 255, 255))
     mark = Image.new("RGBA", (mark_S, mark_S), (0, 0, 0, 0))
-    mark.paste(white, (0, 0), m)
+    draw_c(ImageDraw.Draw(mark), (mark_S, mark_S), WHITE)
     off = ((S - mark_S) // 2, (S - mark_S) // 2)
     canvas.alpha_composite(mark, off)
     return canvas.resize((size, size), Image.LANCZOS)
 
 
+def load_font(root, weight, px):
+    names = {
+        "black": ("inter_black.ttf", "Inter-Black.ttf", "DejaVuSans-Bold.ttf"),
+        "bold": ("inter_bold.ttf", "Inter-Bold.ttf", "DejaVuSans-Bold.ttf"),
+    }[weight]
+    candidates = [os.path.join(root, "android", "app", "src", "main", "res", "font", n) for n in names]
+    candidates += ["/usr/share/fonts/truetype/dejavu/" + names[-1]]
+    for path in candidates:
+        try:
+            return ImageFont.truetype(path, px)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
 def banner(w, h, wordmark=True):
     S = 4
     W, H = w * S, h * S
-    canvas = diagonal_gradient((W, H), (0x20, 0x1B, 0x15), (0x12, 0x10, 0x0E)).convert("RGBA")
-    canvas = Image.alpha_composite(canvas, radial_glow((W, H), (W * 0.88, H * 0.02), W * 0.55, GOLD, 72))
-    mark = render_mark(int(H * 0.74), with_bg=False)
-    mx = int(W * 0.055)
+    canvas = Image.new("RGBA", (W, H), BLACK + (255,))
+    compact = h < 240  # TV banner (320x180) — tight layout, no kicker
+    mark_scale = 0.66 if compact else 0.72
+    mark = render_mark(int(H * mark_scale), with_bg=False, mark_scale=0.92)
+    mx = int(W * (0.038 if compact else 0.05))
     my = (H - mark.height) // 2
     canvas.alpha_composite(mark, (mx, my))
     if wordmark:
-        font_size = int(H * 0.26)
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        font = None
-        for candidate in (os.path.join(root, "android", "app", "src", "main", "res", "font", "inter_bold.ttf"),
-                          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                          "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
-            try:
-                font = ImageFont.truetype(candidate, font_size)
-                break
-            except Exception:
-                continue
-        if font is None:
-            font = ImageFont.load_default()
+        font_size = int(H * (0.30 if not compact else 0.175))
+        font = load_font(root, "black", font_size)
         d = ImageDraw.Draw(canvas)
-        tx = mx + mark.width + int(W * 0.045)
-        ty = (H - font_size) // 2 - int(H * 0.02)
-        d.text((tx, ty), "Cinelab", font=font, fill=INK + (255,))
+        tx = mx + mark.width + int(W * (0.028 if compact else 0.045))
+        # shrink the wordmark until it fits the remaining width — never overflow
+        max_w = W - tx - int(W * 0.04)
+        while font_size > 8 and d.textlength("CINELAB", font=font) > max_w:
+            font_size -= 2
+            font = load_font(root, "black", font_size)
+        if compact:
+            ty = (H - font_size) // 2 - int(H * 0.02)
+        else:
+            ty = (H - font_size) // 2 - int(H * 0.035)
+        d.text((tx, ty), "CINELAB", font=font, fill=WHITE + (255,))
+        if not compact:
+            # red kicker under the wordmark — the one brand color
+            kicker = load_font(root, "bold", int(H * 0.075))
+            ky = ty + int(font_size * 1.02)
+            d.text((tx + 2, ky), "F R E E   &   O P E N - S O U R C E", font=kicker, fill=RED + (255,))
     return canvas.resize((w, h), Image.LANCZOS)
 
 
@@ -194,7 +166,6 @@ def write_icns(out_path):
     chunks = []
     for ostype, px in sizes.items():
         img = flat_icon(px)
-        from io import BytesIO
         buf = BytesIO()
         img.save(buf, format="PNG")
         data = buf.getvalue()
@@ -233,15 +204,14 @@ def main():
     # --- desktop + docs + website
     os.makedirs(os.path.join(root, "desktop", "build"), exist_ok=True)
     flat_icon(1024).save(os.path.join(root, "desktop", "build", "icon.png"))
-    rounded_icon(512).save(os.path.join(root, "desktop", "build", "master-512.png"))
     flat_1024 = Image.open(os.path.join(root, "desktop", "build", "icon.png"))
     flat_1024.save(os.path.join(root, "desktop", "build", "icon.ico"),
                    sizes=[(256, 256), (128, 128), (64, 64), (48, 48), (32, 32), (16, 16)])
     write_icns(os.path.join(root, "desktop", "build", "icon.icns"))
-    os.remove(os.path.join(root, "desktop", "build", "master-512.png"))
     rounded_icon(512).save(os.path.join(root, "docs", "icon.png"))
     banner(1280, 360).save(os.path.join(root, "docs", "banner.png"))
-    rounded_icon(512).save(os.path.join(root, "website", "assets", "icon.png"))
+    # website/ is generated single-file output (vite-singlefile) — it references
+    # inline data URIs and logo.svg only, so there is no assets/ to write here.
     print("icons done")
 
 

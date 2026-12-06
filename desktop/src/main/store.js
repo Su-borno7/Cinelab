@@ -43,11 +43,11 @@ function sha256Hex(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
-/** Legacy theme values from pre-Première builds → new keys. */
+/** Legacy theme values from pre-Netflix builds → current keys. */
 const LEGACY_THEMES = { sky: 'premiere', dark: 'premiere', amoled: 'noir', glass: 'premiere', light: 'linen' };
 
 const DEFAULT_SETTINGS = {
-  accent: '#E0B15C',
+  accent: '#E50914',
   theme: 'premiere', // premiere | noir | linen
   defaultQuality: 'auto', // auto | highest | lowest
   rememberPosition: true,

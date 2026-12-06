@@ -18,7 +18,7 @@ const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app
 
 function makeFakeApi() {
   const settings = {
-    accent: '#E0B15C', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
+    accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
     downloadDir: '/tmp/cinelab-downloads', language: 'en', reduceMotion: false,
     subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: false,
@@ -191,7 +191,7 @@ test('home renders provider rows and poster cards from the bridge', async () => 
   const cards = doc.querySelectorAll('#home-body .poster-card');
   assert.ok(cards.length >= 3, `expected >=3 poster cards, got ${cards.length}`);
   assert.match(doc.querySelector('#bridge-text').textContent, /FakeProvider|provider/i);
-  // Première redesign: featured hero banner renders from the first home item
+  // Netflix redesign: featured hero banner renders from the first home item
   const hero = doc.querySelector('#home-hero');
   assert.equal(hero.hidden, false, 'hero is visible on home');
   assert.match(hero.textContent, /Featured tonight/i);

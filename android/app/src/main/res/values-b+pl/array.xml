@@ -240,7 +240,7 @@
         <item>Lawendowe Marzenia</item>
         <item>Cichy Błękit</item>
         <item>Glass</item>
-        <item>Première</item>
+        <item>Netflix</item>
     </string-array>
     <string-array name="themes_names_values">
         <item>AmoledLight</item>
@@ -253,7 +253,7 @@
         <item>Lavender</item>
         <item>SilentBlue</item>
         <item>Glass</item>
-        <item>Première</item>
+        <item>Netflix</item>
     </string-array>
 
     <!--https://github.com/videolan/vlc-android/blob/72ccfb93db027b49855760001d1a930fa657c5a8/application/resources/src/main/res/values/arrays.xml#L266-->

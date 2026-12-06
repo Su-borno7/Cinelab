@@ -135,7 +135,7 @@ test('tmdb list paths route TV section names correctly', () => {
   assert.equal(p.topRated('tv'), '/tv/top_rated');
 });
 
-test('legacy theme values migrate to Première keys', async () => {
+test('legacy theme values migrate to current keys', async () => {
   const fs = require('fs');
   const os = require('os');
   const path = require('path');
