@@ -1,7 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Instrument+Serif:ital@0;1&display=swap");
 @import "tailwindcss";
 
-@theme {
+@theme inline {
   --font-display: "Inter", ui-sans-serif, system-ui, "Helvetica Neue", sans-serif;
   --font-body: "Inter", ui-sans-serif, system-ui, "Helvetica Neue", sans-serif;
   --font-accent: "Instrument Serif", ui-serif, Georgia, serif;
@@ -60,9 +60,9 @@ html {
 }
 
 body {
-  background-color: var(--color-ink-950);
+  background-color: #141414;
   color: #ffffff;
-  font-family: var(--font-body);
+  font-family: "Inter", ui-sans-serif, system-ui, "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow-x: hidden;
@@ -86,7 +86,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-accent-400);
+  outline: 2px solid #f40612;
   outline-offset: 3px;
   border-radius: 4px;
 }

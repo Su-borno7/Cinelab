@@ -75,6 +75,76 @@ function unwrapAtLayers(css) {
   return out;
 }
 
+/** Split a string on the first top-level comma (depth-aware). */
+function splitTopLevelComma(s) {
+  let depth = 0;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (ch === "," && depth === 0) return i;
+  }
+  return -1;
+}
+
+/** Substitute every var(--name[, fallback]) with its literal declaration. */
+function resolveVars(css) {
+  const map = new Map();
+  const decl = /(?<![-\w])(--[a-zA-Z0-9-]+)\s*:\s*([^;{}]+)(?=;|})/g;
+  let m;
+  while ((m = decl.exec(css))) map.set(m[1], m[2].trim());
+  let guard = 0;
+  for (;;) {
+    if (guard++ > 200) break;
+    const start = css.indexOf("var(");
+    if (start === -1) break;
+    let depth = 0, end = -1;
+    for (let i = start + 4; i < css.length; i++) {
+      const ch = css[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") { if (depth === 0) { end = i; break; } depth--; }
+    }
+    if (end === -1) break;
+    const inner = css.slice(start + 4, end);
+    const comma = splitTopLevelComma(inner);
+    const name = (comma === -1 ? inner : inner.slice(0, comma)).trim();
+    const fb = comma === -1 ? undefined : inner.slice(comma + 1).trim();
+    const val = map.has(name) ? map.get(name) : fb !== undefined ? fb : "inherit";
+    css = css.slice(0, start) + val + css.slice(end + 1);
+  }
+  return css;
+}
+
+/** Convert oklch(L% C H[ / a]) to sRGB hex/rgba (Björn Ottosson's OKLab math). */
+function oklchToRgb(lStr, cStr, hStr, aStr) {
+  const L = (lStr.endsWith("%") ? parseFloat(lStr) / 100 : parseFloat(lStr));
+  const C = parseFloat(cStr);
+  const H = (parseFloat(hStr) * Math.PI) / 180;
+  const a = C * Math.cos(H), b = C * Math.sin(H);
+  const l_ = Math.cbrt(L + 0.3963377774 * a + 0.2158037573 * b);
+  const m_ = Math.cbrt(L - 0.1055613458 * a - 0.0638541728 * b);
+  const s_ = Math.cbrt(L - 0.0894841775 * a - 1.2914855374 * b);
+  const toSrgb = (v) => {
+    v = v <= 0 ? 0 : v >= 1 ? 1 : v;
+    return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255);
+  };
+  const R = toSrgb(4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_);
+  const G = toSrgb(-1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_);
+  const B = toSrgb(-0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_);
+  if (aStr !== undefined) {
+    const alpha = aStr.endsWith("%") ? parseFloat(aStr) / 100 : parseFloat(aStr);
+    return `rgba(${R}, ${G}, ${B}, ${alpha})`;
+  }
+  return `rgb(${R}, ${G}, ${B})`;
+}
+
+function convertOklch(css) {
+  return css.replace(
+    /oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?(?:\s*\/\s*([\d.]+%?))?\s*\)/g,
+    (_m, L, C, H, A) => oklchToRgb(L, C, H, A),
+  );
+}
+
 let html = readFileSync(pagePath, "utf8");
 
 const rootOpen = '<div id="root"></div>';
@@ -89,6 +159,7 @@ html = html.replace(
 
 const before = (html.match(/@layer/g) || []).length;
 html = unwrapAtLayers(html);
+html = convertOklch(resolveVars(html));
 const after = (html.match(/@layer/g) || []).length;
 
 writeFileSync(pagePath, html);
