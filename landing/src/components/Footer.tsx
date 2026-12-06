@@ -42,7 +42,7 @@ export default function Footer() {
   return (
     <footer className="relative border-t border-white/5 bg-ink-950" aria-label="Footer">
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="grid gap-12 lg:grid-cols-[1.3fr_2fr]">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1.3fr_2fr]">
           <div>
             <Logo />
             <p className="mt-5 max-w-xs leading-relaxed text-zinc-400">

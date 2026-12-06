@@ -39,7 +39,7 @@ export default function Pricing() {
           sub="No premium tier, no feature gates, no trial that expires mid-season. Cinelab is free as in freedom — for everyone, always."
         />
 
-        <div className="mx-auto mt-14 grid max-w-5xl items-stretch gap-5 lg:grid-cols-3">
+        <div className="mx-auto mt-14 grid grid-cols-1 max-w-5xl items-stretch gap-5 lg:grid-cols-3">
           {/* The old way */}
           <Reveal delay={150} className="order-2 lg:order-1">
             <article className="flex h-full flex-col rounded-[1.75rem] border border-white/8 bg-white/[0.02] p-7 opacity-80">

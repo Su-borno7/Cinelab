@@ -60,9 +60,9 @@ export default function Features() {
           sub="Not another locked-down subscription box. Cinelab is a fast, private, endlessly expandable cinema that you truly own."
         />
 
-        <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {/* Extensions — large */}
-          <Reveal className="md:col-span-2">
+          <Reveal className="min-w-0 md:col-span-2">
             <article className="card-glow group h-full overflow-hidden rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7 sm:p-8">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
                 <Puzzle className="h-6 w-6 text-white" />
@@ -169,7 +169,7 @@ export default function Features() {
                 Stream in crisp 4K HDR where sources allow, download for offline journeys, and
                 follow every word with subtitles in 30+ languages.
               </p>
-              <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-hidden="true">
+              <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-hidden="true">
                 <div className="flex items-center gap-3 rounded-2xl border border-white/5 bg-white/[0.03] px-4 py-3.5">
                   <Gauge className="h-5 w-5 shrink-0 text-amber-300" />
                   <div>

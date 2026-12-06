@@ -148,7 +148,7 @@ export default function Hero() {
       </div>
 
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid items-center gap-16 lg:grid-cols-2 lg:gap-10">
+        <div className="grid grid-cols-1 items-center gap-16 lg:grid-cols-2 lg:gap-10">
           {/* Copy */}
           <div className="max-w-xl">
             <Reveal>

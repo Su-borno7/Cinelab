@@ -33,7 +33,7 @@ export default function Testimonials() {
           sub="Six illustrative stories from the viewers Cinelab is built for — we don't invent voices of real Cinelab users."
         />
 
-        <div className="mt-14 grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
           {testimonials.map((t, i) => (
             <Reveal key={t.name} delay={(i % 3) * 110}>
               <figure className="card-glow flex h-full flex-col rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7">

@@ -109,7 +109,7 @@ export default function Cta() {
               </p>
             </div>
 
-            <div className="relative mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-3">
+            <div className="relative mx-auto mt-12 grid grid-cols-1 max-w-4xl gap-4 sm:grid-cols-3">
               {platforms.map((p, i) => {
                 const { href, detail } = metaFor(p);
                 return (

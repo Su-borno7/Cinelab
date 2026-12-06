@@ -41,7 +41,7 @@ export default function Benefits() {
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid items-center gap-14 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-center gap-14 lg:grid-cols-2">
           {/* Image side */}
           <Reveal variant="left" className="relative order-2 lg:order-1">
             <div className="group relative overflow-hidden rounded-[2rem] border border-white/10 shadow-2xl shadow-black/50">

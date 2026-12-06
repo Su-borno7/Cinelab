@@ -62,7 +62,7 @@ export default function Faq() {
   return (
     <section id="faq" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Frequently asked questions">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
+        <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
           <div>
             <Reveal>
               <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">Good to know</p>
