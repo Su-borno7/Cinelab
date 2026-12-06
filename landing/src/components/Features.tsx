@@ -212,7 +212,7 @@ export default function Features() {
                   <p className="mt-1.5 max-w-xl leading-relaxed text-zinc-400">
                     Pocket, desk or living room — one app, natively at home on Android, Windows
                     and Linux. Installs in under a minute and weighs less than a single photo
-                    album at just ~24&nbsp;MB.
+                    album at just ~72&nbsp;MB.
                   </p>
                 </div>
                 <a

@@ -3,6 +3,43 @@ import { AppWindow, Download, MonitorDown, ShieldCheck, Smartphone, Star, Termin
 import { Reveal } from "../hooks/useReveal";
 
 const RELEASES = "https://github.com/Su-borno7/Skystream/releases";
+const RELEASES_API = "https://api.github.com/repos/Su-borno7/Skystream/releases?per_page=15";
+
+type LiveAsset = { v?: string; size?: string; url?: string };
+
+function useReleases() {
+  const [live, setLive] = useState<{ android?: LiveAsset; windows?: LiveAsset; linux?: LiveAsset }>({});
+  useEffect(() => {
+    let cancelled = false;
+    fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`releases: ${r.status}`))))
+      .then((rels) => {
+        if (cancelled || !Array.isArray(rels)) return;
+        const find = (prefix: string) =>
+          rels.find((r) => !r.prerelease && typeof r.tag_name === "string" && r.tag_name.startsWith(prefix));
+        const androidRel = find("android-v");
+        const desktopRel = find("desktop-v");
+        const fmt = (b?: number) => (typeof b === "number" ? `${(b / 1048576).toFixed(1)} MB` : undefined);
+        const pick = (rel: { assets?: { name?: string; browser_download_url?: string; size?: number }[] } | undefined, ext: string) =>
+          (rel?.assets || []).find((a) => String(a?.name || "").toLowerCase().endsWith(ext));
+        const apk = pick(androidRel, ".apk");
+        const exe = pick(desktopRel, ".exe");
+        const appImage = pick(desktopRel, ".appimage");
+        const ver = (tag?: string, prefix?: string) =>
+          typeof tag === "string" && prefix && tag.startsWith(prefix) ? tag.slice(prefix.length) : undefined;
+        setLive({
+          android: apk ? { v: ver(androidRel!.tag_name, "android-v"), size: fmt(apk.size), url: apk.browser_download_url } : undefined,
+          windows: exe ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(exe.size), url: exe.browser_download_url } : undefined,
+          linux: appImage ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(appImage.size), url: appImage.browser_download_url } : undefined,
+        });
+      })
+      .catch(() => undefined); // fall back to releases-page links
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return live;
+}
 
 const platforms = [
   {
@@ -10,7 +47,7 @@ const platforms = [
     name: "Android",
     badge: "Recommended for phones",
     desc: "APK for phones & tablets, Android 7.0+. In-app updater keeps you current automatically.",
-    size: "~24 MB",
+    fallback: "APK · free",
     href: `${RELEASES}/latest`,
     cta: "Download APK",
     primary: true,
@@ -20,7 +57,7 @@ const platforms = [
     name: "Windows",
     badge: "For your computer",
     desc: "One-click installer for Windows 10/11 (x64) with everything bundled — zero setup.",
-    size: "Installer · x64",
+    fallback: "NSIS · x64",
     href: RELEASES,
     cta: "Download for Windows",
     primary: false,
@@ -30,7 +67,7 @@ const platforms = [
     name: "Linux",
     badge: "Power user's pick",
     desc: "Portable AppImage for x86_64 — works on any modern distro. chmod +x and it runs.",
-    size: "AppImage · x86_64",
+    fallback: "AppImage · x86_64",
     href: RELEASES,
     cta: "Download for Linux",
     primary: false,
@@ -38,6 +75,14 @@ const platforms = [
 ];
 
 export default function Cta() {
+  const live = useReleases();
+  const metaFor = (p: (typeof platforms)[number]) => {
+    const l = p.name === "Android" ? live.android : p.name === "Windows" ? live.windows : live.linux;
+    return {
+      href: l?.url ?? p.href,
+      detail: l ? `${l.v ? `v${l.v} · ` : ""}${l.size ?? p.fallback}` : p.fallback,
+    };
+  };
   return (
     <section id="download" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Download Cinelab">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -65,7 +110,9 @@ export default function Cta() {
             </div>
 
             <div className="relative mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-3">
-              {platforms.map((p, i) => (
+              {platforms.map((p, i) => {
+                const { href, detail } = metaFor(p);
+                return (
                 <Reveal key={p.name} delay={i * 120}>
                   <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-white/10 bg-ink-950/60 p-6 backdrop-blur">
                     <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-fuchsia-300">
@@ -77,10 +124,10 @@ export default function Cta() {
                     <h3 className="mt-4 font-display text-xl font-bold text-white">{p.name}</h3>
                     <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-400">{p.desc}</p>
                     <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-                      <MonitorDown className="h-3.5 w-3.5" /> {p.size} · Free
+                      <MonitorDown className="h-3.5 w-3.5" /> {detail} · Free
                     </p>
                     <a
-                      href={p.href}
+                      href={href}
                       target="_blank"
                       rel="noreferrer"
                       className={
@@ -93,7 +140,8 @@ export default function Cta() {
                     </a>
                   </article>
                 </Reveal>
-              ))}
+                );
+              })}
             </div>
 
             <Reveal delay={200}>
