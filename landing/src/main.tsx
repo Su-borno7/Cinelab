@@ -1,10 +1,19 @@
 import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 
-createRoot(document.getElementById("root")!).render(
+const el = document.getElementById("root")!;
+const app = (
   <StrictMode>
     <App />
   </StrictMode>
 );
+
+if (el.hasAttribute("data-prerendered")) {
+  // Static prerendered markup (old TV browsers get content without JS;
+  // capable browsers take over interactively via hydration).
+  hydrateRoot(el, app);
+} else {
+  createRoot(el).render(app);
+}

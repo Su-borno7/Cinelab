@@ -15,6 +15,9 @@ export default defineConfig({
   build: {
     outDir: "../website",
     emptyOutDir: true,
+    // Ancient TV browser engines (Sony Bravia, etc.) choke on modern syntax;
+    // transpile the client bundle down to ES2015.
+    target: "es2015",
   },
   resolve: {
     alias: {
