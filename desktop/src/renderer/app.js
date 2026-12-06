@@ -1760,6 +1760,34 @@ async function renderCatalog() {
     };
     wrap.appendChild(chip);
   }
+  const addAllBtn = $('#catalog-add-all');
+  if (addAllBtn) {
+    addAllBtn.textContent = catalog.length ? `Add all (${catalog.length})` : 'Add all';
+    addAllBtn.disabled = !catalog.length;
+    addAllBtn.onclick = addAllCatalogueRepos;
+  }
+}
+
+/** Bulk-add the whole built-in catalogue offline; entries load on next Discover open. */
+async function addAllCatalogueRepos() {
+  const btn = $('#catalog-add-all');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const original = btn.textContent;
+  btn.textContent = 'Adding…';
+  try {
+    const result = await api.repos.addAll();
+    discoverCache = [];
+    const n = result && typeof result.added === 'number' ? result.added : 0;
+    const skipped = result && typeof result.skipped === 'number' ? result.skipped : 0;
+    toast(`Added ${n} repositor${n === 1 ? 'y' : 'ies'}${skipped ? ` · ${skipped} already present` : ''}`, 'success', 5000);
+    renderRepos();
+  } catch (err) {
+    toast(`Couldn’t add all repositories: ${err.message || err}`, 'error', 6000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = original;
+  }
 }
 
 async function renderRepos() {

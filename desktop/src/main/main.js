@@ -213,6 +213,7 @@ function registerIpc() {
   ipcMain.handle('repos:remove', (_event, url) => extensions.removeRepository(url));
   ipcMain.handle('repos:setEnabled', (_event, url, enabled) => extensions.setRepositoryEnabled(url, enabled));
   ipcMain.handle('repos:catalog', () => ExtensionManager.catalog());
+  ipcMain.handle('repos:addAll', () => extensions.addCatalogueAll());
   ipcMain.handle('repos:availablePlugins', (_event, opts) => extensions.availablePlugins(opts || {}));
 
   ipcMain.handle('plugins:listInstalled', () => extensions.listInstalled());
@@ -285,6 +286,35 @@ try {
   }
 } catch { /* unreadable settings — keep default acceleration */ }
 
+/**
+ * First-run seed (once per profile): enable only the verified community
+ * repository — recloudstream/extensions — as a regular, removable repository.
+ * Every other catalogue entry stays behind the explicit "Add all" button in
+ * Discover. Fresh installs get this; existing profiles that already have repos
+ * are left untouched. Network failures are not flagged, so the seed retries on
+ * the next launch. Never blocks startup; extensions are never installed.
+ */
+async function seedVerifiedCatalogueRepo() {
+  if (!state || !extensions) return;
+  if (state.getFlag('catalogSeedV1')) return;
+  try {
+    const repos = state.repoList();
+    const verified = ExtensionManager.catalog().find((s) => s.verified);
+    if (verified && !repos.some((r) => r.url === verified.url)) {
+      if (repos.length > 0) {
+        // Existing profile with user-managed repos — respect that state.
+        state.setFlag('catalogSeedV1', true);
+        return;
+      }
+      await extensions.addRepository(verified.url);
+      console.log('[catalog] seeded verified repository:', verified.url);
+    }
+    state.setFlag('catalogSeedV1', true);
+  } catch (err) {
+    console.log('[catalog] verified-repo seed failed (will retry next launch):', err && err.message ? err.message : err);
+  }
+}
+
 app.whenReady().then(async () => {
   state = new AppState(getUserData());
 
@@ -312,6 +342,7 @@ app.whenReady().then(async () => {
 
   registerIpc();
   createWindow();
+  seedVerifiedCatalogueRepo();
 
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.

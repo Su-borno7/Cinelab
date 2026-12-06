@@ -99,6 +99,8 @@ import com.fasterxml.jackson.core.JacksonException
 import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.openBrowser
 import com.lagradost.cloudstream3.CommonActivity.activity
+import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.plugins.addAllPredefinedRepositories
 import com.lagradost.cloudstream3.PROVIDER_STATUS_DOWN
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.TvType
@@ -179,8 +181,10 @@ import kotlinx.collections.immutable.PersistentList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toPersistentSet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.seconds
@@ -370,6 +374,18 @@ object ExtensionsScreen : Screen {
                 scope.launch {
                     openRepositoryDialog(clipboard = clipboard, onAction = onAction)
                     extraDialog = false
+                }
+            })
+            DropdownMenuItem(text = {
+                Text(text = stringResource(R.string.add_all_repositories))
+            }, onClick = {
+                extraDialog = false
+                scope.launch {
+                    val (added, total) = withContext(Dispatchers.IO) {
+                        addAllPredefinedRepositories()
+                    }
+                    showToast("Added $added of $total community repositories")
+                    onAction(ExtensionsAction.Init)
                 }
             })
             DropdownMenuItem(text = {

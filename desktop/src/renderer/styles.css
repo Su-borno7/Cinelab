@@ -391,6 +391,7 @@ input, select, textarea { font-family: inherit; }
 .catalog-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; gap: 10px; }
 .catalog-head h3 { font-family: var(--font); font-size: 13px; font-weight: 700; }
 .catalog-note { font-size: 9.5px; color: var(--text-faint); letter-spacing: .3px; }
+.catalog-add-all { margin-left: auto; white-space: nowrap; }
 .catalog-chips { display: flex; flex-wrap: wrap; gap: 7px; }
 .catalog-chip { font-size: 10px; font-weight: 600; padding: 5px 12px; border-radius: 99px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; }
 .catalog-chip:hover { color: var(--text); border-color: var(--accent); }

@@ -335,10 +335,36 @@ class ExtensionManager {
   static catalog() {
     try {
       const catalog = JSON.parse(fs.readFileSync(path.join(__dirname, 'catalog.json'), 'utf8'));
-      return catalog.sources || [];
+      return (catalog.sources || []).slice().sort((a, b) => Number(!!b.verified) - Number(!!a.verified));
     } catch {
       return [];
     }
+  }
+
+  /**
+   * Offline bulk-add of the built-in catalogue (used by the "Add all" button).
+   * Writes repository entries straight to the store without fetching manifests —
+   * entries are loaded and validated lazily like any repository, on next open.
+   * Returns a summary for the renderer. No-ops for repositories already present.
+   */
+  addCatalogueAll() {
+    const catalog = ExtensionManager.catalog();
+    const existing = new Set(this.state.repoList().map((r) => r.url));
+    let added = 0;
+    let skipped = 0;
+    for (const source of catalog) {
+      if (existing.has(source.url)) { skipped += 1; continue; }
+      this.state.repoAdd({
+        url: source.url,
+        name: source.name || source.url,
+        description: source.description || '',
+        iconUrl: source.iconUrl || null,
+        enabled: true,
+      });
+      added += 1;
+    }
+    if (added) this.onChange('repos');
+    return { added, skipped, total: catalog.length };
   }
 
   async catalogInfo(url) {

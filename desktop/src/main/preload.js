@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     remove: (url) => invoke('repos:remove', url),
     setEnabled: (url, enabled) => invoke('repos:setEnabled', url, enabled),
     catalog: () => invoke('repos:catalog'),
+    addAll: () => invoke('repos:addAll'),
     availablePlugins: (opts) => invoke('repos:availablePlugins', opts),
   },
 

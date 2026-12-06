@@ -80,7 +80,17 @@ class AppState {
     this.history = new Store(path.join(this.dir, 'search-history.json'));
     this.progress = new Store(path.join(this.dir, 'watch-progress.json')); // key -> {positionMs, durationMs, at}
     this.secrets = new Store(path.join(this.dir, 'secrets.json')); // oauth tokens etc. — never sent to the renderer via settings:get
+    this.flags = new Store(path.join(this.dir, 'flags.json')); // one-shot internal markers (e.g. first-run seeds)
     this.defaults = DEFAULT_SETTINGS;
+  }
+
+  // --- One-shot flags (kept out of settings.json so they don't leak into settings:get) ---
+  getFlag(key, fallback = false) {
+    return this.flags.get(key, fallback);
+  }
+
+  setFlag(key, value) {
+    return this.flags.set(key, value);
   }
 
   getSettings() {

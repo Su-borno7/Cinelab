@@ -109,7 +109,7 @@ export const faqs = [
   },
   {
     q: "Where does the content come from?",
-    a: "Cinelab ships as a clean, empty cinema. In the app, open Settings → Extensions → Add repository and paste a community repository's repo.json URL — for example the official CloudStream repository (raw.githubusercontent.com/recloudstream/extensions/master/repo.json) — and its movies, series and anime flow into the app. Add it in the app, not in the browser. Cinelab doesn't host or endorse any source; the full public community index is github.com/recloudstream/cs-repos.",
+    a: "Cinelab ships as a clean, empty cinema. On a fresh install the app adds the verified CloudStream community repository (raw.githubusercontent.com/recloudstream/extensions/master/repo.json) automatically; everything else stays one click away. Android: Settings → Extensions → Add repository, or the ⋮ menu → Add all community repositories. Desktop: Discover tab → Add repository, or Built-in catalogue → Add all. Cinelab doesn't host or endorse any source; the full public community index is github.com/recloudstream/cs-repos.",
   },
   {
     q: "Are there ads or trackers?",

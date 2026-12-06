@@ -92,6 +92,7 @@ function makeFakeApi() {
       remove: async () => ({}),
       setEnabled: async () => {},
       catalog: async () => [{ url: 'https://repo.example.com/repo.json', verified: true }],
+      addAll: async () => ({ added: 1, skipped: 0, total: 1 }),
       availablePlugins: async () => [],
     },
     plugins: {
@@ -266,6 +267,12 @@ test('extensions tab wiring switches panels without errors', async () => {
   assert.equal(doc.querySelector('#tab-discover').hidden, false);
   assert.equal(doc.querySelector('#tab-installed').hidden, true);
   assert.ok(doc.querySelectorAll('#catalog-chips .catalog-chip').length >= 1);
+  const addAllBtn = doc.querySelector('#catalog-add-all');
+  assert.ok(addAllBtn, 'Add all button renders');
+  assert.match(addAllBtn.textContent, /Add all \(1\)/);
+  await addAllBtn.onclick();
+  await flush();
+  assert.equal(addAllBtn.disabled, false);
   const reposTab = doc.querySelector('[data-tab="repos"]');
   reposTab.click();
   await flush();

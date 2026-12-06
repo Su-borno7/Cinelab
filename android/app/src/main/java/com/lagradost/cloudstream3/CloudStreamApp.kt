@@ -84,6 +84,10 @@ class CloudStreamApp : Application(), SingletonImageLoader.Factory {
         }
 
         AppDebug.isDebug = BuildConfig.DEBUG
+
+        // Once per profile: seed the verified community repository on fresh installs.
+        // Never blocks, never installs extensions, leaves existing profiles untouched.
+        runCatching { com.lagradost.cloudstream3.plugins.seedVerifiedRepositoryOnce() }
     }
 
     override fun attachBaseContext(base: Context?) {
