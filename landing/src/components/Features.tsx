@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
+import RepoList from "./RepoList";
 import { posters } from "../data/content";
 
 function SectionHeading({
@@ -39,25 +40,6 @@ function SectionHeading({
 }
 
 export { SectionHeading };
-
-const repoLinks = [
-  {
-    name: "CloudStream (official)",
-    url: "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
-  },
-  {
-    name: "Redowan's BDIX",
-    url: "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json",
-  },
-  {
-    name: "Phisher Repo",
-    url: "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
-  },
-  {
-    name: "CNCVerse",
-    url: "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json",
-  },
-];
 
 export default function Features() {
   return (
@@ -93,25 +75,7 @@ export default function Features() {
                 repository and thousands of movies, series and anime flow into one beautiful
                 library — no juggling apps, no browser tabs.
               </p>
-              <ul className="mt-6 space-y-2.5 text-left">
-                {repoLinks.map((repo) => (
-                  <li key={repo.url}>
-                    <a
-                      href={repo.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="group/repo block rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 transition-colors duration-300 hover:border-[#E50914]/40 hover:bg-[#E50914]/5"
-                    >
-                      <span className="block text-sm font-semibold text-zinc-100 transition-colors group-hover/repo:text-white">
-                        {repo.name}
-                      </span>
-                      <span className="mt-0.5 block break-all text-[11px] leading-snug text-zinc-500 transition-colors group-hover/repo:text-zinc-400">
-                        {repo.url.replace(/^https?:\/\//, "")}
-                      </span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
+              <RepoList />
               <p className="mt-4 text-xs leading-relaxed text-zinc-500">
                 Third-party community repositories. Cinelab doesn't host, endorse or support
                 them — you add them yourself, at your own discretion. The public community index

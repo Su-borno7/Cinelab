@@ -131,6 +131,10 @@
 
       /* --- poster rails: poster grid, one image per row cap --- */
       html.legacy-tv section img { max-width: 240px !important; margin-left: auto !important; margin-right: auto !important; }
+      /* --- repo catalogue: expand fully, remote scrolls the page --- */
+      html.legacy-tv [id="repo-catalogue"] { max-height: none !important; overflow: visible !important; }
+      html.legacy-tv [id="repo-catalogue"] > li { display: block !important; margin-top: 8px !important; }
+      html.legacy-tv [id="repo-catalogue"] button { display: inline-block !important; margin-top: 6px !important; }
     </style>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2713%27%20fill%3D%27%23E50914%27%2F%3E%3Ctext%20x%3D%2732%27%20y%3D%2745%27%20font-family%3D%27Arial%20Black%2C%20Arial%2C%20sans-serif%27%20font-weight%3D%27900%27%20font-size%3D%2738%27%20fill%3D%27%23FFF8EF%27%20text-anchor%3D%27middle%27%3EC%3C%2Ftext%3E%3C%2Fsvg%3E" />
     <meta property="og:title" content="Cinelab — Every Story, Projected" />
