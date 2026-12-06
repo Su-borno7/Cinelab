@@ -66,7 +66,7 @@ export default function SocialProof() {
                 key={`${item.label}-${i}`}
                 className="glass flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 text-sm font-medium text-zinc-200"
               >
-                <item.icon className="h-4 w-4 text-fuchsia-300" />
+                <item.icon className="h-4 w-4 text-[#ff6b6b]" />
                 {item.label}
               </span>
             ))}
@@ -79,7 +79,7 @@ export default function SocialProof() {
         <Reveal className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-fuchsia-300/90">
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">
                 Trending on Cinelab
               </p>
               <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">

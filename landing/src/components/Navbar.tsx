@@ -7,7 +7,7 @@ export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <a href="#top" className="group flex items-center" aria-label="Cinelab home">
       {!compact && (
-        <span className="font-display text-[1.6rem] font-extrabold leading-none tracking-tight text-[#E50914] transition-transform duration-300 group-hover:scale-[1.05]">
+        <span className="font-display text-[1.6rem] font-extrabold leading-none tracking-tight text-[#ff6b6b] transition-transform duration-300 group-hover:scale-[1.05]">
           CINELAB
         </span>
       )}
@@ -68,7 +68,7 @@ export default function Navbar() {
           </a>
           <a
             href="#download"
-            className="btn-sheen hidden items-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-fuchsia-500/25 transition-all duration-300 hover:shadow-fuchsia-500/45 hover:brightness-110 active:scale-[0.97] sm:inline-flex"
+            className="btn-sheen hidden items-center gap-2 rounded-full bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-[#E50914]/25 transition-all duration-300 hover:shadow-[#E50914]/45 hover:brightness-110 active:scale-[0.97] sm:inline-flex"
           >
             <Download className="h-4 w-4" />
             Download free
@@ -113,7 +113,7 @@ export default function Navbar() {
           <a
             href="#download"
             onClick={() => setOpen(false)}
-            className="mt-2 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 px-4 py-3.5 text-base font-semibold text-white"
+            className="mt-2 flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] px-4 py-3.5 text-base font-semibold text-white"
           >
             <Download className="h-4 w-4" /> Download free
           </a>

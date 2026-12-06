@@ -18,7 +18,7 @@ type TabId = (typeof tabs)[number]["id"];
 function PosterCard({ poster, index }: { poster: Poster; index: number }) {
   return (
     <article
-      className="pop-in group relative overflow-hidden rounded-3xl border border-white/8 bg-ink-800 focus-within:border-fuchsia-400/50"
+      className="pop-in group relative overflow-hidden rounded-3xl border border-white/8 bg-ink-800 focus-within:border-[#E50914]/50"
       style={{ animationDelay: `${index * 70}ms` }}
     >
       <img
@@ -45,7 +45,7 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
       </div>
 
       <div className="absolute inset-x-0 bottom-0 p-4">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-fuchsia-300">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#ff6b6b]">
           {poster.categoryLabel}
         </p>
         <h3 className="mt-1 font-display text-lg font-bold leading-tight text-white">{poster.title}</h3>
@@ -78,7 +78,7 @@ export default function Showcase() {
   return (
     <section id="showcase" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Content showcase">
       <div
-        className="pointer-events-none absolute right-0 top-40 h-[380px] w-[380px] rounded-full bg-fuchsia-700/10 blur-[130px]"
+        className="pointer-events-none absolute right-0 top-40 h-[380px] w-[380px] rounded-full bg-[#E50914]/10 blur-[130px]"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -111,7 +111,7 @@ export default function Showcase() {
                   className={cn(
                     "rounded-full px-5 py-2.5 text-sm font-semibold transition-all duration-300 active:scale-95",
                     isActive
-                      ? "bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 text-white shadow-lg shadow-fuchsia-500/30"
+                      ? "bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] text-white shadow-lg shadow-[#E50914]/30"
                       : "glass text-zinc-300 hover:bg-white/10 hover:text-white",
                   )}
                 >
@@ -133,17 +133,17 @@ export default function Showcase() {
           {/* CTA tile */}
           <a
             href="#download"
-            className="pop-in group relative flex aspect-[2/3] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl border border-dashed border-fuchsia-400/30 bg-gradient-to-b from-fuchsia-500/10 to-transparent p-6 text-center transition-colors duration-300 hover:border-fuchsia-400/60 hover:bg-fuchsia-500/15"
+            className="pop-in group relative flex aspect-[2/3] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl border border-dashed border-[#E50914]/30 bg-gradient-to-b from-[#E50914]/10 to-transparent p-6 text-center transition-colors duration-300 hover:border-[#E50914]/60 hover:bg-[#E50914]/15"
             style={{ animationDelay: `${filtered.length * 70}ms` }}
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-rose-500 shadow-lg shadow-fuchsia-500/40 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/40 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
               <Plus className="h-7 w-7 text-white" />
             </span>
             <p className="font-display text-lg font-bold text-white">Endless more titles</p>
             <p className="text-sm leading-relaxed text-zinc-400">
               Every source you add, in one gorgeous library.
             </p>
-            <span className="mt-1 text-sm font-semibold text-fuchsia-300">Download Cinelab →</span>
+            <span className="mt-1 text-sm font-semibold text-[#ff6b6b]">Download Cinelab →</span>
           </a>
         </div>
 

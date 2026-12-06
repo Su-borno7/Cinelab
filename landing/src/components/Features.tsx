@@ -26,7 +26,7 @@ function SectionHeading({
   return (
     <div className="mx-auto max-w-2xl text-center">
       <Reveal>
-        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-fuchsia-300/90">{eyebrow}</p>
+        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">{eyebrow}</p>
       </Reveal>
       <Reveal delay={100}>
         <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-white sm:text-[2.6rem] sm:leading-[1.12]">
@@ -48,7 +48,7 @@ export default function Features() {
   return (
     <section id="features" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Features">
       <div
-        className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[700px] -translate-x-1/2 rounded-full bg-violet-700/10 blur-[140px]"
+        className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[700px] -translate-x-1/2 rounded-full bg-[#E50914]/10 blur-[140px]"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -67,7 +67,7 @@ export default function Features() {
           {/* Extensions — large */}
           <Reveal className="md:col-span-2">
             <article className="card-glow group h-full overflow-hidden rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7 sm:p-8">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
                 <Puzzle className="h-6 w-6 text-white" />
               </div>
               <h3 className="mt-5 font-display text-xl font-bold text-white sm:text-2xl">
@@ -84,7 +84,7 @@ export default function Features() {
                     key={chip}
                     className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-300 ${
                       i === 0
-                        ? "border-fuchsia-400/40 bg-fuchsia-500/10 text-fuchsia-200"
+                        ? "border-[#E50914]/40 bg-[#E50914]/10 text-[#ff6b6b]"
                         : "border-white/8 bg-white/[0.04] text-zinc-300 hover:border-white/20"
                     }`}
                   >
@@ -93,7 +93,7 @@ export default function Features() {
                   </span>
                 ))}
               </div>
-              <p className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-fuchsia-300">
+              <p className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-[#ff6b6b]">
                 Thousands of extensions, and growing
                 <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </p>
@@ -129,7 +129,7 @@ export default function Features() {
           {/* Continue watching */}
           <Reveal delay={80}>
             <article className="card-glow group h-full rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7 sm:p-8">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-sky-400 to-violet-600 shadow-lg shadow-sky-500/25 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/25 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
                 <Play className="h-6 w-6 fill-white text-white" />
               </div>
               <h3 className="mt-5 font-display text-xl font-bold text-white">Pick up where you left off</h3>
@@ -148,7 +148,7 @@ export default function Features() {
                       </div>
                       <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/8">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-sky-400 to-violet-500 transition-all duration-1000"
+                          className="h-full rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914] transition-all duration-1000"
                           style={{ width: i === 0 ? "68%" : "41%" }}
                         />
                       </div>
@@ -162,7 +162,7 @@ export default function Features() {
           {/* Quality + subtitles + offline — large */}
           <Reveal delay={160} className="md:col-span-2">
             <article className="card-glow group h-full rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7 sm:p-8">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-rose-500 shadow-lg shadow-rose-500/25 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-400 to-[#E50914] shadow-lg shadow-[#E50914]/25 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
                 <Layers className="h-6 w-6 text-white" />
               </div>
               <h3 className="mt-5 font-display text-xl font-bold text-white sm:text-2xl">
@@ -200,9 +200,9 @@ export default function Features() {
 
           {/* Devices — wide */}
           <Reveal delay={100} className="md:col-span-2 lg:col-span-3">
-            <article className="card-glow group relative h-full overflow-hidden rounded-[1.75rem] border border-white/8 bg-gradient-to-r from-violet-600/15 via-white/[0.03] to-rose-600/10 p-7 sm:p-8">
+            <article className="card-glow group relative h-full overflow-hidden rounded-[1.75rem] border border-white/8 bg-gradient-to-r from-[#E50914]/15 via-white/[0.03] to-[#E50914]/10 p-7 sm:p-8">
               <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-rose-500 shadow-lg shadow-fuchsia-500/30 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30 transition-transform duration-500 group-hover:-rotate-6 group-hover:scale-110">
                   <MonitorSmartphone className="h-6 w-6 text-white" />
                 </div>
                 <div className="flex-1">

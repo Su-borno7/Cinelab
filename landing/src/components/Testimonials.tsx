@@ -18,7 +18,7 @@ export default function Testimonials() {
   return (
     <section id="reviews" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="User reviews">
       <div
-        className="pointer-events-none absolute left-1/2 top-24 h-[360px] w-[720px] -translate-x-1/2 rounded-full bg-fuchsia-700/10 blur-[140px]"
+        className="pointer-events-none absolute left-1/2 top-24 h-[360px] w-[720px] -translate-x-1/2 rounded-full bg-[#E50914]/10 blur-[140px]"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -39,7 +39,7 @@ export default function Testimonials() {
               <figure className="card-glow flex h-full flex-col rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7">
                 <div className="flex items-center justify-between">
                   <Stars />
-                  <Quote className="h-5 w-5 text-fuchsia-400/40" aria-hidden="true" />
+                  <Quote className="h-5 w-5 text-[#ff6b6b]/40" aria-hidden="true" />
                 </div>
                 <blockquote className="mt-4 flex-1 leading-relaxed text-zinc-300">
                   “{t.quote}”

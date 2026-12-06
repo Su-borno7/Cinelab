@@ -24,7 +24,7 @@ function PhoneMockup() {
   return (
     <div className="relative mx-auto w-[290px] sm:w-[320px]">
       {/* device frame */}
-      <div className="relative overflow-hidden rounded-[2.9rem] border border-white/15 bg-ink-900 shadow-[0_50px_120px_-20px_rgba(139,92,246,0.45)] ring-1 ring-black/60">
+      <div className="relative overflow-hidden rounded-[2.9rem] border border-white/15 bg-ink-900 shadow-[0_50px_120px_-20px_rgba(229,9,20,0.45)] ring-1 ring-black/60">
         {/* notch */}
         <div className="absolute left-1/2 top-2.5 z-20 h-5 w-24 -translate-x-1/2 rounded-full bg-black/90" aria-hidden="true" />
         <div className="relative px-4 pb-5 pt-10">
@@ -34,7 +34,7 @@ function PhoneMockup() {
               <p className="text-[10px] font-medium uppercase tracking-[0.18em] text-zinc-500">Good evening</p>
               <p className="font-display text-[15px] font-semibold text-white">What’s on tonight?</p>
             </div>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-rose-500 text-[11px] font-bold text-white">
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#E50914] to-[#E50914] text-[11px] font-bold text-white">
               A
             </span>
           </div>
@@ -88,7 +88,7 @@ function PhoneMockup() {
                   <p className="truncate text-[10px] text-zinc-500">{label}</p>
                   <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/10">
                     <div
-                      className="h-full rounded-full bg-gradient-to-r from-violet-400 to-rose-400"
+                      className="h-full rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914]"
                       style={{ width: `${progress}%` }}
                     />
                   </div>
@@ -134,14 +134,14 @@ export default function Hero() {
     >
       {/* ambient background */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-        <div className="animate-glow absolute -top-40 left-1/2 h-[560px] w-[900px] -translate-x-1/2 rounded-full bg-violet-600/25 blur-[140px]" />
-        <div className="absolute right-[-180px] top-1/3 h-[420px] w-[420px] rounded-full bg-rose-500/15 blur-[120px]" />
-        <div className="absolute left-[-160px] top-2/3 h-[380px] w-[380px] rounded-full bg-sky-500/10 blur-[120px]" />
+        <div className="animate-glow absolute -top-40 left-1/2 h-[560px] w-[900px] -translate-x-1/2 rounded-full bg-[#E50914]/25 blur-[140px]" />
+        <div className="absolute right-[-180px] top-1/3 h-[420px] w-[420px] rounded-full bg-[#E50914]/15 blur-[120px]" />
+        <div className="absolute left-[-160px] top-2/3 h-[380px] w-[380px] rounded-full bg-[#E50914]/10 blur-[120px]" />
         <div
           className="absolute inset-0 opacity-60"
           style={{
             background:
-              "radial-gradient(600px circle at calc(50% + var(--px, 0) * 220px) calc(30% + var(--py, 0) * 160px), rgba(167,139,250,0.13), transparent 65%)",
+              "radial-gradient(600px circle at calc(50% + var(--px, 0) * 220px) calc(30% + var(--py, 0) * 160px), rgba(229,9,20,0.14), transparent 65%)",
           }}
         />
         <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-ink-950 to-transparent" />
@@ -153,7 +153,7 @@ export default function Hero() {
           <div className="max-w-xl">
             <Reveal>
               <span className="glass inline-flex items-center gap-2 rounded-full py-1.5 pl-2 pr-4 text-xs font-medium text-zinc-200">
-                <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
                   <Sparkles className="h-3 w-3" /> New
                 </span>
                 Free &amp; open source · Android, Windows &amp; Linux
@@ -181,7 +181,7 @@ export default function Hero() {
               <div className="mt-9 flex flex-wrap items-center gap-4">
                 <a
                   href="#download"
-                  className="btn-sheen inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-fuchsia-500/30 transition-all duration-300 hover:scale-[1.03] hover:shadow-fuchsia-500/50 active:scale-[0.98]"
+                  className="btn-sheen inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] px-7 py-3.5 text-base font-semibold text-white shadow-xl shadow-[#E50914]/30 transition-all duration-300 hover:scale-[1.03] hover:shadow-[#E50914]/50 active:scale-[0.98]"
                 >
                   <Download className="h-5 w-5" />
                   Download free
@@ -230,7 +230,7 @@ export default function Hero() {
               }}
             >
               <div
-                className="animate-glow pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-600/30 blur-[100px]"
+                className="animate-glow pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#E50914]/30 blur-[100px]"
                 aria-hidden="true"
               />
               <PhoneMockup />
@@ -252,7 +252,7 @@ export default function Hero() {
                 <div className="flex items-center gap-2.5">
                   <img src={byId("breaking-bad").img} alt="" className="h-10 w-8 rounded-lg object-cover" loading="lazy" />
                   <div className="min-w-0">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-fuchsia-300">Now playing</p>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-[#ff6b6b]">Now playing</p>
                     <p className="truncate text-[13px] font-semibold text-white">Breaking Bad · S5 E14</p>
                   </div>
                   <span className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-ink-950">
@@ -260,7 +260,7 @@ export default function Hero() {
                   </span>
                 </div>
                 <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-violet-400 to-rose-400" style={{ animation: "progress-indeterminate 3.2s ease-in-out infinite alternate" }} />
+                  <div className="h-full w-2/5 rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914]" style={{ animation: "progress-indeterminate 3.2s ease-in-out infinite alternate" }} />
                 </div>
               </div>
 

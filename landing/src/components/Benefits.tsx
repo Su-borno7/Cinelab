@@ -37,7 +37,7 @@ export default function Benefits() {
   return (
     <section id="why" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Why choose Cinelab">
       <div
-        className="pointer-events-none absolute left-[-120px] top-1/4 h-[420px] w-[420px] rounded-full bg-violet-700/12 blur-[130px]"
+        className="pointer-events-none absolute left-[-120px] top-1/4 h-[420px] w-[420px] rounded-full bg-[#E50914]/12 blur-[130px]"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -73,7 +73,7 @@ export default function Benefits() {
           {/* Copy side */}
           <div className="order-1 lg:order-2">
             <Reveal>
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-fuchsia-300/90">
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">
                 The Cinelab difference
               </p>
             </Reveal>
@@ -94,7 +94,7 @@ export default function Benefits() {
               {benefits.map((b, i) => (
                 <Reveal as="li" key={b.title} delay={i * 90}>
                   <div className="group flex gap-4">
-                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-rose-500 shadow-md shadow-fuchsia-500/30 transition-transform duration-300 group-hover:scale-110">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-md shadow-[#E50914]/30 transition-transform duration-300 group-hover:scale-110">
                       <Check className="h-4 w-4 text-white" strokeWidth={3} />
                     </span>
                     <div>
@@ -129,7 +129,7 @@ export default function Benefits() {
                   <span className="leading-tight">{row.cinelab}</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-zinc-500">
-                  <X className="h-4 w-4 shrink-0 text-rose-400/70" strokeWidth={3} />
+                  <X className="h-4 w-4 shrink-0 text-[#ff6b6b]/70" strokeWidth={3} />
                   <span className="leading-tight">{row.other}</span>
                 </span>
               </div>

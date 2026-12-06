@@ -105,7 +105,7 @@ export default function Footer() {
             © {new Date().getFullYear()} Cinelab contributors. Released as open source.
           </p>
           <p className="flex items-center gap-1.5 text-sm text-zinc-500">
-            Made with <Heart className="h-4 w-4 fill-rose-500 text-rose-500" aria-hidden="true" /> by
+            Made with <Heart className="h-4 w-4 fill-[#E50914] text-[#ff6b6b]" aria-hidden="true" /> by
             viewers, for viewers
           </p>
           <a

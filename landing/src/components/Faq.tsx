@@ -21,7 +21,7 @@ function FaqItem({
     <div
       className={cn(
         "overflow-hidden rounded-3xl border transition-colors duration-500",
-        open ? "border-fuchsia-400/30 bg-white/[0.04]" : "border-white/8 bg-white/[0.02] hover:bg-white/[0.04]",
+        open ? "border-[#E50914]/30 bg-white/[0.04]" : "border-white/8 bg-white/[0.02] hover:bg-white/[0.04]",
       )}
     >
       <button
@@ -35,7 +35,7 @@ function FaqItem({
         <span
           className={cn(
             "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 transition-all duration-500",
-            open ? "rotate-45 bg-gradient-to-br from-violet-500 to-rose-500 text-white" : "text-zinc-300",
+            open ? "rotate-45 bg-gradient-to-br from-[#E50914] to-[#E50914] text-white" : "text-zinc-300",
           )}
         >
           <Plus className="h-4 w-4" />
@@ -65,7 +65,7 @@ export default function Faq() {
         <div className="grid gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
           <div>
             <Reveal>
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-fuchsia-300/90">Good to know</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">Good to know</p>
             </Reveal>
             <Reveal delay={100}>
               <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-white sm:text-[2.6rem] sm:leading-[1.12]">
@@ -86,7 +86,7 @@ export default function Faq() {
                 rel="noreferrer"
                 className="card-glow group mt-8 flex items-center gap-4 rounded-3xl border border-white/8 bg-white/[0.03] p-5"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-fuchsia-500 shadow-lg shadow-violet-500/30">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30">
                   <MessageCircle className="h-5 w-5 text-white" />
                 </span>
                 <span className="flex-1">

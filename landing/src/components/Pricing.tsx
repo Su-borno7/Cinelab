@@ -24,7 +24,7 @@ export default function Pricing() {
   return (
     <section id="pricing" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Pricing">
       <div
-        className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-violet-700/12 blur-[150px]"
+        className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-[#E50914]/12 blur-[150px]"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -51,7 +51,7 @@ export default function Pricing() {
               <ul className="mt-6 flex-1 space-y-3">
                 {typicalPains.map((pain) => (
                   <li key={pain} className="flex items-start gap-2.5 text-sm text-zinc-500">
-                    <X className="mt-0.5 h-4 w-4 shrink-0 text-rose-400/70" strokeWidth={3} />
+                    <X className="mt-0.5 h-4 w-4 shrink-0 text-[#ff6b6b]/70" strokeWidth={3} />
                     {pain}
                   </li>
                 ))}
@@ -61,12 +61,12 @@ export default function Pricing() {
 
           {/* Cinelab */}
           <Reveal variant="zoom" className="order-1 lg:order-2">
-            <article className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-fuchsia-400/30 bg-gradient-to-b from-violet-600/20 via-ink-900 to-ink-900 p-7 shadow-2xl shadow-violet-900/40 lg:scale-[1.04]">
+            <article className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-[#E50914]/30 bg-gradient-to-b from-[#E50914]/20 via-ink-900 to-ink-900 p-7 shadow-2xl shadow-[#E50914]/40 lg:scale-[1.04]">
               <div
-                className="animate-glow pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-fuchsia-500/30 blur-[70px]"
+                className="animate-glow pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-[#E50914]/30 blur-[70px]"
                 aria-hidden="true"
               />
-              <span className="absolute right-5 top-5 flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-500 to-rose-500 px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-lg shadow-fuchsia-500/40">
+              <span className="absolute right-5 top-5 flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-lg shadow-[#E50914]/40">
                 <Sparkles className="h-3 w-3" /> Everything included
               </span>
               <h3 className="relative font-display text-base font-semibold text-white">Cinelab</h3>
@@ -86,7 +86,7 @@ export default function Pricing() {
               </ul>
               <a
                 href="#download"
-                className="btn-sheen relative mt-8 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 px-6 py-3.5 text-sm font-semibold text-white shadow-xl shadow-fuchsia-500/30 transition-all duration-300 hover:scale-[1.02] hover:shadow-fuchsia-500/50 active:scale-[0.98]"
+                className="btn-sheen relative mt-8 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] px-6 py-3.5 text-sm font-semibold text-white shadow-xl shadow-[#E50914]/30 transition-all duration-300 hover:scale-[1.02] hover:shadow-[#E50914]/50 active:scale-[0.98]"
               >
                 <Download className="h-4 w-4" /> Download Cinelab free
               </a>
@@ -96,7 +96,7 @@ export default function Pricing() {
           {/* Support */}
           <Reveal delay={250} className="order-3">
             <article className="flex h-full flex-col rounded-[1.75rem] border border-white/8 bg-white/[0.02] p-7">
-              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 shadow-lg shadow-rose-500/25">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-amber-500 shadow-lg shadow-[#E50914]/25">
                 <Heart className="h-5 w-5 fill-white text-white" />
               </span>
               <h3 className="mt-4 font-display text-base font-semibold text-white">Support open source</h3>
