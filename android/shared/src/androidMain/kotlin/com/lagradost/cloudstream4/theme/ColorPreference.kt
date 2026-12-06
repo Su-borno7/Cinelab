@@ -17,6 +17,9 @@ fun perfToMode(perf: String?) =
         "Lavender" -> CloudStreamThemeMode.Lavender
         "SilentBlue" -> CloudStreamThemeMode.SilentBlue
         "Sky" -> CloudStreamThemeMode.Sky
+        "Netflix" -> CloudStreamThemeMode.Sky
+        "Première" -> CloudStreamThemeMode.Sky // legacy value, keep working
+        "Glass" -> CloudStreamThemeMode.Sky // no Compose glass; render Netflix dark
         "Monet" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             CloudStreamThemeMode.Dynamic
         } else {
@@ -64,7 +67,7 @@ fun perfToColor(perf : String?) = when (perf) {
 
 fun Context.loadThemeMode(): CloudStreamThemeMode {
     val prefs = PreferenceManager.getDefaultSharedPreferences(this)
-    return perfToMode(prefs.getString("theme_key", "Sky"))
+    return perfToMode(prefs.getString("theme_key", "Netflix"))
 }
 
 fun Context.loadPrimaryColor(): CloudStreamPrimaryColor {

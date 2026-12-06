@@ -35,7 +35,7 @@ enum class CloudStreamThemeMode {
     /** "SilentBlue" */
     SilentBlue,
 
-    /** "Sky" — blue sky + white clouds, matches the Cinelab website */
+    /** "Sky" — Netflix dark (kept for settings-value compatibility; renders #141414 + #E50914) */
     Sky,
 
     /** "System" resolved on each platform via [isSystemInDarkTheme] */

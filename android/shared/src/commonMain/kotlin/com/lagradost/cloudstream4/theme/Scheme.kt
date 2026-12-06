@@ -158,7 +158,7 @@ internal fun skyScheme() = CloudStreamColorScheme(
     icon = CloudStreamPalette.SkyIcon,
     primary = CloudStreamPalette.Primary,
     ongoing = CloudStreamPalette.Ongoing,
-    isLight = true,
+    isLight = false,
 )
 
 internal fun silentBlueScheme() = CloudStreamColorScheme(

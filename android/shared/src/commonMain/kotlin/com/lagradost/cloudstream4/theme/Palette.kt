@@ -3,7 +3,7 @@ package com.lagradost.cloudstream4.theme
 import androidx.compose.ui.graphics.Color
 
 enum class CloudStreamPrimaryColor(val color: Color) {
-    NORMAL(Color(0xFF38BDF8)),
+    NORMAL(Color(0xFFE50914)),
     BLUE(Color(0xFF5664B7)),
     PURPLE(Color(0xFF6200EA)),
     GREEN(Color(0xFF00BFA5)),
@@ -23,37 +23,37 @@ enum class CloudStreamPrimaryColor(val color: Color) {
     DANDELION_YELLOW(Color(0xFFF5BB00)),
     COOL_BLUE(Color(0xFF408CAC)),
     LAVENDER(Color(0xFF6F55AF)),
-    DYNAMIC(Color(0xFF38BDF8)),
-    DYNAMIC_TWO(Color(0xFF38BDF8)),
+    DYNAMIC(Color(0xFFE50914)),
+    DYNAMIC_TWO(Color(0xFFE50914)),
 }
 
 
 internal object CloudStreamPalette {
-    // Default dark (AppTheme / Black)
-    val Primary = Color(0xFF38BDF8)
-    val PrimaryDark = Color(0xFF0B0E14)
-    val Ongoing = Color(0xFFF53B66)
+    // Default dark (AppTheme / Netflix)
+    val Primary = Color(0xFFE50914)
+    val PrimaryDark = Color(0xFF141414)
+    val Ongoing = Color(0xFFE50914)
 
-    val DarkPrimaryGrayBg = Color(0xFF161C26)
-    val DarkBlackBg = Color(0xFF0C1016)
-    val DarkIconGrayBg = Color(0xFF111722)
-    val DarkBoxItemBg = Color(0xFF121924)
-    val DarkText = Color(0xFFEAEEF6)
-    val DarkGrayText = Color(0xFF8996AB)
-    val DarkIcon = Color(0xFF8B96A9)
+    val DarkPrimaryGrayBg = Color(0xFF181818)
+    val DarkBlackBg = Color(0xFF141414)
+    val DarkIconGrayBg = Color(0xFF181818)
+    val DarkBoxItemBg = Color(0xFF1F1F1F)
+    val DarkText = Color(0xFFFFFFFF)
+    val DarkGrayText = Color(0xFFB3B3B3)
+    val DarkIcon = Color(0xFFB3B3B3)
 
     // Amoled
     val AmoledBlack = Color(0xFF000000)
     val AmoledNearBlack = Color(0xFF121212)
 
     // Light
-    val LightPrimaryGrayBg = Color(0xFFEDF0F7)
+    val LightPrimaryGrayBg = Color(0xFFF2F2F2)
     val LightBlackBg = Color(0xFFFFFFFF)
-    val LightIconGrayBg = Color(0xFFE2E6EF)
-    val LightBoxItemBg = Color(0xFFE2E6EF)
-    val LightText = Color(0xFF161C26)
-    val LightGrayText = Color(0xFF5A6478)
-    val LightIcon = Color(0xFF5A6478)
+    val LightIconGrayBg = Color(0xFFE3E3E3)
+    val LightBoxItemBg = Color(0xFFE7E7E7)
+    val LightText = Color(0xFF141414)
+    val LightGrayText = Color(0xFF5E5E5E)
+    val LightIcon = Color(0xFF5E5E5E)
 
     // Dracula
     val DraculaPrimaryGrayBg = Color(0xFF414450)
@@ -73,14 +73,14 @@ internal object CloudStreamPalette {
     val LavenderGrayText = Color(0xFF9AB3FF)
     val LavenderIcon = Color(0xFF7C3AED)
 
-    // Sky (website theme: blue sky + white clouds, frosted white cards, navy text)
-    val SkyPrimaryGrayBg = Color(0xEBFFFFFF)
-    val SkyBlackBg = Color(0xFF8FC3E3)
-    val SkyIconGrayBg = Color(0xFFF2FAFE)
-    val SkyBoxItemBg = Color(0xFFF5FAFE)
-    val SkyText = Color(0xFF0B2B47)
-    val SkyGrayText = Color(0xFF33536F)
-    val SkyIcon = Color(0xFF33536F)
+    // Netflix (matches XML SkyMode: true near-black canvas, #181818 surfaces, white text)
+    val SkyPrimaryGrayBg = Color(0xFF181818)
+    val SkyBlackBg = Color(0xFF141414)
+    val SkyIconGrayBg = Color(0xFF141414)
+    val SkyBoxItemBg = Color(0xFF1F1F1F)
+    val SkyText = Color(0xFFFFFFFF)
+    val SkyGrayText = Color(0xFFB3B3B3)
+    val SkyIcon = Color(0xFFB3B3B3)
 
     // Silent Blue
     val SilentBluePrimaryGrayBg = Color(0xFF282F49)
