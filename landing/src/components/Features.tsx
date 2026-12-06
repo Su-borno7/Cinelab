@@ -42,7 +42,7 @@ function SectionHeading({
 
 export { SectionHeading };
 
-const repoChips = ["CloudStream Repo", "Bangla Hub", "English Hub", "Hindi Hub", "Anime Repo", "Live TV"];
+const repoChips = ["CloudStream Repo", "Redowan's BDIX", "Shimul's BDIX", "Phisher Repo", "CNCVerse", "Bollyflix"];
 
 export default function Features() {
   return (
@@ -94,7 +94,7 @@ export default function Features() {
                 ))}
               </div>
               <p className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-fuchsia-300">
-                4,900+ extensions and counting
+                Thousands of extensions, and growing
                 <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </p>
             </article>

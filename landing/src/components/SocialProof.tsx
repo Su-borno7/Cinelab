@@ -87,8 +87,8 @@ export default function SocialProof() {
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-zinc-500">
-              Original illustration of what movie night feels like — the titles
-              inside Cinelab come from the community sources you add.
+              Official posters, shown for identification only — what's inside
+              Cinelab depends on the community sources you choose to add.
             </p>
           </div>
         </Reveal>

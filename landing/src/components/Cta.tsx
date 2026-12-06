@@ -47,7 +47,7 @@ const platforms = [
     name: "Android",
     badge: "Recommended for phones",
     desc: "APK for phones & tablets, Android 7.0+. In-app updater keeps you current automatically.",
-    fallback: "APK · free",
+    fallback: "APK",
     href: `${RELEASES}/latest`,
     cta: "Download APK",
     primary: true,

@@ -93,9 +93,10 @@ export default function Footer() {
             Cinelab is free, open-source media-player software. It ships with no content
             sources and does not host, store or distribute any media; any sources you add are
             third-party community extensions that you install at your own discretion. Poster
-            artwork on this page is original illustration created for demonstration. Ratings
-            shown are illustrative audience scores, testimonials are illustrative placeholders,
-            and the featured titles are fictional.
+            on this page are official promotional one-sheets © their respective studios and
+            distributors, shown for identification only — Cinelab is not affiliated with any
+            studio or rightsholder. Ratings shown are approximate audience scores; testimonials
+            are illustrative placeholders.
           </p>
         </div>
 

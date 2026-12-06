@@ -14,9 +14,10 @@ import { Reveal, CountUp } from "../hooks/useReveal";
 import { posters, stats } from "../data/content";
 
 const featured = posters[0];
+const byId = (id: string) => posters.find((p) => p.id === id)!;
 const continueWatching = [
-  { poster: posters[1], progress: 68, label: "S3 · E4 “Ashes of the Vale”" },
-  { poster: posters[3], progress: 32, label: "E12 “Blade of Dawn”" },
+  { poster: byId("breaking-bad"), progress: 78, label: "S5 · E14 “Ozymandias”" },
+  { poster: byId("demon-slayer"), progress: 42, label: "Entertainment District Arc" },
 ];
 
 function PhoneMockup() {
@@ -249,10 +250,10 @@ export default function Hero() {
                 style={{ transform: "translate(calc(var(--px, 0) * 16px), calc(var(--py, 0) * 12px))" }}
               >
                 <div className="flex items-center gap-2.5">
-                  <img src={posters[1].img} alt="" className="h-10 w-8 rounded-lg object-cover" loading="lazy" />
+                  <img src={byId("breaking-bad").img} alt="" className="h-10 w-8 rounded-lg object-cover" loading="lazy" />
                   <div className="min-w-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-fuchsia-300">Now playing</p>
-                    <p className="truncate text-[13px] font-semibold text-white">Dragon Realm · S3 E4</p>
+                    <p className="truncate text-[13px] font-semibold text-white">Breaking Bad · S5 E14</p>
                   </div>
                   <span className="ml-auto flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-ink-950">
                     <Play className="ml-px h-3 w-3 fill-current" />

@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
-import { Clapperboard, Download, Menu, X } from "lucide-react";
+import { Download, Menu, X } from "lucide-react";
 import { navLinks } from "../data/content";
 import { cn } from "../utils/cn";
 
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <a href="#top" className="group flex items-center gap-2.5" aria-label="Cinelab home">
-      <span className="relative flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-rose-500 shadow-lg shadow-fuchsia-500/30 transition-transform duration-500 group-hover:rotate-[-8deg] group-hover:scale-105">
-        <Clapperboard className="h-5 w-5 text-white" strokeWidth={2.2} />
-      </span>
+    <a href="#top" className="group flex items-center" aria-label="Cinelab home">
       {!compact && (
-        <span className="font-display text-lg font-bold tracking-tight text-white">
-          Cine<span className="text-gradient">lab</span>
+        <span className="font-display text-[1.6rem] font-extrabold leading-none tracking-tight text-[#E50914] transition-transform duration-300 group-hover:scale-[1.05]">
+          CINELAB
         </span>
       )}
     </a>

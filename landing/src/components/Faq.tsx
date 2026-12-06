@@ -92,7 +92,7 @@ export default function Faq() {
                 <span className="flex-1">
                   <span className="block font-display text-sm font-semibold text-white">Still curious?</span>
                   <span className="block text-sm text-zinc-400">
-                    Ask the community on GitHub — answers usually land within a day.
+                    Ask the community on GitHub.
                   </span>
                 </span>
                 <ArrowUpRight className="h-5 w-5 shrink-0 text-zinc-400 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />

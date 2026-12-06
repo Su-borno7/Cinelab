@@ -1,6 +1,8 @@
 # Cinelab
 
-![Cinelab banner](docs/banner.png)
+![Cinelab](landing/public/logo.svg)
+
+<sub>The Cinelab wordmark — flat cinema-red on dark, like the app you know.</sub>
 
 **Cinelab is a free and open-source media centre** for Android and PC, built around the
 CloudStream extension ecosystem. It plays movies, TV series and anime from community

@@ -149,8 +149,9 @@ export default function Showcase() {
 
         <Reveal delay={120}>
           <p className="mx-auto mt-10 max-w-xl text-center text-xs leading-relaxed text-zinc-600">
-            Poster artwork shown is original illustration created for this page. Titles and
-            availability inside Cinelab depend on the community sources you choose to add.
+            Posters are official promotional one-sheets © their respective studios and
+            distributors, shown for identification only. Availability depends on the community
+            extensions you add.
           </p>
         </Reveal>
       </div>
