@@ -39,6 +39,99 @@
         }
       })();
     </script>
+    <script>
+      /* Legacy TV engine detection (Opera Presto et al.): mark <html> with
+         legacy-tv so the legacy stylesheet below takes over. ES3-safe. */
+      (function () {
+        var legacy = true;
+        try {
+          if (window.CSS && typeof window.CSS.supports === "function") {
+            if (window.CSS.supports("display", "flex") && window.CSS.supports("color", "var(--a)")) {
+              legacy = false;
+            }
+          }
+        } catch (e) { legacy = true; }
+        var ua = (navigator.userAgent || "").toLowerCase();
+        if (/presto|inettvbrowser|sonydtv|opera\/9\.|netcast|smart-tv|nett\.tv/i.test(ua)) legacy = true;
+        if (legacy) {
+          var d = document.documentElement;
+          d.className = d.className ? d.className + " legacy-tv" : "legacy-tv";
+        }
+      })();
+    </script>
+    <style id="legacy-tv">
+      /* ============================================================
+         LEGACY TV ENGINE (Opera Presto 2.12 / ES5, no flex/grid/vars)
+         Applies only under <html class="legacy-tv">.
+         2010-era CSS: block flow + inline-block buttons + big type.
+         Everything visible; readable at 10 feet.
+         ============================================================ */
+      html.legacy-tv { font-size: 19px !important; }
+      html.legacy-tv body { background: #141414 !important; color: #ffffff !important; overflow-x: hidden !important; }
+
+      /* --- header: static, stacked, fat tap targets --- */
+      html.legacy-tv header { position: static !important; z-index: auto !important; background: #141414 !important; border-bottom: 1px solid #2b2b2b; padding: 8px 12px 12px !important; }
+      html.legacy-tv header div { display: block !important; }
+      html.legacy-tv header .flex > nav,
+      html.legacy-tv header nav { display: none !important; }
+      html.legacy-tv header .flex > button { display: none !important; }
+      html.legacy-tv header button { display: none !important; }
+      html.legacy-tv header a { display: inline-block !important; vertical-align: middle; }
+      html.legacy-tv header a[href="#download"] {
+        background: #E50914 !important; color: #ffffff !important; text-decoration: none !important;
+        padding: 8px 18px !important; border-radius: 999px !important; font-weight: bold !important; margin-left: 10px;
+      }
+
+      /* --- every flex/grid row stacks vertically --- */
+      html.legacy-tv .flex, html.legacy-tv .inline-flex, html.legacy-tv .grid { display: block !important; }
+      html.legacy-tv .flex > *, html.legacy-tv .inline-flex > *, html.legacy-tv .grid > * { display: block !important; margin-top: 10px !important; }
+      html.legacy-tv .flex > span, html.legacy-tv .flex > svg { display: inline-block !important; margin-top: 0 !important; }
+
+      /* --- images scale, nothing overflows --- */
+      html.legacy-tv img { max-width: 100% !important; height: auto !important; }
+
+      /* --- EVERYTHING VISIBLE: no reveal/opacity/collapse gating --- */
+      html.legacy-tv .reveal, html.legacy-tv .reveal-left, html.legacy-tv .reveal-right, html.legacy-tv .reveal-zoom {
+        opacity: 1 !important; transform: none !important; transition: none !important; will-change: auto !important;
+      }
+      html.legacy-tv [class*="opacity-0"] { opacity: 1 !important; }
+      html.legacy-tv [class*="max-h-0"] { max-height: none !important; }
+      html.legacy-tv [class*="pointer-events-none"] { pointer-events: auto !important; }
+
+      /* --- decorative glow/float blobs off --- */
+      html.legacy-tv [class*="blur-"] { display: none !important; }
+      html.legacy-tv [class*="animate-glow"] { display: none !important; }
+      html.legacy-tv [class*="animate-float"] { display: none !important; }
+
+      /* --- sections: rhythm + centering --- */
+      html.legacy-tv section { padding: 26px 12px !important; text-align: center !important; }
+      html.legacy-tv footer { padding: 26px 12px !important; }
+      html.legacy-tv section, html.legacy-tv footer { display: block !important; }
+
+      /* --- headings: large, white, no gradient tricks --- */
+      html.legacy-tv h1, html.legacy-tv h2, html.legacy-tv h3 { color: #ffffff !important; font-weight: 800 !important; line-height: 1.15 !important; }
+      html.legacy-tv h1 { font-size: 2.3rem !important; }
+      html.legacy-tv h2 { font-size: 1.65rem !important; }
+      html.legacy-tv h3 { font-size: 1.2rem !important; }
+      html.legacy-tv .text-gradient, html.legacy-tv .shimmer-text { color: #ff8f8f !important; background: none !important; }
+
+      /* --- marquee: lay the badges out as a static wrapped list --- */
+      html.legacy-tv .marquee-track { animation: none !important; width: auto !important; white-space: normal !important; }
+      html.legacy-tv .marquee-track > * { display: inline-block !important; margin: 4px !important; }
+      html.legacy-tv .marquee-mask { -webkit-mask-image: none !important; mask-image: none !important; overflow: visible !important; }
+
+      /* --- FAQ: always-open, readable answers --- */
+      html.legacy-tv .grid-rows-\[0fr\], html.legacy-tv .grid-rows-\[1fr\] { opacity: 1 !important; overflow: visible !important; }
+
+      /* --- buttons & links: big, obvious targets --- */
+      html.legacy-tv a { color: #ffb3b3 !important; text-decoration: none !important; }
+      html.legacy-tv a[class*="rounded-full"], html.legacy-tv a[class*="rounded-2xl"] {
+        display: inline-block !important; margin: 6px 4px !important; padding: 10px 20px !important;
+      }
+
+      /* --- poster rails: poster grid, one image per row cap --- */
+      html.legacy-tv section img { max-width: 240px !important; margin-left: auto !important; margin-right: auto !important; }
+    </style>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2064%2064%27%3E%3Crect%20width%3D%2764%27%20height%3D%2764%27%20rx%3D%2713%27%20fill%3D%27%23E50914%27%2F%3E%3Ctext%20x%3D%2732%27%20y%3D%2745%27%20font-family%3D%27Arial%20Black%2C%20Arial%2C%20sans-serif%27%20font-weight%3D%27900%27%20font-size%3D%2738%27%20fill%3D%27%23FFF8EF%27%20text-anchor%3D%27middle%27%3EC%3C%2Ftext%3E%3C%2Fsvg%3E" />
     <meta property="og:title" content="Cinelab — Every Story, Projected" />
     <meta property="og:description" content="Free, open-source streaming for Android, Windows & Linux. Movies, series and anime — no account, no subscription, no ads." />

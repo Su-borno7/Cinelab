@@ -313,14 +313,28 @@ html = html.replace(
 );
 
 const before = (html.match(/@layer/g) || []).length;
-html = unwrapAtLayers(html);
-// Strip `:host` from selector lists: engines that don't know the pseudo-class
-// drop the WHOLE rule (e.g. "html,:host"), losing its base styles entirely.
-html = html.replace(/:host,/g, "").replace(/,:host/g, "");
-html = convertOklch(resolveVars(html));
-html = convertOklab(html);
-html = convertColorMix(html);
-html = stripColorSpaceHints(html);
+// All CSS transforms run on <style> blocks ONLY — never on markup or inline
+// scripts (a var(--x) inside a JS string must survive untouched).
+function transformStyleBlocks(input) {
+  let out = "", last = 0;
+  const re = /<style[^>]*>([\s\S]*?)<\/style>/gi;
+  let m;
+  while ((m = re.exec(input))) {
+    out += input.slice(last, m.index);
+    let css = m[1];
+    css = unwrapAtLayers(css);
+    // Strip `:host` from selector lists (unknown pseudo-class would drop the whole rule).
+    css = css.replace(/:host,/g, "").replace(/,:host/g, "");
+    css = convertOklch(resolveVars(css));
+    css = convertOklab(css);
+    css = convertColorMix(css);
+    css = stripColorSpaceHints(css);
+    out += m[0].replace(m[1], () => css);
+    last = m.index + m[0].length;
+  }
+  return out + input.slice(last);
+}
+html = transformStyleBlocks(html);
 const after = (html.match(/@layer/g) || []).length;
 
 writeFileSync(pagePath, html);
