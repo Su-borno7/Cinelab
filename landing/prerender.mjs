@@ -159,6 +159,9 @@ html = html.replace(
 
 const before = (html.match(/@layer/g) || []).length;
 html = unwrapAtLayers(html);
+// Strip `:host` from selector lists: engines that don't know the pseudo-class
+// drop the WHOLE rule (e.g. "html,:host"), losing its base styles entirely.
+html = html.replace(/:host,/g, "").replace(/,:host/g, "");
 html = convertOklch(resolveVars(html));
 const after = (html.match(/@layer/g) || []).length;
 
