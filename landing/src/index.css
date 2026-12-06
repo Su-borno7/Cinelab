@@ -92,7 +92,12 @@ body {
 }
 
 /* ---------- Scroll reveal ---------- */
+/* Hidden ONLY when JS boots and marks <html class="js">. If JS never runs
+   (or dies on an ancient engine), content renders fully visible. */
 .reveal {
+  opacity: 1;
+}
+html.js .reveal {
   opacity: 0;
   transform: translateY(30px);
   transition:
@@ -100,15 +105,16 @@ body {
     transform 0.9s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
 }
-.reveal-left {
+html.js .reveal-left {
   transform: translateX(-36px);
 }
-.reveal-right {
+html.js .reveal-right {
   transform: translateX(36px);
 }
-.reveal-zoom {
+html.js .reveal-zoom {
   transform: scale(0.94) translateY(14px);
 }
+html.js .reveal.is-visible,
 .reveal.is-visible {
   opacity: 1;
   transform: none;
@@ -116,25 +122,35 @@ body {
 
 /* ---------- Helpers ---------- */
 .text-gradient {
-  background: linear-gradient(100deg, #ff6b6b 0%, #e50914 55%, #b81d24 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: #ffffff;
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .text-gradient {
+    background: linear-gradient(100deg, #ff6b6b 0%, #e50914 55%, #b81d24 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
 }
 
 .shimmer-text {
-  background: linear-gradient(
-    100deg,
-    #e50914 20%,
-    #ff8f8f 40%,
-    #ffffff 52%,
-    #e50914 75%
-  );
-  background-size: 200% auto;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: shimmer 5s linear infinite;
+  color: #ff8f8f;
+}
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  .shimmer-text {
+    background: linear-gradient(
+      100deg,
+      #e50914 20%,
+      #ff8f8f 40%,
+      #ffffff 52%,
+      #e50914 75%
+    );
+    background-size: 200% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 5s linear infinite;
+  }
 }
 
 .glass {
@@ -207,6 +223,7 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  html.js .reveal,
   .reveal {
     opacity: 1;
     transform: none;

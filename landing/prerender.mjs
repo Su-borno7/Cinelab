@@ -93,9 +93,7 @@ function resolveVars(css) {
   const decl = /(?<![-\w])(--[a-zA-Z0-9-]+)\s*:\s*([^;{}]+)(?=;|})/g;
   let m;
   while ((m = decl.exec(css))) map.set(m[1], m[2].trim());
-  let guard = 0;
-  for (;;) {
-    if (guard++ > 200) break;
+  for (let guard = 0; guard < 100000; guard++) {
     const start = css.indexOf("var(");
     if (start === -1) break;
     let depth = 0, end = -1;
@@ -140,9 +138,166 @@ function oklchToRgb(lStr, cStr, hStr, aStr) {
 
 function convertOklch(css) {
   return css.replace(
-    /oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)(?:deg)?(?:\s*\/\s*([\d.]+%?))?\s*\)/g,
+    /oklch\(\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?%?)\s+((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?)\s+((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?)(?:deg)?(?:\s*\/\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?%?))?\s*\)/g,
     (_m, L, C, H, A) => oklchToRgb(L, C, H, A),
   );
+}
+
+/** oklab(L[%] a b[/alpha]) → rgb()/rgba() */
+function oklabToRgb(lStr, aStr, bStr, aAlphaStr) {
+  const L = (lStr.endsWith("%") ? parseFloat(lStr) / 100 : parseFloat(lStr));
+  const a = parseFloat(aStr), b = parseFloat(bStr);
+  const l_ = Math.cbrt(L + 0.3963377774 * a + 0.2158037573 * b);
+  const m_ = Math.cbrt(L - 0.1055613458 * a - 0.0638541728 * b);
+  const s_ = Math.cbrt(L - 0.0894841775 * a - 1.2914855374 * b);
+  const toSrgb = (v) => {
+    v = v <= 0 ? 0 : v >= 1 ? 1 : v;
+    return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255);
+  };
+  const R = toSrgb(4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_);
+  const G = toSrgb(-1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_);
+  const B = toSrgb(-0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_);
+  if (aAlphaStr !== undefined) {
+    const alpha = aAlphaStr.endsWith("%") ? parseFloat(aAlphaStr) / 100 : parseFloat(aAlphaStr);
+    return `rgba(${R}, ${G}, ${B}, ${alpha})`;
+  }
+  return `rgb(${R}, ${G}, ${B})`;
+}
+
+function convertOklab(css) {
+  return css.replace(
+    /oklab\(\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?%?)\s+(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?)\s+(-?(?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?)?(?:\s*\/\s*((?:\d+(?:\.\d+)?|\.\d+)(?:e-?\d+)?%?))?\s*\)/g,
+    (_m, L, A, B, Alpha) => oklabToRgb(L, A, B === undefined ? "0" : B, Alpha),
+  );
+}
+
+/** Parse a simple color (hex/rgb(a)/oklab/oklch) to [r,g,b,a]. */
+function parseColor(s) {
+  s = s.trim();
+  let m = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m) {
+    const [r, g, b] = m[1].split("").map((h) => parseInt(h + h, 16));
+    return [r, g, b, 1];
+  }
+  m = /^#([0-9a-f]{4})$/i.exec(s);
+  if (m) {
+    const [r, g, b, a] = m[1].split("").map((h) => parseInt(h + h, 16));
+    return [r, g, b, a / 255];
+  }
+  m = /^#([0-9a-f]{6})$/i.exec(s);
+  if (m) {
+    const n = parseInt(m[1], 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 1];
+  }
+  m = /^#([0-9a-f]{8})$/i.exec(s);
+  if (m) {
+    const n = parseInt(m[1], 16);
+    return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, (n & 255) / 255];
+  }
+  m = /^rgba?\(\s*([\d.]+)\s*,?\s*([\d.]+)\s*,?\s*([\d.]+)(?:\s*,?\s*\/?\s*([\d.]+%?))?\s*\)$/i.exec(s);
+  if (m) {
+    const a = m[4] === undefined ? 1 : m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    return [+m[1], +m[2], +m[3], a];
+  }
+  m = /^(?:rgb\(\s*)?([\d.]+)%\s*,?\s*([\d.]+)%\s*,?\s*([\d.]+)%\s*(?:\/\s*([\d.]+))?\s*\)?$/i.exec(s);
+  if (m && /%/.test(s)) {
+    return [+m[1] * 2.55, +m[2] * 2.55, +m[3] * 2.55, m[4] === undefined ? 1 : +m[4]];
+  }
+  m = /^oklab\(\s*([\d.]+)%\s+(-?[\d.]+)\s+(-?[\d.]+)(?:\s*\/\s*([\d.]+%?))?\s*\)$/.exec(s);
+  if (m) {
+    const rgb = oklabToRgb(m[1] + "%", m[2], m[3], m[4]);
+    return parseColor(rgb);
+  }
+  m = /^oklch\(\s*([\d.]+)%\s+([\d.]+)\s+([\d.]+)(?:deg)?(?:\s*\/\s*([\d.]+%?))?\s*\)$/.exec(s);
+  if (m) {
+    const rgb = oklchToRgb(m[1] + "%", m[2], m[3], m[4]);
+    return parseColor(rgb);
+  }
+  return null;
+}
+
+/** Tailwind minifier emits `#fff3%` (hex + pct glued). Insert a space so the
+ *  real converter can parse it. Shortest hex wins: #fff + 3%. */
+function separateHexPct(css) {
+  return css.replace(
+    /(color-mix\(\s*in\s+[a-z0-9-]+\s*,\s*(?:#[0-9a-f]+?)([0-9]{1,2}(?:\.[0-9]+)?|100)%)/gi,
+    (m) => {
+      // split at the LAST '#'
+      const hash = m.lastIndexOf("#");
+      const head = m.slice(0, hash + 1);
+      const rest = m.slice(hash + 1); // hex digits + pct
+      const pm = /([0-9]{1,2}(?:\.[0-9]+)?|100)%$/.exec(rest);
+      const hex = rest.slice(0, rest.length - pm[0].length);
+      return head + hex + " " + pm[0];
+    },
+  );
+}
+
+/** color-mix: (in <space>, A P%, transparent) → rgba with scaled alpha;
+ *  (A P%, B Q%) → interpolated rgb(a). Unparseable calls are left as-is. */
+function mixSrgb(a, b, t) {
+  // mix in linear light
+  const lin = (v) => {
+    v /= 255;
+    return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const srgb = (v) => {
+    v = v <= 0 ? 0 : v >= 1 ? 1 : v;
+    return Math.round((v <= 0.0031308 ? 12.92 * v : 1.055 * Math.pow(v, 1 / 2.4) - 0.055) * 255);
+  };
+  const [ar, ag, ab, aa = 1] = a, [br, bg, bb, ba = 1] = b;
+  return [
+    srgb(lin(ar) * (1 - t) + lin(br) * t),
+    srgb(lin(ag) * (1 - t) + lin(bg) * t),
+    srgb(lin(ab) * (1 - t) + lin(bb) * t),
+    Math.round((aa * (1 - t) + ba * t) * 1000) / 1000,
+  ];
+}
+
+function convertColorMix(css) {
+  css = separateHexPct(css);
+  // run to fixed point (nested color-mix)
+  for (let i = 0; i < 6; i++) {
+    const before = css;
+    css = mixPasses(css);
+    if (css === before) break;
+  }
+  return css;
+}
+
+function mixPasses(css) {
+  // 1) with transparent
+  css = css.replace(
+    /color-mix\(\s*in\s+[a-z0-9-]+\s*,\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|oklab\([^)]*\)|oklch\([^)]*\))\s*([\d.]+)%\s*,\s*transparent\s*\)/gi,
+    (whole, color, pct) => {
+      const parsed = parseColor(color);
+      if (!parsed) return whole;
+      const [r, g, b] = parsed;
+      const alpha = (parseFloat(pct) / 100) * (parsed[3] ?? 1);
+      return `rgba(${r}, ${g}, ${b}, ${Math.round(alpha * 1000) / 1000})`;
+    },
+  );
+  // 2) general two-color mix: color-mix(in <space>, A P%, B Q%)
+  css = css.replace(
+    /color-mix\(\s*in\s+[a-z0-9-]+\s*,\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|oklab\([^)]*\)|oklch\([^)]*\))\s*([\d.]+)%\s*,\s*(#[0-9a-f]{3,8}|rgba?\([^)]*\)|oklab\([^)]*\)|oklch\([^)]*\))(?:\s*([\d.]+)%)?\s*\)/gi,
+    (whole, c1, p1, c2, p2) => {
+      const a = parseColor(c1), b = parseColor(c2);
+      if (!a || !b) return whole;
+      const w1 = parseFloat(p1);
+      const w2 = p2 === undefined ? 100 - w1 : parseFloat(p2);
+      const total = w1 + w2;
+      if (total <= 0) return whole;
+      const t = w2 / total;
+      const [r, g, bl, al] = mixSrgb(a, b, t);
+      return `rgba(${r}, ${g}, ${bl}, ${al})`;
+    },
+  );
+  return css;
+}
+
+/** Strip `in <color-space>` interpolation hints (valid to omit). */
+function stripColorSpaceHints(css) {
+  return css.replace(/\s+in\s+(?:oklab|oklch|lab|lch|srgb|srgb-linear|hsl|hwb|display-p3|rec2020|rec2100)(?=\s*,|\s*\))/gi, "");
 }
 
 let html = readFileSync(pagePath, "utf8");
@@ -163,6 +318,9 @@ html = unwrapAtLayers(html);
 // drop the WHOLE rule (e.g. "html,:host"), losing its base styles entirely.
 html = html.replace(/:host,/g, "").replace(/,:host/g, "");
 html = convertOklch(resolveVars(html));
+html = convertOklab(html);
+html = convertColorMix(html);
+html = stripColorSpaceHints(html);
 const after = (html.match(/@layer/g) || []).length;
 
 writeFileSync(pagePath, html);
