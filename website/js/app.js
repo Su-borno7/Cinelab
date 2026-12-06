@@ -4,7 +4,7 @@
 const $ = (sel, ctx = document) => ctx.querySelector(sel);
 const $$ = (sel, ctx = document) => [...ctx.querySelectorAll(sel)];
 
-/* ───────── background: blue sky + drifting white clouds (pure CSS in style.css) ───────── */
+/* ───────── background: warm graphite lab — projector beam + dust motes (pure CSS in style.css) ───────── */
 
 /* ───────── nav scroll + mobile menu + scroll progress ───────── */
 (function chrome() {
@@ -93,7 +93,7 @@ function toast(msg) {
     { t: 'Your library, resumed', d: 'Bookmarks and "continue watching" with per-episode progress. Pick up exactly where you left off — on any screen.', i: '<path d="M6 3h12v18l-6-4.5L6 21V3Z"/>' },
     { t: 'Downloads queue', d: 'Save direct media files to your device with a managed queue — pause, resume, retry, and watch offline.', i: '<path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/>' },
     { t: 'Android + PC, one codebase of taste', d: 'A native Android app and an Electron desktop app that share the same look, the same engine and the same extensions.', i: '<rect x="2" y="4" width="13" height="9" rx="2"/><rect x="17" y="10" width="5" height="11" rx="1.4"/>' },
-    { t: 'Glass & Inter', d: 'A Shiopa-inspired frosted Glass theme, four themes in all, and Inter type everywhere. Sky-cyan accents, zero clutter.', i: '<path d="M12 2l2.4 5.3 5.8.6-4.4 3.9 1.2 5.7L12 15.4 7 17.5l1.2-5.7-4.4-3.9 5.8-.6L12 2Z"/>' },
+    { t: 'Glass & Inter', d: 'A Shiopa-inspired frosted Glass theme, four themes in all, and Inter type everywhere. Champagne-gold accents, zero clutter.', i: '<path d="M12 2l2.4 5.3 5.8.6-4.4 3.9 1.2 5.7L12 15.4 7 17.5l1.2-5.7-4.4-3.9 5.8-.6L12 2Z"/>' },
     { t: '100% open source', d: 'GPL-3.0, reproducible public release builds, and a public in-repo keystore. Audit everything — fork it if you want.', i: '<path d="m8 8-5 4 5 4M16 8l5 4-5 4"/>' },
   ];
   grid.innerHTML = data.map((f) => `
