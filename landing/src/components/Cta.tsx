@@ -1,0 +1,113 @@
+import { useEffect, useState } from "react";
+import { AppWindow, Download, MonitorDown, ShieldCheck, Smartphone, Star, Terminal } from "lucide-react";
+import { Reveal } from "../hooks/useReveal";
+
+const RELEASES = "https://github.com/Su-borno7/Skystream/releases";
+
+const platforms = [
+  {
+    icon: Smartphone,
+    name: "Android",
+    badge: "Recommended for phones",
+    desc: "APK for phones & tablets, Android 7.0+. In-app updater keeps you current automatically.",
+    size: "~24 MB",
+    href: `${RELEASES}/latest`,
+    cta: "Download APK",
+    primary: true,
+  },
+  {
+    icon: AppWindow,
+    name: "Windows",
+    badge: "For your computer",
+    desc: "One-click installer for Windows 10/11 (x64) with everything bundled — zero setup.",
+    size: "Installer · x64",
+    href: RELEASES,
+    cta: "Download for Windows",
+    primary: false,
+  },
+  {
+    icon: Terminal,
+    name: "Linux",
+    badge: "Power user's pick",
+    desc: "Portable AppImage for x86_64 — works on any modern distro. chmod +x and it runs.",
+    size: "AppImage · x86_64",
+    href: RELEASES,
+    cta: "Download for Linux",
+    primary: false,
+  },
+];
+
+export default function Cta() {
+  return (
+    <section id="download" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Download Cinelab">
+      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <Reveal variant="zoom">
+          <div className="grain relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-violet-700/25 via-ink-900 to-ink-950 px-6 py-14 sm:px-10 sm:py-16 lg:px-16">
+            {/* ambience */}
+            <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+              <div className="animate-glow absolute -top-32 left-1/4 h-72 w-96 rounded-full bg-violet-500/30 blur-[110px]" />
+              <div className="absolute -bottom-32 right-1/4 h-72 w-96 rounded-full bg-rose-500/20 blur-[110px]" />
+            </div>
+
+            <div className="relative mx-auto max-w-2xl text-center">
+              <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-zinc-200">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                Free & open source — forever
+              </span>
+              <h2 className="mt-6 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
+                Your cinema is{" "}
+                <span className="font-accent font-normal italic text-gradient">waiting.</span>
+              </h2>
+              <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-zinc-300 sm:text-lg">
+                Download Cinelab in under a minute. Add your favourite sources, press play —
+                and never pay a streaming bill again.
+              </p>
+            </div>
+
+            <div className="relative mx-auto mt-12 grid max-w-4xl gap-4 sm:grid-cols-3">
+              {platforms.map((p, i) => (
+                <Reveal key={p.name} delay={i * 120}>
+                  <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-white/10 bg-ink-950/60 p-6 backdrop-blur">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-fuchsia-300">
+                      {p.badge}
+                    </span>
+                    <span className="mt-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-rose-500 shadow-lg shadow-fuchsia-500/30">
+                      <p.icon className="h-6 w-6 text-white" />
+                    </span>
+                    <h3 className="mt-4 font-display text-xl font-bold text-white">{p.name}</h3>
+                    <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-400">{p.desc}</p>
+                    <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                      <MonitorDown className="h-3.5 w-3.5" /> {p.size} · Free
+                    </p>
+                    <a
+                      href={p.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={
+                        p.primary
+                          ? "btn-sheen mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-fuchsia-500/30 transition-all duration-300 hover:scale-[1.02] hover:shadow-fuchsia-500/50 active:scale-[0.98]"
+                          : "glass mt-4 inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-white/10 active:scale-[0.98]"
+                      }
+                    >
+                      <Download className="h-4 w-4" /> {p.cta}
+                    </a>
+                  </article>
+                </Reveal>
+              ))}
+            </div>
+
+            <Reveal delay={200}>
+              <p className="relative mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center text-xs text-zinc-400">
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-emerald-400" /> Signed, open-source builds
+                </span>
+                <span>Always the latest version from GitHub Releases</span>
+                <span>No account needed — ever</span>
+              </p>
+            </Reveal>
+          </div>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
