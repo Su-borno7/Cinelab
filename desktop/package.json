@@ -1,8 +1,8 @@
 {
   "name": "cinelab-desktop",
   "productName": "Cinelab",
-  "version": "1.0.6",
-  "description": "Cinelab — free and open-source extension-based media centre for PC. Compatible with CloudStream repositories.",
+  "version": "1.0.7",
+  "description": "Cinelab \u2014 free and open-source extension-based media centre for PC. Compatible with CloudStream repositories.",
   "author": "Su-borno7",
   "license": "GPL-3.0-only",
   "private": true,
