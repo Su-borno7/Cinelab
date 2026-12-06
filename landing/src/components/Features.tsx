@@ -6,10 +6,8 @@ import {
   Layers,
   MonitorSmartphone,
   Play,
-  Plus,
   Puzzle,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
 import { posters } from "../data/content";
@@ -42,7 +40,24 @@ function SectionHeading({
 
 export { SectionHeading };
 
-const repoChips = ["CloudStream Repo", "Redowan's BDIX", "Shimul's BDIX", "Phisher Repo", "CNCVerse", "Bollyflix"];
+const repoLinks = [
+  {
+    name: "CloudStream (official)",
+    url: "https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json",
+  },
+  {
+    name: "Redowan's BDIX",
+    url: "https://raw.githubusercontent.com/redowan99/Redowan-CloudStream/master/repo.json",
+  },
+  {
+    name: "Phisher Repo",
+    url: "https://raw.githubusercontent.com/phisher98/cloudstream-extensions-phisher/refs/heads/builds/repo.json",
+  },
+  {
+    name: "CNCVerse",
+    url: "https://raw.githubusercontent.com/NivinCNC/CNCVerse-Cloud-Stream-Extension/refs/heads/builds/CNC.json",
+  },
+];
 
 export default function Features() {
   return (
@@ -78,21 +93,39 @@ export default function Features() {
                 repository and thousands of movies, series and anime flow into one beautiful
                 library — no juggling apps, no browser tabs.
               </p>
-              <div className="mt-6 flex flex-wrap gap-2" aria-hidden="true">
-                {repoChips.map((chip, i) => (
-                  <span
-                    key={chip}
-                    className={`flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors duration-300 ${
-                      i === 0
-                        ? "border-[#E50914]/40 bg-[#E50914]/10 text-[#ff6b6b]"
-                        : "border-white/8 bg-white/[0.04] text-zinc-300 hover:border-white/20"
-                    }`}
-                  >
-                    {i === 0 ? <Sparkles className="h-3 w-3" /> : <Plus className="h-3 w-3 text-zinc-500" />}
-                    {chip}
-                  </span>
+              <ul className="mt-6 space-y-2.5 text-left">
+                {repoLinks.map((repo) => (
+                  <li key={repo.url}>
+                    <a
+                      href={repo.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group/repo block rounded-2xl border border-white/8 bg-white/[0.04] px-4 py-3 transition-colors duration-300 hover:border-[#E50914]/40 hover:bg-[#E50914]/5"
+                    >
+                      <span className="block text-sm font-semibold text-zinc-100 transition-colors group-hover/repo:text-white">
+                        {repo.name}
+                      </span>
+                      <span className="mt-0.5 block break-all text-[11px] leading-snug text-zinc-500 transition-colors group-hover/repo:text-zinc-400">
+                        {repo.url.replace(/^https?:\/\//, "")}
+                      </span>
+                    </a>
+                  </li>
                 ))}
-              </div>
+              </ul>
+              <p className="mt-4 text-xs leading-relaxed text-zinc-500">
+                Third-party community repositories. Cinelab doesn't host, endorse or support
+                them — you add them yourself, at your own discretion. The public community index
+                lives at{" "}
+                <a
+                  href="https://github.com/recloudstream/cs-repos"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-zinc-300 underline underline-offset-2 transition-colors hover:text-white"
+                >
+                  github.com/recloudstream/cs-repos
+                </a>
+                .
+              </p>
               <p className="mt-5 flex items-center gap-1.5 text-sm font-semibold text-[#ff6b6b]">
                 Thousands of extensions, and growing
                 <ArrowUpRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
