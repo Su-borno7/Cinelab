@@ -55,7 +55,7 @@ const state = {
 };
 
 /* ═══════════ settings ═══════════ */
-const ACCENTS = ['#E50914', '#B81D24', '#F40612', '#46C783', '#2EC4B6', '#B388E8', '#D6455B', '#38BDF8'];
+const ACCENTS = ['#E50914', '#B81D24', '#F40612', '#46C783', '#2EC4B6', '#B388E8', '#D6455B', '#FFFFFF'];
 const SUBTITLE_COLORS = ['#FFFFFF', '#FBBF24', '#34D399', '#67E8F9'];
 
 async function loadSettings() {
