@@ -188,13 +188,13 @@ TMDB artwork is © TMDB and used under their terms — always load live from ima
 
 | Platform | Latest | Artifact (current published file names) |
 |----------|--------|----------|
-| Android  | [`android-v1.0.5`](https://github.com/Su-borno7/Skystream/releases/tag/android-v1.0.5) | `Skystream-1.0.5-android.apk` |
-| Linux    | [`desktop-v1.0.3`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.3) | `Skystream-1.0.3-linux-x86_64.AppImage` |
-| Windows  | [`desktop-v1.0.3`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.3) | `Skystream-1.0.3-win-x64.exe` |
+| Android  | [`android-v1.0.6`](https://github.com/Su-borno7/Skystream/releases/tag/android-v1.0.6) | `Cinelab-1.0.6-android.apk` |
+| Linux    | [`desktop-v1.0.4`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.4) | `Cinelab-1.0.4-linux-x86_64.AppImage` |
+| Windows  | [`desktop-v1.0.4`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.4) | `Cinelab-1.0.4-win-x64.exe` |
 
 > **Rename note:** the project was rebranded *Skystream → Cinelab*. The published
 > `android-v1.0.5` / `desktop-v1.0.3` releases were built from the pre-rename
 > commit — the APKs and installers in them keep the historical `Skystream-*` file
-> names and the pre-rename `com.skystream.app` identity. From the next release,
-> Android's applicationId is `com.cinelab.app` and CI produces `Cinelab-*`
-> artifacts.
+> names and the pre-rename `com.skystream.app` identity. From `android-v1.0.6` /
+> `desktop-v1.0.4` onward, Android's applicationId is `com.cinelab.app` and CI
+> produces `Cinelab-*` artifacts.

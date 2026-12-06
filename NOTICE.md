@@ -6,8 +6,10 @@ trademark of its respective owners.
 
 > **Rename history:** Cinelab was originally released as **Skystream** (Android
 > `com.skystream.app`, repo `Su-borno7/Skystream`). It was renamed to **Cinelab**
-> (Android `com.cinelab.app`); historical `Skystream-*` release artifacts and the
-> fork's upstream lineage are described below under their original names.
+> (Android `com.cinelab.app`); historical `Skystream-*` release artifacts (through
+> `android-v1.0.5` / `desktop-v1.0.3`) and the fork's upstream lineage are described
+> below under their original names. From `android-v1.0.6` / `desktop-v1.0.4` onward,
+> release artifacts are named `Cinelab-*`.
 
 ## What Cinelab is based on
 
