@@ -209,8 +209,20 @@ class DownloadViewModel : ViewModel() {
     fun updateHeaderList(context: Context) = viewModelScope.launchSafe {
         // Do not push loading as it interrupts the UI
         //_headerCards.postValue(Resource.Loading())
+        try {
+            updateHeaderListInternal(context)
+        } catch (throwable: Throwable) {
+            // Never strand the screen on shimmer: resolve the loading state so the
+            // user sees either the downloads or an error message.
+            logError(throwable)
+            _headerCards.postValue(
+                Resource.Failure(false, throwable.message ?: "Couldn't load downloads")
+            )
+        }
+    }
 
-        val visual = ioWork {
+    private suspend fun updateHeaderListInternal(context: Context) {
+            val visual = ioWork {
             val children = context.getKeys(DOWNLOAD_EPISODE_CACHE)
                 .mapNotNull { context.getKey<DownloadObjects.DownloadEpisodeCached>(it) }
                 .distinctBy { it.id } // Remove duplicates
@@ -246,8 +258,8 @@ class DownloadViewModel : ViewModel() {
             )
         }
 
-        updateStorageStats(visual)
-        postHeaders(visual)
+            updateStorageStats(visual)
+            postHeaders(visual)
     }
 
     fun postHeaders(newValue: List<VisualDownloadCached.Header>? = null) {

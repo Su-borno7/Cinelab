@@ -73,6 +73,7 @@
     <string name="download_failed">Download Failed</string>
     <string name="download_canceled">Download Canceled</string>
     <string name="download_done">Download Done</string>
+    <string name="download_load_failed">Couldn’t load your downloads. Check your storage and try again.</string>
     <string name="downloads_delete_select">Select Items to Delete</string>
     <string name="downloads_empty">There are currently no downloads.</string>
     <string name="queue_empty_message">There are currently no queued downloads.</string>

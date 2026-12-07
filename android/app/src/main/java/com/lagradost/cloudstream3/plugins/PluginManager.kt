@@ -61,6 +61,7 @@ import com.lagradost.cloudstream3.utils.txt
 import dalvik.system.PathClassLoader
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -68,6 +69,13 @@ import java.io.InputStreamReader
 
 // Different keys for local and not since local can be removed at any time without app knowing, hence the local are getting rebuilt on every app start
 const val PLUGINS_KEY = "PLUGINS_KEY"
+
+// A dead or crawling repository must not stall the whole startup update:
+// every content screen waits on this before it can leave its loading state,
+// so each repository gets at most this long to answer and each plugin
+// download this long to finish.
+private const val REPO_FETCH_TIMEOUT_MS = 20_000L
+private const val PLUGIN_DOWNLOAD_TIMEOUT_MS = 180_000L
 const val PLUGINS_KEY_LOCAL = "PLUGINS_KEY_LOCAL"
 
 const val EXTENSIONS_CHANNEL_ID = "cloudstream3.extensions"
@@ -281,58 +289,68 @@ object PluginManager {
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
 
-        val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it) ?: emptyList()
-        }.flatten().distinctBy { it.plugin.url }
+        // Never let a single hung or dead repository keep the startup update from
+        // completing. Previously the whole coroutineScope waited on every repo
+        // forever, so loadedOnlinePlugins was never set and every content screen
+        // sat on shimmer indefinitely.
+        try {
+            val onlinePlugins = urls.toList().amap {
+                withTimeoutOrNull(REPO_FETCH_TIMEOUT_MS) {
+                    getRepoPlugins(it)
+                } ?: emptyList()
+            }.flatten().distinctBy { it.plugin.url }
 
-        // Iterates over all offline plugins, compares to remote repo and returns the plugins which are outdated
-        val outdatedPlugins = getPluginsOnline().map { savedData ->
-            onlinePlugins
-                .filter { onlineData -> savedData.internalName == onlineData.plugin.internalName }
-                .map { onlineData ->
-                    OnlinePluginData(savedData, onlineData)
-                }.filter {
-                    it.validOnlineData(activity)
-                }
-        }.flatten().distinctBy { it.onlineData.plugin.url }
+            // Iterates over all offline plugins, compares to remote repo and returns the plugins which are outdated
+            val outdatedPlugins = getPluginsOnline().map { savedData ->
+                onlinePlugins
+                    .filter { onlineData -> savedData.internalName == onlineData.plugin.internalName }
+                    .map { onlineData ->
+                        OnlinePluginData(savedData, onlineData)
+                    }.filter {
+                        it.validOnlineData(activity)
+                    }
+            }.flatten().distinctBy { it.onlineData.plugin.url }
 
-        debugPrint {
-            "Outdated plugins: ${outdatedPlugins.filter { it.isOutdated }}"
-        }
+            debugPrint {
+                "Outdated plugins: ${outdatedPlugins.filter { it.isOutdated }}"
+            }
 
-        val updatedPlugins = mutableListOf<String>()
+            val updatedPlugins = mutableListOf<String>()
 
-        outdatedPlugins.amap { pluginData ->
-            if (pluginData.isDisabled) {
-                //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
-                unloadPlugin(pluginData.savedData.filePath)
-            } else if (pluginData.isOutdated) {
-                downloadPlugin(
-                    activity,
-                    pluginData.onlineData.plugin.url,
-                    pluginData.onlineData.plugin.fileHash,
-                    pluginData.savedData.internalName,
-                    File(pluginData.savedData.filePath),
-                    true
-                ).let { success ->
-                    if (success)
-                        updatedPlugins.add(pluginData.onlineData.plugin.name)
+            outdatedPlugins.amap { pluginData ->
+                if (pluginData.isDisabled) {
+                    //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
+                    unloadPlugin(pluginData.savedData.filePath)
+                } else if (pluginData.isOutdated) {
+                    withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
+                        downloadPlugin(
+                            activity,
+                            pluginData.onlineData.plugin.url,
+                            pluginData.onlineData.plugin.fileHash,
+                            pluginData.savedData.internalName,
+                            File(pluginData.savedData.filePath),
+                            true
+                        )
+                    }.let { success ->
+                        if (success == true)
+                            updatedPlugins.add(pluginData.onlineData.plugin.name)
+                    }
                 }
             }
-        }
 
-        main {
-            val uitext = txt(R.string.plugins_updated, updatedPlugins.size)
-            createNotification(activity, uitext, updatedPlugins)
-            /*val navBadge = (activity as MainActivity).binding?.navRailView?.getOrCreateBadge(R.id.navigation_settings)
-            navBadge?.isVisible = true
-            navBadge?.number = 5*/
+            main {
+                val uitext = txt(R.string.plugins_updated, updatedPlugins.size)
+                createNotification(activity, uitext, updatedPlugins)
+                /*val navBadge = (activity as MainActivity).binding?.navRailView?.getOrCreateBadge(R.id.navigation_settings)
+                navBadge?.isVisible = true
+                navBadge?.number = 5*/
+            }
+        } finally {
+            // Always release the "plugins are ready" wait: the home and search
+            // screens hold a forever-loading state until this flag flips.
+            loadedOnlinePlugins = true
+            afterPluginsLoadedEvent.invoke(false)
         }
-
-        // ioSafe {
-        loadedOnlinePlugins = true
-        afterPluginsLoadedEvent.invoke(false)
-        // }
 
         Log.i(TAG, "Plugin update done!")
     }
@@ -359,7 +377,9 @@ object PluginManager {
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
         val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it)?.toList() ?: emptyList()
+            withTimeoutOrNull(REPO_FETCH_TIMEOUT_MS) {
+                getRepoPlugins(it)?.toList()
+            } ?: emptyList()
         }.flatten().distinctBy { it.plugin.url }
 
         val providerLang = activity.getApiProviderLangSettings()
@@ -519,7 +539,16 @@ object PluginManager {
             }
         }
 
-        val sortedPlugins = dir.listFiles()
+        val sortedPlugins = try {
+            dir.listFiles()
+        } catch (t: Throwable) {
+            // Unreadable directory: this also gates the downloader's wait-for-plugins,
+            // so never leave it false on an error.
+            logError(t)
+            loadedLocalPlugins = true
+            afterPluginsLoadedEvent.invoke(forceReload)
+            return
+        }
         // Always sort plugins alphabetically for reproducible results
 
         Log.d(TAG, "Files in '${LOCAL_PLUGINS_PATH}' folder: ${sortedPlugins?.size}")
@@ -838,7 +867,9 @@ object PluginManager {
         val urls = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY)
             ?: emptyArray()) + PREBUILT_REPOSITORIES
         val onlinePlugins = urls.toList().amap {
-            getRepoPlugins(it) ?: emptyList()
+            withTimeoutOrNull(REPO_FETCH_TIMEOUT_MS) {
+                getRepoPlugins(it)
+            } ?: emptyList()
         }.flatten().distinctBy { it.plugin.url }
 
         val allPlugins = getPluginsOnline().flatMap { savedData ->
@@ -862,15 +893,16 @@ object PluginManager {
                 val existingFile = File(pluginData.savedData.filePath)
                 if (existingFile.exists()) existingFile.delete()
 
-                if (downloadPlugin(
-                        activity,
-                        pluginData.onlineData.plugin.url,
-                        pluginData.onlineData.plugin.fileHash,
-                        pluginData.savedData.internalName,
-                        existingFile,
-                        true
-                    )
-                ) {
+                if (withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
+                        downloadPlugin(
+                            activity,
+                            pluginData.onlineData.plugin.url,
+                            pluginData.onlineData.plugin.fileHash,
+                            pluginData.savedData.internalName,
+                            existingFile,
+                            true
+                        )
+                    } == true) {
                     updatedPlugins.add(pluginData.onlineData.plugin.name)
                 }
             }

@@ -106,6 +106,14 @@ class DownloadFragment : BaseFragment<FragmentDownloadsBinding>(
                 is Resource.Failure -> {
                     binding.downloadList.isVisible = true
                     binding.downloadLoading.isVisible = false
+                    // Resolve the storage-bar skeleton too, otherwise it shimmers forever
+                    binding.downloadLoadingBytes.stopShimmer()
+                    binding.downloadLoadingBytes.isGone = true
+                    Toast.makeText(
+                        binding.root.context,
+                        R.string.download_load_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             }
         }

@@ -196,6 +196,13 @@ import kotlin.math.absoluteValue
 import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
 
+// The automatic plugin update check fires one request per repository on every
+// app start, which with many repositories means dozens of parallel requests
+// and (with a dead host) an update that never completes. Run it at most once
+// per this interval; on-disk plugin loading happens on every start either way.
+private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
+private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
     companion object {
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
@@ -1366,11 +1373,24 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                 }
 
                 ioSafe {
-                    if (settingsManager.getBoolean(
-                            getString(R.string.auto_update_plugins_key),
-                            true
-                        )
-                    ) {
+                    // The automatic update check fans out one request per repository on
+                    // every app start (dozens with many repos, and a dead host could
+                    // stall it indefinitely). Run it at most once per interval —
+                    // loading the plugins that are on disk happens either way, so
+                    // content screens never wait on the network storm.
+                    val autoUpdate = settingsManager.getBoolean(
+                        getString(R.string.auto_update_plugins_key),
+                        true
+                    )
+                    val now = System.currentTimeMillis()
+                    val lastPluginUpdateCheck =
+                        settingsManager.getLong(PLUGIN_UPDATE_CHECK_LAST_KEY, 0L)
+                    val isPluginUpdateCheckDue =
+                        now - lastPluginUpdateCheck > PLUGIN_UPDATE_CHECK_INTERVAL_MS
+                    if (autoUpdate && isPluginUpdateCheckDue) {
+                        settingsManager.edit {
+                            putLong(PLUGIN_UPDATE_CHECK_LAST_KEY, now)
+                        }
                         PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(
                             this@MainActivity
                         )
