@@ -382,8 +382,17 @@ data class PluginsUpdatingDialog(
     val total: Int,
     val downloaded: Int,
     val failed: Int,
+    /** Which bulk flow drives the dialog; controls the title shown in the UI. */
+    val kind: Kind = Kind.UpdateAllPlugins,
 ) {
     val progress get() = downloaded + failed
+
+    enum class Kind {
+        /** "Update plugins manually" */
+        UpdateAllPlugins,
+        /** "Download all extensions inside a repository" */
+        DownloadAllInRepository,
+    }
 }
 
 @Immutable
@@ -435,6 +444,9 @@ sealed class ExtensionsAction {
 
     //data class DownloadRepository(val repository: RepositoryInfo) : ExtensionsAction()
     data class DownloadRepositoryWithDialog(val url: String) : ExtensionsAction()
+
+    /** Download every not-yet-downloaded extension in the given repository */
+    data class DownloadPluginsInRepository(val uuid: Uuid) : ExtensionsAction()
     data class SelectRepository(val uuid: Uuid?) : ExtensionsAction()
     data class SelectPlugin(val uuid: Uuid) : ExtensionsAction()
     data class ReloadRepository(val uuid: Uuid) : ExtensionsAction()
@@ -634,6 +646,12 @@ class ExtensionsViewModel2(
                     downloadDispatcher.launch(plugin.uuid) {
                         downloadPlugin(plugin)
                     }
+                }
+            }
+
+            is ExtensionsAction.DownloadPluginsInRepository -> {
+                viewModelScope.launch {
+                    downloadAllPluginsInRepository(action.uuid)
                 }
             }
 
@@ -862,8 +880,23 @@ class ExtensionsViewModel2(
         }
     }
 
-    private suspend fun updateAllPlugins() = updatePluginsDispatcher.launch {
+    private suspend fun updateAllPlugins() {
         val plugins = state.value.plugins.data.values.filter { it.downloadLocation != null }
+        downloadAndTrackPlugins(plugins, PluginsUpdatingDialog.Kind.UpdateAllPlugins)
+    }
+
+    private suspend fun downloadAllPluginsInRepository(uuid: Uuid) {
+        /** Skip NSFW-less-visible plugins implicitly: they never made it into state */
+        val plugins = state.value.plugins.data.values.filter {
+            it.repository == uuid && it.downloadLocation == null && it.source != null
+        }
+        downloadAndTrackPlugins(plugins, PluginsUpdatingDialog.Kind.DownloadAllInRepository)
+    }
+
+    private suspend fun downloadAndTrackPlugins(
+        plugins: List<Plugin>,
+        kind: PluginsUpdatingDialog.Kind
+    ) = updatePluginsDispatcher.launch {
         val updateMutex = Mutex()
         var failed = 0
         var downloaded = 0
@@ -874,7 +907,8 @@ class ExtensionsViewModel2(
                 updateAllPluginsDialog = PluginsUpdatingDialog(
                     total = total,
                     failed = 0,
-                    downloaded = 0
+                    downloaded = 0,
+                    kind = kind
                 )
             )
         }
@@ -897,7 +931,8 @@ class ExtensionsViewModel2(
                             updateAllPluginsDialog = PluginsUpdatingDialog(
                                 total = total,
                                 failed = failed,
-                                downloaded = downloaded
+                                downloaded = downloaded,
+                                kind = kind
                             )
                         )
                     }
@@ -915,7 +950,8 @@ class ExtensionsViewModel2(
                     updateAllPluginsDialog = PluginsUpdatingDialog(
                         total = total,
                         failed = failed,
-                        downloaded = downloaded
+                        downloaded = downloaded,
+                        kind = kind
                     )
                 )
             }

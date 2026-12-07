@@ -148,6 +148,7 @@ import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.ClearPluginSearch
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.DeletePlugin
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.DeleteRepository
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.DownloadPlugin
+import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.DownloadPluginsInRepository
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.DownloadRepositoryWithDialog
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.FilterByInverseLanguages
 import com.lagradost.cloudstream4.viewmodels.ExtensionsAction.FilterByTypes
@@ -1421,7 +1422,11 @@ object ExtensionsScreen : Screen {
                 }
             },
             title = {
-                Text(text = stringResource(R.string.plugins_updated, dialog.downloaded))
+                Text(text = if (dialog.kind == PluginsUpdatingDialog.Kind.DownloadAllInRepository) {
+                    stringResource(R.string.plugins_downloaded_count, dialog.downloaded)
+                } else {
+                    stringResource(R.string.plugins_updated, dialog.downloaded)
+                })
             })
     }
 
@@ -1712,6 +1717,30 @@ object ExtensionsScreen : Screen {
     ) {
         var deleteDialog by remember { mutableStateOf(false) }
 
+        val downloadAllFocusRequester = remember { FocusRequester() }
+        var downloadAllDialog by remember { mutableStateOf(false) }
+        val notDownloadedCount = derivedState?.notDownloaded ?: 0
+        /** Only in the success/loading branch do we render the button; keep focus chain consistent */
+        val showDownloadAll = derivedState != null && notDownloadedCount > 0 &&
+            repository.status !is RepositoryStatus.Failure
+
+        if (downloadAllDialog) {
+            ActionDialog(
+                icon = painterResource(R.drawable.extention_download),
+                title = stringResource(R.string.download_all),
+                text = stringResource(R.string.download_all_plugins_confirm, notDownloadedCount),
+                dismiss = {
+                    downloadAllDialog = false
+                },
+                confirm = {
+                    onAction(DownloadPluginsInRepository(repository.uuid))
+                    downloadAllDialog = false
+                },
+                confirmText = stringResource(R.string.download_all),
+                dismissText = stringResource(R.string.cancel),
+            )
+        }
+
         if (deleteDialog) {
             ActionDialog(
                 icon = painterResource(R.drawable.delete_24px),
@@ -1739,7 +1768,7 @@ object ExtensionsScreen : Screen {
             modifier = modifier
                 .focusRequester(backgroundFocusRequester)
                 .focusProperties {
-                    end = buttonFocusRequester
+                    end = if (showDownloadAll) downloadAllFocusRequester else buttonFocusRequester
                 },
             title = repository.info.name,
             subcomponent = {
@@ -1872,26 +1901,55 @@ object ExtensionsScreen : Screen {
                     }
 
                     RepositoryStatus.Loading, RepositoryStatus.Success -> {
-                        WhiteIconButton(
-                            onClick = {
-                                deleteDialog = true
-                            },
-                            modifier = Modifier
-                                .focusRequester(buttonFocusRequester)
-                                .focusProperties {
-                                    start = backgroundFocusRequester
-                                }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                MaterialTheme.padding.extraSmall
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                painter = painterResource(R.drawable.delete_24px),
-                                contentDescription = null
-                            )
-                            /*CircularProgressIndicator(
+                            if (showDownloadAll) {
+                                WhiteIconButton(
+                                    onClick = {
+                                        downloadAllDialog = true
+                                    },
+                                    modifier = Modifier
+                                        .focusRequester(downloadAllFocusRequester)
+                                        .focusProperties {
+                                            start = backgroundFocusRequester
+                                            end = buttonFocusRequester
+                                        }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.extention_download),
+                                        contentDescription = stringResource(R.string.download_all)
+                                    )
+                                }
+                            }
+                            WhiteIconButton(
+                                onClick = {
+                                    deleteDialog = true
+                                },
                                 modifier = Modifier
-                                    .size(IconButtonDefaults.smallContainerSize())
-                                    .padding(MaterialTheme.padding.small),
-                                color = MaterialTheme.colorScheme.onBackground,
-                            )*/
+                                    .focusRequester(buttonFocusRequester)
+                                    .focusProperties {
+                                        start = if (showDownloadAll) {
+                                            downloadAllFocusRequester
+                                        } else {
+                                            backgroundFocusRequester
+                                        }
+                                    }
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.delete_24px),
+                                    contentDescription = null
+                                )
+                                /*CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .size(IconButtonDefaults.smallContainerSize())
+                                        .padding(MaterialTheme.padding.small),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )*/
+                            }
                         }
                     }
                 }
