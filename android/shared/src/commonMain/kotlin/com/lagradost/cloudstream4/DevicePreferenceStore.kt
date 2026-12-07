@@ -48,6 +48,9 @@ class UpdatePreferences(preferences: PreferenceStore) {
     val showAppUpdates = preferences.getBoolean("auto_update", true)
     // Node id for this update
     val skipUpdate = preferences.getString("skip_update_key", "")
+    // Epoch millis of the last GitHub update check, to throttle background checks
+    // (unauthenticated GitHub API is rate limited per IP; shared networks hit it fast)
+    val lastUpdateCheck = preferences.getLong("update_check_last_key", 0L)
 }
 
 class SecurityPreferences(preferences: PreferenceStore) {

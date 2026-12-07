@@ -51,16 +51,37 @@ object GithubReleases : GithubRepository {
 
     private val versionRegex = Regex("""(\d+)\.(\d+)\.(\d+)""")
 
+    /**
+     * GitHub answers rate limiting (and other failures) with a JSON *object* while the
+     * callers expect arrays/single objects; parse safely and surface a short, human message.
+     */
+    private fun githubFailure(body: String?): Exception {
+        val rateLimited = body != null && (
+            body.contains("rate limit", ignoreCase = true) ||
+                body.contains("rate_limit", ignoreCase = true) ||
+                body.contains("API rate limit", ignoreCase = true)
+            )
+        return Exception(
+            if (rateLimited) {
+                "GitHub’s update limit was reached for this network (shared IPs run out of free requests). Try again in a bit, or download the APK from github.com/Su-borno7/Skystream/releases."
+            } else {
+                "Couldn’t read GitHub’s response while checking for updates. Check your connection and try again."
+            }
+        )
+    }
+
     @Throws
     override suspend fun getSha(
         userName: String,
         repository: String,
         tag: String,
     ): String {
-        return app.get(
+        val response = app.get(
             url = "https://api.github.com/repos/$userName/$repository/git/ref/tags/$tag",
             headers = defaultHeaders
-        ).parsed<GithubTag>().githubObject.sha
+        )
+        return response.parsedSafe<GithubTag>()?.githubObject?.sha
+            ?: throw githubFailure(response.text)
     }
 
     @Throws
@@ -75,14 +96,16 @@ object GithubReleases : GithubRepository {
             // Find the release object
             // https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name
             val url = "https://api.github.com/repos/$userName/$repository/releases/tags/$prereleaseTag"
-            app.get(url = url, headers = defaultHeaders).parsed<GithubRelease>()
+            val response = app.get(url = url, headers = defaultHeaders)
+            response.parsedSafe<GithubRelease>() ?: throw githubFailure(response.text)
         } else {
             // Do not use /releases/latest here: it returns the most recent non-prerelease
             // release repo-wide, which may be a desktop-only release with no APK attached.
             // Instead pick the newest non-prerelease release that actually carries an
             // asset of the requested content type, by semver.
             val url = "https://api.github.com/repos/$userName/$repository/releases?per_page=30"
-            val releases = app.get(url = url, headers = defaultHeaders).parsed<Array<GithubRelease>>()
+            val response = app.get(url = url, headers = defaultHeaders)
+            val releases = response.parsedSafe<Array<GithubRelease>>() ?: throw githubFailure(response.text)
             releases
                 .filter { release -> !release.prerelease }
                 .mapNotNull { release ->

@@ -184,6 +184,7 @@ class GithubViewModel(
         when (action) {
             GithubAction.SearchForUpdate -> {
                 ioSafe {
+                    settings.updates.lastUpdateCheck.set(System.currentTimeMillis())
                     searchForUpdate(prerelease = isPrerelease, fromUser = true)
                 }
             }
@@ -201,8 +202,15 @@ class GithubViewModel(
 
             GithubAction.AutoSearchForUpdate -> {
                 if (!isDebug && settings.updates.showAppUpdates.get()) {
-                    ioSafe {
-                        searchForUpdate(prerelease = isPrerelease, fromUser = false)
+                    val now = System.currentTimeMillis()
+                    // Unauthenticated GitHub API is limited per IP (shared CGNAT networks hit it
+                    // fast) — only check in the background at most once every 12 hours. Manual
+                    // checks (SearchForUpdate) are never throttled.
+                    if (now - settings.updates.lastUpdateCheck.get() > 12 * 60 * 60 * 1000L) {
+                        settings.updates.lastUpdateCheck.set(now)
+                        ioSafe {
+                            searchForUpdate(prerelease = isPrerelease, fromUser = false)
+                        }
                     }
                 }
             }

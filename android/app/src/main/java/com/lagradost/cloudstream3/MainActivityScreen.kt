@@ -14,6 +14,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -23,7 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.lagradost.cloudstream3.mvvm.getStackTracePretty
+import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.settings.ApkUpdater
 import com.lagradost.cloudstream3.ui.settings.GithubReleases
@@ -106,9 +107,15 @@ object MainActivityScreen : Screen {
                 // Only show error if it is initialized by the user
                 if (!dialog.isFromUser) return
 
+                LaunchedEffect(state.error) { logError(state.error) }
                 cancelable = true
                 title = stringResource(R.string.download_failed)
-                body = { Text(text = state.error.getStackTracePretty()) }
+                body = {
+                    Text(
+                        text = state.error.message?.takeUnless { it.isBlank() }
+                            ?: stringResource(R.string.update_check_failed)
+                    )
+                }
                 confirmButton = {
                     WhiteButton(text = stringResource(R.string.check_for_update), onClick = {
                         onAction(SearchForUpdate)
