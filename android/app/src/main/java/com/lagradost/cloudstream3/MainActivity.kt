@@ -196,15 +196,15 @@ import kotlin.math.absoluteValue
 import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
 
-// The automatic plugin update check fires one request per repository on every
-// app start, which with many repositories means dozens of parallel requests
-// and (with a dead host) an update that never completes. Run it at most once
-// per this interval; on-disk plugin loading happens on every start either way.
-private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
-private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
-
 class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCallback {
     companion object {
+        // The automatic plugin update check fires one request per repository on every
+        // app start, which with many repositories means dozens of parallel requests
+        // and (with a dead host) an update that never completes. Run it at most once
+        // per this interval; on-disk plugin loading happens on every start either way.
+        private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
+        private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
         const val TAG = "MAINACT"
