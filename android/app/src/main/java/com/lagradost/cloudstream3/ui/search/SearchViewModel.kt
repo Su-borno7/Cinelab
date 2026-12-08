@@ -209,7 +209,7 @@ class SearchViewModel : ViewModel() {
     private fun unifiedListLocked(): ExpandableSearchList =
         synchronized(expandableSearchesLock) {
             ExpandableSearchList(
-                SearchUnifier.unify(expandableSearches.values.flatMap { it.list }),
+                SearchUnifier.unify(expandableSearches.values.flatMap { it.list }, lastQuery),
                 1,
                 expandableSearches.values.any { it.hasNext },
             )

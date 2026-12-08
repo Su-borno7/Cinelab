@@ -219,3 +219,74 @@ class SearchUnifierTest {
         assertEquals(2, unified.sources.size)
     }
 }
+
+class SearchUnifierRankingTest {
+    private fun repo(repoName: String) = object : MainAPI() {
+        override var name = repoName
+    }
+
+    private fun movie(
+        api: MainAPI,
+        title: String,
+        url: String,
+        year: Int? = null,
+    ): MovieSearchResponse = api.newMovieSearchResponse(title, url, TvType.Movie) {
+        this.year = year
+    }
+
+    @Test
+    fun `exact match outranks shared-token match`() {
+        val a = repo("RepoA")
+        // Provider returns the loose match first (its own relevance order); the
+        // unifier must re-rank the exact title above it.
+        val items = listOf(
+            movie(a, "Fast and Furious Hobbs and Shaw", "https://a/hobbs", 2019),
+            movie(a, "Pett Kata Shaw", "https://a/pett", 2024),
+        )
+        val unified = SearchUnifier.unify(items, "pett kata shaw")
+        assertEquals("Pett Kata Shaw", unified.first().name)
+    }
+
+    @Test
+    fun `word-bounded prefix outranks infix match`() {
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "The Making of Top Gun", "https://a/making", 1986),
+            movie(a, "Top Gun: Maverick", "https://a/maverick", 2022),
+        )
+        val unified = SearchUnifier.unify(items, "top gun")
+        assertEquals("Top Gun: Maverick", unified.first().name)
+    }
+
+    @Test
+    fun `full token coverage outranks partial coverage`() {
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "Shaw Bros", "https://a/shaw", 1971),
+            movie(a, "Pet Kata Shaw Express", "https://a/pet", 2010),
+        )
+        val unified = SearchUnifier.unify(items, "pet kata shaw")
+        assertEquals("Pet Kata Shaw Express", unified.first().name)
+    }
+
+    @Test
+    fun `relevanceScore basics`() {
+        assertEquals(1000, SearchUnifier.relevanceScore("pet kata", "Pet Kata"))
+        assertEquals(850, SearchUnifier.relevanceScore("pet kata", "Pet Kata Shaw"))
+        assertEquals(700, SearchUnifier.relevanceScore("kata", "Pet Kata Shaw"))
+        assertEquals(0, SearchUnifier.relevanceScore("xyz", "Pet Kata Shaw"))
+        assertEquals(0, SearchUnifier.relevanceScore("", "Pet Kata Shaw"))
+    }
+
+    @Test
+    fun `bengali query ranks bengali title first`() {
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "Fast and Furious Hobbs and Shaw", "https://a/hobbs", 2019),
+            movie(a, "পেটকাটা শ", "https://a/pet", 2024),
+        )
+        val unified = SearchUnifier.unify(items, "পেটকাটা শ")
+        assertEquals("পেটকাটা শ", unified.first().name)
+        assertEquals(0, SearchUnifier.relevanceScore("পেটকাটা শ", "Fast and Furious Hobbs and Shaw"))
+    }
+}

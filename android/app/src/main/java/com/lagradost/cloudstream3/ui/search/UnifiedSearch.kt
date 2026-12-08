@@ -310,6 +310,33 @@ object SearchUnifier {
     )
 
     /**
+     * Scores how well [title] matches [query]; higher wins. Comparisons run on
+     * normalized strings so Bengali/Japanese/Arabic queries match the same way
+     * Latin ones do:
+     *  - exact normalized match: 1000
+     *  - normalized query is a word-bounded prefix of the title: 850
+     *  - normalized query appears as a substring of the title: 700
+     *  - otherwise: fraction of query tokens present as whole title tokens
+     *    scaled to 600, minus a small penalty for longer titles.
+     */
+    fun relevanceScore(query: String, title: String): Int {
+        val nq = normalizeTitle(query)
+        val nt = normalizeTitle(title)
+        if (nq.isEmpty() || nt.isEmpty()) return 0
+        if (nt == nq) return 1000
+        if (nt.startsWith("$nq ")) return 850
+        if (nt.contains(nq)) return 700
+        val qTokens = nq.split(' ').filter { it.isNotEmpty() }
+        if (qTokens.isEmpty()) return 0
+        val tTokens = nt.split(' ').filter { it.isNotEmpty() }.toSet()
+        val matched = qTokens.count { it in tTokens }
+        if (matched == 0) return 0
+        val coverage = matched.toFloat() / qTokens.size
+        val lengthPenalty = (tTokens.size - qTokens.size).coerceAtLeast(0)
+        return (coverage * 600 - lengthPenalty).toInt().coerceAtLeast(1)
+    }
+
+    /**
      * Groups [items] into one [UnifiedSearchResponse] per unique title.
      *
      * Dedup runs in two stages:
@@ -321,10 +348,11 @@ object SearchUnifier {
      *    the same title that has a year in another provider. Remakes with different
      *    years stay separate cards.
      *
-     * Group order matches first appearance in [items]; sources inside an entry are
-     * ranked best first.
+     * Group order matches first appearance in [items], unless [query] is given, in
+     * which case the final list is ranked by [relevanceScore] (exact matches first,
+     * loosely-matching titles last). Sources inside an entry are ranked best first.
      */
-    fun unify(items: List<SearchResponse>): List<UnifiedSearchResponse> {
+    fun unify(items: List<SearchResponse>, query: String? = null): List<UnifiedSearchResponse> {
         if (items.isEmpty()) return emptyList()
         val health = SourceHealth.readHealth()
         val cache = SourceHealth.readCache()
@@ -354,8 +382,15 @@ object SearchUnifier {
             ordered += byYear.values
         }
 
-        return ordered.map { group ->
+        val unified = ordered.map { group ->
             buildUnified(group, health, cache)
+        }
+        // Exact/near matches first, long tail of loosely-matching titles at the
+        // bottom; stable so provider order is preserved among equally-scored entries
+        return if (query.isNullOrBlank()) {
+            unified
+        } else {
+            unified.sortedByDescending { relevanceScore(query, it.name) }
         }
     }
 
