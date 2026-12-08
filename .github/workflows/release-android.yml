@@ -60,6 +60,10 @@ jobs:
         run: |
           LOG="$RUNNER_TEMP/android-test.log"
           emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
+          RESULTS_DIR="$GITHUB_WORKSPACE/android/app/build/test-results/testStableDebugUnitTest"
+          if [ -d "$RESULTS_DIR" ]; then
+            grep -h -B1 -E '<(failure|error) ' "$RESULTS_DIR"/*.xml | cut -c1-380 | while IFS= read -r line; do [ -n "$line" ] && emit "$line"; done
+          fi
           if [ -f "$LOG" ]; then
             KCOUNT=$(grep -c -E '(^|[[:space:]])e: ' "$LOG" || true)
             if [ "$KCOUNT" -gt 0 ]; then

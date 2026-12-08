@@ -200,7 +200,6 @@ object SourceHealth {
  * Remakes with the same name but different years stay separate entries.
  */
 object SearchUnifier {
-    private val diacriticsRegex = Regex("\\p{M}+")
     // Parenthetical / bracketed segments, e.g. "(2019)", "[Hindi Dubbed]"
     private val parenOrBracketRegex = Regex("\\([^)]*\\)|\\[[^]]*\\]")
     // Trailing qualifiers after a dash/pipe/slash separator, e.g. " - Hindi Dubbed",
@@ -211,15 +210,44 @@ object SearchUnifier {
         RegexOption.IGNORE_CASE,
     )
     // Unicode-aware: keeps letters and numbers from every script (Bengali, Japanese,
-    // Arabic, ...) instead of stripping everything outside a-z0-9
-    private val nonAlnumRegex = Regex("[^\\p{L}\\p{N}]+")
+    // Arabic, ...) instead of stripping everything outside a-z0-9. Combining marks
+    // (\p{M}) are also kept because Bengali vowel signs / virama are marks; the marks
+    // that get dropped for ASCII-base sequences happen in [stripAsciiDiacritics].
+    private val nonAlnumRegex = Regex("[^\\p{L}\\p{N}\\p{M}]+")
     private val spacesRegex = Regex("\\s+")
     private val trailingYearRegex = Regex("(?:^|\\s|\\()((?:19|20)\\d{2})\\s*\\)?$")
 
+    /**
+     * Strips combining marks that belong to ASCII-base sequences (i.e. Latin diacritics:
+     * "Amélie" -> "amelie") while leaving marks attached to non-ASCII bases (Bengali
+     * vowel signs / virama, Devanagari matras, ...) intact so non-Latin scripts are not
+     * reduced to a lossy consonant skeleton.
+     */
+    private fun stripAsciiDiacritics(lowered: String): String {
+        val nfd = Normalizer.normalize(lowered, Normalizer.Form.NFD)
+        val out = StringBuilder(nfd.length)
+        var asciiBase = false
+        for (ch in nfd) {
+            when {
+                Character.isLetterOrDigit(ch) -> {
+                    out.append(ch)
+                    asciiBase = ch.code < 128
+                }
+                Character.isMark(ch) -> {
+                    if (!asciiBase) out.append(ch)
+                }
+                else -> {
+                    out.append(ch)
+                    asciiBase = false
+                }
+            }
+        }
+        return out.toString()
+    }
+
     fun normalizeTitle(raw: String): String {
         val lowered = raw.trim().lowercase(Locale.ROOT)
-        val withoutMarks = Normalizer.normalize(lowered, Normalizer.Form.NFD).replace(diacriticsRegex, "")
-        return withoutMarks
+        return stripAsciiDiacritics(lowered)
             .replace(parenOrBracketRegex, " ")
             .replace(trailingQualifierRegex, " ")
             .replace(nonAlnumRegex, " ")
