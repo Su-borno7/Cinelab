@@ -218,9 +218,11 @@ object SearchUnifier {
     private val trailingYearRegex = Regex("(?:^|\\s|\\()((?:19|20)\\d{2})\\s*\\)?$")
 
     /** True for Unicode marks (Mn/Me/Mc). */
-    private fun isUnicodeMark(ch: Char): Boolean = when (Character.getType(ch)) {
-        Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
-        else -> false
+    private fun isUnicodeMark(ch: Char): Boolean {
+        val type = Character.getType(ch).toInt()
+        return type == Character.NON_SPACING_MARK.toInt() ||
+            type == Character.ENCLOSING_MARK.toInt() ||
+            type == Character.COMBINING_SPACING_MARK.toInt()
     }
 
     /**
