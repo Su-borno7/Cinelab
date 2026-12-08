@@ -2,7 +2,15 @@ import { useEffect, useState } from "react";
 import { AppWindow, Download, MonitorDown, ShieldCheck, Smartphone, Star, Terminal } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
 
-const RELEASES = "https://github.com/Su-borno7/Skystream/releases";
+// Fallbacks for the desktop cards when the unauthenticated releases API is
+// unreachable/rate-limited: pinned direct downloads of the latest desktop
+// release, never the releases page. Bump these pins when desktop-v releases
+// advance (the live API path already resolves the newest assets when it
+// works, so this only affects the offline fallback).
+const DESKTOP_WINDOWS_URL =
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.7/Cinelab-1.0.7-win-x64.exe";
+const DESKTOP_LINUX_URL =
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.7/Cinelab-1.0.7-linux-x86_64.AppImage";
 const RELEASES_API = "https://api.github.com/repos/Su-borno7/Skystream/releases?per_page=15";
 
 type LiveAsset = { v?: string; size?: string; url?: string };
@@ -58,7 +66,7 @@ const platforms = [
     badge: "For your computer",
     desc: "One-click installer for Windows 10/11 (x64) with everything bundled — zero setup.",
     fallback: "NSIS · x64",
-    href: RELEASES,
+    href: DESKTOP_WINDOWS_URL,
     cta: "Download for Windows",
     primary: false,
   },
@@ -68,7 +76,7 @@ const platforms = [
     badge: "Power user's pick",
     desc: "Portable AppImage for x86_64 — works on any modern distro. chmod +x and it runs.",
     fallback: "AppImage · x86_64",
-    href: RELEASES,
+    href: DESKTOP_LINUX_URL,
     cta: "Download for Linux",
     primary: false,
   },
