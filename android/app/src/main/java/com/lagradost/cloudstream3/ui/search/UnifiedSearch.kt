@@ -253,17 +253,49 @@ object SearchUnifier {
         return out.toString()
     }
 
-    fun normalizeTitle(raw: String): String {
+    /**
+     * Normalizes a title for bucketing/ranking. Never returns an empty string for a
+     * non-empty title: titles like "1917", "2012", "[REC]" used to collapse into one
+     * shared empty key, merging unrelated titles and disabling ranking.
+     *
+     * @param providerYear the year the provider reported for this exact entry, or null
+     *   when the provider gave none. A bare trailing 19xx/20xx number is stripped only
+     *   when the provider gave no year (year clustering merges it later) or when the
+     *   number IS the provider's year; otherwise the number is part of the title
+     *   ("Blade Runner 2049", "Wonder Woman 1984") and is kept.
+     */
+    fun normalizeTitle(raw: String, providerYear: Int? = null): String {
         val lowered = raw.trim().lowercase(Locale.ROOT)
-        return stripAsciiDiacritics(lowered)
+        val stage1 = stripAsciiDiacritics(lowered)
             .replace(parenOrBracketRegex, " ")
             .replace(trailingQualifierRegex, " ")
-            // A year stuck to the end of the raw title ("Inception 2010") must not
-            // fragment the bucket key; keyYearOf extracts it for clustering
-            .replace(trailingYearRegex, " ")
+        val stage2 = stripTrailingYear(stage1, providerYear)
+        val normalized = stage2
             .replace(nonAlnumRegex, " ")
             .replace(spacesRegex, " ")
             .trim()
+        if (normalized.isNotEmpty()) return normalized
+        // Degenerate key ("[REC]", "!!!"): keep the raw alphanumerics so the key
+        // stays unique to this title instead of merging with every other empty title.
+        val loose = stripAsciiDiacritics(lowered)
+            .replace(nonAlnumRegex, " ")
+            .replace(spacesRegex, " ")
+            .trim()
+        return loose.ifEmpty { lowered.trim() }
+    }
+
+    private fun stripTrailingYear(stage: String, providerYear: Int?): String {
+        val trimmed = stage.trim()
+        if (trimmed.isEmpty()) return stage
+        val match = trailingYearRegex.find(trimmed) ?: return stage
+        val yearToken = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return stage
+        // A single-word title is never stripped ("1917", "2012", "1984").
+        if (trimmed.split(spacesRegex).count { it.isNotEmpty() } < 2) return stage
+        // Strip when the provider gave no year (year clustering can merge it later),
+        // or when the trailing number IS the provider's year. A trailing number that
+        // contradicts the provider's year is part of the title.
+        val strip = providerYear == null || providerYear == yearToken
+        return if (strip) stage.replace(trailingYearRegex, " ") else stage
     }
 
     private fun typeBucket(type: TvType?): String = when (type) {
@@ -290,7 +322,7 @@ object SearchUnifier {
 
     /** Coarse bucket key (name + type bucket); the year is handled by clustering in [unify]. */
     fun displayKeyOf(response: SearchResponse): String =
-        "d:${normalizeTitle(response.name)}|${typeBucket(response.type)}"
+        "d:${normalizeTitle(response.name, yearOf(response))}|${typeBucket(response.type)}"
 
     /**
      * Key used for the last-working-source cache. Deliberately ignores the year and
@@ -390,7 +422,13 @@ object SearchUnifier {
         return if (query.isNullOrBlank()) {
             unified
         } else {
-            unified.sortedByDescending { relevanceScore(query, it.name) }
+            // Score once per entry; sortedByDescending would re-normalize the title
+            // on every comparison (O(n log n) normalizations). Stable: provider
+            // order is preserved among equally-scored entries.
+            unified
+                .map { entry -> entry to relevanceScore(query, entry.name) }
+                .sortedByDescending { (_, score) -> score }
+                .map { (entry, _) -> entry }
         }
     }
 

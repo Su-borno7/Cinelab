@@ -144,65 +144,69 @@ class SearchViewModel : ViewModel() {
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
-        if (lock.contains(name)) return null
-        val query = lastQuery ?: return null
-        val repo = repos.find { it.name == name } ?: return null
-
-        lock += name
-
-        // Read the pre-fetch state without holding the lock across the suspend call
-        val preNextPage: Int? = synchronized(expandableSearchesLock) {
-            val current = expandableSearches[name] ?: return@synchronized null
-            debugAssert({ !current.hasNext }) {
-                "Expand called when not needed"
+        // Atomic check-and-add; two scrolls can no longer start the same page fetch
+        if (!lock.add(name)) return null
+        val generation = currentSearchIndex
+        val query = lastQuery ?: run { lock -= name; return null }
+        val repo = repos.find { it.name == name } ?: run { lock -= name; return null }
+        try {
+            // Read the pre-fetch state without holding the lock across the suspend call
+            val preNextPage: Int? = synchronized(expandableSearchesLock) {
+                val current = expandableSearches[name] ?: return@synchronized null
+                debugAssert({ !current.hasNext }) {
+                    "Expand called when not needed"
+                }
+                current.currentPage + 1
             }
-            current.currentPage + 1
-        }
-        if (preNextPage == null) {
-            lock -= name
-            return null
-        }
+            if (preNextPage == null) return null
 
-        val next = repo.search(query, preNextPage)
+            val next = repo.search(query, preNextPage)
 
-        synchronized(expandableSearchesLock) {
-            val current = expandableSearches[name]
-            if (current != null) {
-                if (next is Resource.Success) {
-                    val nextValue = next.value
+            synchronized(expandableSearchesLock) {
+                if (generation != currentSearchIndex) {
+                    // A newer search started while this fetch was in flight; these are
+                    // page-N results for the OLD query and must not pollute the new one.
+                    return@synchronized
+                }
+                val current = expandableSearches[name]
+                if (current != null) {
+                    if (next is Resource.Success) {
+                        val nextValue = next.value
 
-                    debugWarning({ nextValue.items.any { outer -> current.list.any { it.url == outer.url } } }) {
-                        "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${current.list}"
+                        debugWarning({ nextValue.items.any { outer -> current.list.any { it.url == outer.url } } }) {
+                            "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${current.list}"
+                        }
+
+                        // just to be sure we are not adding the same shit for some reason
+                        // Avoids weird behavior in the recyclerview by recreating the list
+                        expandableSearches[name] = ExpandableSearchList(
+                            (current.list + nextValue.items).distinctBy { it.url },
+                            preNextPage,
+                            nextValue.hasNext,
+                        )
+                    } else {
+                        expandableSearches[name] = ExpandableSearchList(current.list, current.currentPage, false)
                     }
-
-                    // just to be sure we are not adding the same shit for some reason
-                    // Avoids weird behavior in the recyclerview by recreating the list
-                    expandableSearches[name] = ExpandableSearchList(
-                        (current.list + nextValue.items).distinctBy { it.url },
-                        preNextPage,
-                        nextValue.hasNext,
-                    )
                 } else {
-                    expandableSearches[name] = ExpandableSearchList(current.list, current.currentPage, false)
+                    debugWarning {
+                        "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+                    }
                 }
-            } else {
-                debugWarning {
-                    "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
-                }
+
+                _currentSearch.postValue(LinkedHashMap(expandableSearches))
             }
+            if (generation != currentSearchIndex) return null
+            postUnified()
 
-            _currentSearch.postValue(LinkedHashMap(expandableSearches))
+            val item = synchronized(expandableSearchesLock) { expandableSearches[name] } ?: return null
+            return HomeViewModel.ExpandableHomepageList(
+                HomePageList(name, item.list),
+                item.currentPage,
+                item.hasNext
+            )
+        } finally {
+            lock -= name
         }
-        postUnified()
-
-        lock -= name
-
-        val item = synchronized(expandableSearchesLock) { expandableSearches[name] } ?: return null
-        return HomeViewModel.ExpandableHomepageList(
-            HomePageList(name, item.list),
-            item.currentPage,
-            item.hasNext
-        )
     }
 
     /**
@@ -250,14 +254,18 @@ class SearchViewModel : ViewModel() {
      * into the unified grid. Used when the user scrolls the "Results" row to the end.
      */
     suspend fun expandUnified(): HomeViewModel.ExpandableHomepageList? {
-        if (lock.contains(UNIFIED_ROW_NAME)) return null
-        val query = lastQuery ?: return null
+        // Atomic check-and-add; two scrolls can no longer start the same page fetch
+        if (!lock.add(UNIFIED_ROW_NAME)) return null
+        val generation = currentSearchIndex
+        val query = lastQuery ?: run { lock -= UNIFIED_ROW_NAME; return null }
         val targets = synchronized(expandableSearchesLock) {
             expandableSearches.filter { it.value.hasNext }.map { it.key }
         }
-        if (targets.isEmpty()) return null
+        if (targets.isEmpty()) {
+            lock -= UNIFIED_ROW_NAME
+            return null
+        }
 
-        lock += UNIFIED_ROW_NAME
         try {
             targets.amap { name ->
                 val repo = repos.find { it.name == name } ?: return@amap
@@ -268,6 +276,11 @@ class SearchViewModel : ViewModel() {
                 val nextPage = current.currentPage + 1
                 val next = repo.search(query, nextPage)
                 synchronized(expandableSearchesLock) {
+                    if (generation != currentSearchIndex) {
+                        // A newer search started while this fetch was in flight; these are
+                        // page-N results for the OLD query and must not pollute the new one.
+                        return@synchronized
+                    }
                     val now = expandableSearches[name] ?: return@synchronized
                     if (next is Resource.Success) {
                         val nextValue = next.value
@@ -286,8 +299,12 @@ class SearchViewModel : ViewModel() {
             lock -= UNIFIED_ROW_NAME
         }
 
+        if (generation != currentSearchIndex) return null
+
         synchronized(expandableSearchesLock) {
-            _currentSearch.postValue(LinkedHashMap(expandableSearches))
+            if (generation == currentSearchIndex) {
+                _currentSearch.postValue(LinkedHashMap(expandableSearches))
+            }
         }
         val combined = postUnified()
         return HomeViewModel.ExpandableHomepageList(

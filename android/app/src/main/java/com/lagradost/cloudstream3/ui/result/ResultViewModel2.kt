@@ -77,6 +77,7 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_CHROMECAST
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
+import com.lagradost.cloudstream3.ui.player.SourceFallback
 import com.lagradost.cloudstream3.ui.player.SubtitleData
 import com.lagradost.cloudstream3.ui.search.SearchSource
 import com.lagradost.cloudstream3.ui.search.SearchUnifier
@@ -489,6 +490,9 @@ class ResultViewModel2 : ViewModel() {
     private var preferStartSeason: Int? = null
     /** All sources (providers) that have this title, best ranked first; null for non-unified entries */
     private var currentSources: List<SearchSource>? = null
+    /** url/apiName of the details page this playback belongs to; tags automatic fallback requests. */
+    private var currentPageUrl: String? = null
+    private var currentPageApiName: String? = null
     /** Sources already tried in the current auto-fallback chain */
     private var lastTriedSources: Set<String> = emptySet()
     //private val currentIsMovie get() = currentResponse?.isEpisodeBased() == false
@@ -1590,7 +1594,13 @@ class ResultViewModel2 : ViewModel() {
                     activity?.navigate(
                         R.id.global_to_navigation_player,
                         GeneratorPlayer.newInstance(
-                            generator, index, list, currentSources
+                            generator,
+                            index,
+                            list,
+                            currentSources,
+                            lastTriedSources,
+                            currentPageUrl,
+                            currentPageApiName,
                         )
                     )
                 }
@@ -2654,7 +2664,7 @@ class ResultViewModel2 : ViewModel() {
     ): Boolean {
         val all = currentSources ?: return false
         val tried = triedSources + failedApiName
-        val next = all.firstOrNull { it.apiName !in tried } ?: return false
+        val next = SourceFallback.nextSource(all, failedApiName, triedSources) ?: return false
         activity?.let { act ->
             showToast(act.getString(R.string.source_auto_fallback_toast, next.apiName))
         }
@@ -2688,6 +2698,8 @@ class ResultViewModel2 : ViewModel() {
         ioSafe {
             if (sources != null) currentSources = sources
             lastTriedSources = triedSources
+            currentPageUrl = url
+            currentPageApiName = apiName
             val loadStartedAt = System.currentTimeMillis()
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())

@@ -157,12 +157,18 @@ class GeneratorPlayer : FullScreenPlayer() {
 
         private val generators = ConcurrentHashMap<String, VideoGenerator<*>>()
         private const val SOURCES_BUNDLE = "sources"
+        private const val TRIES_BUNDLE = "triedSources"
+        private const val ORIGIN_URL_BUNDLE = "originUrl"
+        private const val ORIGIN_API_NAME_BUNDLE = "originApiName"
 
         fun newInstance(
             generator: VideoGenerator<*>,
             index: Int,
             syncData: HashMap<String, String>? = null,
             sources: List<SearchSource>? = null,
+            triedSources: Set<String> = emptySet(),
+            originUrl: String? = null,
+            originApiName: String? = null,
         ): Bundle {
             Log.i(TAG, "newInstance = $syncData")
             val uuid = UUID.randomUUID().toString()
@@ -176,6 +182,13 @@ class GeneratorPlayer : FullScreenPlayer() {
                     // automatically fall back when link extraction fails.
                     runCatching { putString(SOURCES_BUNDLE, sources.toJson()) }
                 }
+                if (triedSources.isNotEmpty()) {
+                    // Sources already burned for this title (load-time failures);
+                    // the player must not pick them again (A→B→A ping-pong).
+                    putStringSet(TRIES_BUNDLE, triedSources.toHashSet())
+                }
+                if (!originUrl.isNullOrEmpty()) putString(ORIGIN_URL_BUNDLE, originUrl)
+                if (!originApiName.isNullOrEmpty()) putString(ORIGIN_API_NAME_BUNDLE, originApiName)
             }
         }
 
@@ -196,6 +209,9 @@ class GeneratorPlayer : FullScreenPlayer() {
 
     /** Sources already tried in this playback session (prevents A→B→A loops) */
     private val triedSources = mutableSetOf<String>()
+    /** url/apiName of the details page this playback was launched from; tags automatic fallback requests. */
+    private var originPageUrl: String = ""
+    private var originPageApiName: String = ""
 
     private lateinit var viewModel: PlayerGeneratorViewModel //by activityViewModels()
     private lateinit var sync: SyncViewModel
@@ -2252,7 +2268,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         val sources = playbackSources ?: return false
         val currentApi = viewModel.state.generatorState?.response?.apiName ?: return false
         triedSources += currentApi
-        val next = sources.firstOrNull { it.apiName !in triedSources } ?: return false
+        val next = SourceFallback.nextSource(sources, currentApi, triedSources) ?: return false
         SourceHealth.recordFailure(currentApi)
         showToast(getString(R.string.source_auto_fallback_toast, next.apiName))
         val episode = viewModel.state.generatorState?.meta as? ResultEpisode
@@ -2266,7 +2282,7 @@ class GeneratorPlayer : FullScreenPlayer() {
             )
         }
         ResultFragment.sourceSwitchEvent.invoke(
-            ResultFragment.SourceSwitchRequest(next, autoResume, triedSources.toSet())
+            ResultFragment.SourceSwitchRequest(next, autoResume, triedSources.toSet(), originPageUrl, originPageApiName)
         )
         exitPlayer()
         return true
@@ -2293,6 +2309,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         playbackSources = (savedInstanceState ?: arguments)?.getString(SOURCES_BUNDLE)?.let { raw ->
             runCatching { parseJson<List<SearchSource>>(raw) }.getOrNull()
         }
+        (savedInstanceState ?: arguments)?.getStringSet(TRIES_BUNDLE)?.let { triedSources += it }
+        originPageUrl = (savedInstanceState ?: arguments)?.getString(ORIGIN_URL_BUNDLE) ?: ""
+        originPageApiName = (savedInstanceState ?: arguments)?.getString(ORIGIN_API_NAME_BUNDLE) ?: ""
 
         unwrapBundle(savedInstanceState)
         unwrapBundle(arguments)

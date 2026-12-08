@@ -290,3 +290,124 @@ class SearchUnifierRankingTest {
         assertEquals(0, SearchUnifier.relevanceScore("পেটকাটা শ", "Fast and Furious Hobbs and Shaw"))
     }
 }
+
+class SearchUnifierNumericTitlesTest {
+    private fun repo(repoName: String) = object : MainAPI() {
+        override var name = repoName
+    }
+
+    private fun movie(
+        api: MainAPI,
+        title: String,
+        url: String,
+        year: Int? = null,
+    ): MovieSearchResponse = api.newMovieSearchResponse(title, url, TvType.Movie) {
+        this.year = year
+    }
+
+    @Test
+    fun `numeric-only titles keep their own key`() {
+        val a = repo("RepoA")
+        assertEquals("1917", SearchUnifier.normalizeTitle("1917"))
+        assertEquals("2012", SearchUnifier.normalizeTitle("2012"))
+        assertNotEquals(SearchUnifier.normalizeTitle("1917"), SearchUnifier.normalizeTitle("2012"))
+    }
+
+    @Test
+    fun `1917 and 2012 render as separate cards`() {
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "1917", "https://a/1917", 2019),
+            movie(a, "2012", "https://a/2012", 2009),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(2, unified.size)
+        assertTrue(unified.any { it.name == "1917" })
+        assertTrue(unified.any { it.name == "2012" })
+    }
+
+    @Test
+    fun `bracket-only titles do not collapse into an empty key`() {
+        assertTrue(SearchUnifier.normalizeTitle("[REC]").isNotBlank())
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "[REC]", "https://a/rec", 2007),
+            movie(a, "2012", "https://a/2012", 2009),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(2, unified.size)
+    }
+
+    @Test
+    fun `same numeric title from two providers merges`() {
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "1917", "https://a/1917", 2019),
+            movie(b, "1917", "https://b/1917", 2019),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2, unified.single().sources.size)
+    }
+
+    @Test
+    fun `year that contradicts provider year is kept as part of the title`() {
+        // Provider reports 2017: the 2049 in the title is NOT a year for this entry
+        assertEquals("blade runner 2049", SearchUnifier.normalizeTitle("Blade Runner 2049", 2017))
+        assertEquals("wonder woman 1984", SearchUnifier.normalizeTitle("Wonder Woman 1984", 2020))
+        // A trailing number that IS the provider's year is stripped like a year used to be
+        assertEquals("inception", SearchUnifier.normalizeTitle("Inception 2010", 2010))
+    }
+
+    @Test
+    fun `title with contradiction year stays a separate bucket per provider`() {
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Blade Runner 2049", "https://a/br2049", 2017),
+            movie(b, "Blade Runner 2049", "https://b/br2049", 2017),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2, unified.single().sources.size)
+    }
+
+    @Test
+    fun `Blade Runner and Blade Runner 2049 stay separate even with matching title year hint`() {
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Blade Runner", "https://a/br", 1982),
+            movie(b, "Blade Runner 2049", "https://b/br2049", 2017),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(2, unified.size)
+    }
+
+    @Test
+    fun `yearless trailing year still merges like before`() {
+        // Providers that give no year: "Inception 2010" must merge with
+        // "Inception" reported with year 2010.
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Inception 2010", "https://a/1", null),
+            movie(b, "Inception", "https://b/2", 2010),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2010, unified.single().year)
+    }
+
+    @Test
+    fun `bracket year in title dedups like before`() {
+        val a = repo("RepoA")
+        val items = listOf(
+            movie(a, "Inception (2010)", "https://a/1", null),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2010, unified.single().year)
+    }
+}

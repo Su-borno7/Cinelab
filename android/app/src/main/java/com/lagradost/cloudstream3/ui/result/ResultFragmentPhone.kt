@@ -446,6 +446,11 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     /** Handles the automatic source fallback requested by the player when link extraction fails. */
     private fun onSourceSwitchRequested(request: ResultFragment.SourceSwitchRequest) {
         val storedData = getStoredData() ?: return
+        // This event is delivered to every open details page; only the page the
+        // player was launched from is allowed to switch sources.
+        if (request.originUrl != storedData.url || request.originApiName != storedData.apiName) {
+            return
+        }
         val target = storedData.sources.firstOrNull { it.apiName == request.next.apiName }
             ?: request.next
         switchToSource(storedData, target, request.autoResume, request.triedSources)

@@ -39,7 +39,7 @@ import java.io.InputStreamReader
 
 object InAppUpdater {
     private const val GITHUB_USER_NAME = "Su-borno7"
-    private const val GITHUB_REPO = "Skystream"
+    private const val GITHUB_REPO = "Cinelab"
 
     private const val PRERELEASE_PACKAGE_NAME = "com.cinelab.app.prerelease"
     private const val LOG_TAG = "InAppUpdater"
@@ -106,18 +106,25 @@ object InAppUpdater {
 
         val versionRegex = Regex("""(\d+)\.(\d+)\.(\d+)""")
         val versionRegexLocal = versionRegex
+        fun apkVersionOf(name: String?): Int? = name?.let {
+            versionRegex.find(it)?.groupValues?.let {
+                it[1].toInt() * 100_000_000 + it[2].toInt() * 10_000 + it[3].toInt()
+            }
+        }
+        // Only non-prerelease releases that actually carry a parseable APK asset are
+        // eligible; the APK asset drives the ordering (highest version wins).
         val foundList = response.filter { rel ->
             !rel.prerelease
-        }.sortedWith(compareBy { release ->
-            release.assets.firstOrNull { it.contentType == "application/vnd.android.package-archive" }?.name?.let { it1 ->
-                versionRegex.find(it1)?.groupValues?.let {
-                    it[1].toInt() * 100_000_000 + it[2].toInt() * 10_000 + it[3].toInt()
-                }
-            }
-        }).toList()
+        }.mapNotNull { release ->
+            val apk = release.assets.filter { it.contentType == "application/vnd.android.package-archive" }
+                .maxByOrNull { apkVersionOf(it.name) ?: -1 } ?: return@mapNotNull null
+            val v = apkVersionOf(apk.name) ?: return@mapNotNull null
+            release to (apk to v)
+        }.sortedBy { (_, apkAndVersion) -> apkAndVersion.second }
 
-        val found = foundList.lastOrNull()
-        val foundAsset = found?.assets?.getOrNull(0)
+        val foundEntry = foundList.lastOrNull()
+        val found = foundEntry?.first
+        val foundAsset = foundEntry?.second?.first
         val foundVersion = foundAsset?.name?.let { versionRegex.find(it) }
 
         if (foundVersion == null) {

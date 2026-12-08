@@ -223,6 +223,13 @@ object ResultFragment {
         /** The episode to autoplay after the switch, or null to not autoplay. */
         val autoResume: AutoResume?,
         val triedSources: Set<String>,
+        /**
+         * The details page this request belongs to (url + apiName when the player
+         * was launched). The event is global across every open details page, so
+         * each fragment ignores requests that are not addressed to it.
+         */
+        val originUrl: String = "",
+        val originApiName: String = "",
     )
 
     val sourceSwitchEvent = Event<SourceSwitchRequest>()
