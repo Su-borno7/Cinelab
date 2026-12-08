@@ -185,7 +185,7 @@ class GeneratorPlayer : FullScreenPlayer() {
                 if (triedSources.isNotEmpty()) {
                     // Sources already burned for this title (load-time failures);
                     // the player must not pick them again (A→B→A ping-pong).
-                    putStringSet(TRIES_BUNDLE, triedSources.toHashSet())
+                    putStringArrayList(TRIES_BUNDLE, ArrayList(triedSources))
                 }
                 if (!originUrl.isNullOrEmpty()) putString(ORIGIN_URL_BUNDLE, originUrl)
                 if (!originApiName.isNullOrEmpty()) putString(ORIGIN_API_NAME_BUNDLE, originApiName)
@@ -2309,7 +2309,7 @@ class GeneratorPlayer : FullScreenPlayer() {
         playbackSources = (savedInstanceState ?: arguments)?.getString(SOURCES_BUNDLE)?.let { raw ->
             runCatching { parseJson<List<SearchSource>>(raw) }.getOrNull()
         }
-        (savedInstanceState ?: arguments)?.getStringSet(TRIES_BUNDLE)?.let { triedSources += it }
+        (savedInstanceState ?: arguments)?.getStringArrayList(TRIES_BUNDLE)?.let { triedSources += it }
         originPageUrl = (savedInstanceState ?: arguments)?.getString(ORIGIN_URL_BUNDLE) ?: ""
         originPageApiName = (savedInstanceState ?: arguments)?.getString(ORIGIN_API_NAME_BUNDLE) ?: ""
 

@@ -152,8 +152,8 @@ object InAppUpdater {
             shouldUpdate,
             foundAsset.browserDownloadUrl,
             foundVersion.groupValues[0],
-            found.body,
-            found.nodeId
+            found?.body,
+            found?.nodeId
         )
     }
 
@@ -186,8 +186,8 @@ object InAppUpdater {
             currentCommitHash() != updateCommitHash,
             foundAsset.browserDownloadUrl,
             updateCommitHash,
-            found.body,
-            found.nodeId
+            found?.body,
+            found?.nodeId
         )
     }
 
