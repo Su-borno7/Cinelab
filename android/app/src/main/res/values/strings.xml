@@ -44,7 +44,6 @@
     <string name="result_tags">Genres</string>
     <string name="result_share">Share</string>
     <string name="result_open_in_browser">Open In Browser</string>
-    <string name="unified_search_row">Results</string>
     <string name="result_sources_tooltip">Sources</string>
     <string name="result_sources_title">Choose source</string>
     <string name="source_auto_fallback_toast">Source unavailable, trying %1$s…</string>

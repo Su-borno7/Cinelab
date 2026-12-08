@@ -44,6 +44,10 @@ jobs:
         working-directory: android
         run: chmod +x gradlew
 
+      - name: Run unit tests
+        working-directory: android
+        run: ./gradlew :app:testStableReleaseUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process
+
       - name: Assemble stable release APK
         working-directory: android
         run: |

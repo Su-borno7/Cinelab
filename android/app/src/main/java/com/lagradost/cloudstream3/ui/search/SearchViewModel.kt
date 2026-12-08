@@ -32,6 +32,13 @@ data class ExpandableSearchList(
 
 const val SEARCH_HISTORY_KEY = "search_history"
 
+/**
+ * Identity (and visible title) of the single unified results row that replaces
+ * the per-repository grids. Shared so the view model can recognize the row when
+ * its expand callback fires.
+ */
+const val UNIFIED_ROW_NAME = "Results"
+
 class SearchViewModel : ViewModel() {
     private val _searchResponse: MutableLiveData<Resource<ExpandableSearchList>> =
         MutableLiveData()
@@ -55,12 +62,21 @@ class SearchViewModel : ViewModel() {
 
     private var repos = apis.withLock { apis.map { APIRepository(it) } }
 
+    /**
+     * Guards [expandableSearches] (and the [ExpandableSearchList] values inside it).
+     * Repository searches complete on parallel IO threads and all of them read/write
+     * this map via [unifiedListLocked] while results stream in.
+     */
+    private val expandableSearchesLock = Any()
+
     fun clearSearch() {
         val empty = ExpandableSearchList(emptyList(), 0, false)
         _searchResponse.postValue(Resource.Success(empty))
         _unifiedSearch.postValue(empty)
         _currentSearch.postValue(emptyMap())
-        expandableSearches.clear()
+        synchronized(expandableSearchesLock) {
+            expandableSearches.clear()
+        }
     }
 
     var lastQuery: String? = null
@@ -124,7 +140,7 @@ class SearchViewModel : ViewModel() {
         _searchSuggestions.postValue(emptyList())
     }
 
-    private val lock: MutableSet<String> = mutableSetOf()
+    private val lock: MutableSet<String> = java.util.Collections.synchronizedSet(mutableSetOf())
 
     // ExpandableHomepageList because the home adapter is reused in the search fragment
     suspend fun expandAndReturn(name: String): HomeViewModel.ExpandableHomepageList? {
@@ -134,40 +150,42 @@ class SearchViewModel : ViewModel() {
 
         lock += name
 
-        expandableSearches[name]?.let { current ->
-            debugAssert({ !current.hasNext }) {
-                "Expand called when not needed"
-            }
-
-            val nextPage = current.currentPage + 1
-            val next = repo.search(query, nextPage)
-            if (next is Resource.Success) {
-                val nextValue = next.value
-                expandableSearches[name]?.apply {
-                    this.hasNext = nextValue.hasNext
-                    this.currentPage = nextPage
-
-                    debugWarning({ nextValue.items.any { outer -> this.list.any { it.url == outer.url } } }) {
-                        "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${this.list}"
-                    }
-
-                    // just to be sure we are not adding the same shit for some reason
-                    // Avoids weird behavior in the recyclerview by recreating the list
-                    this.list = (this.list + nextValue.items).distinctBy { it.url }
-                } ?: debugWarning {
-                    "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+        synchronized(expandableSearchesLock) {
+            expandableSearches[name]?.let { current ->
+                debugAssert({ !current.hasNext }) {
+                    "Expand called when not needed"
                 }
-            } else {
-                current.hasNext = false
-            }
 
-            _currentSearch.postValue(expandableSearches)
-            postUnified(expandableSearches)
+                val nextPage = current.currentPage + 1
+                val next = repo.search(query, nextPage)
+                if (next is Resource.Success) {
+                    val nextValue = next.value
+                    expandableSearches[name]?.apply {
+                        this.hasNext = nextValue.hasNext
+                        this.currentPage = nextPage
+
+                        debugWarning({ nextValue.items.any { outer -> this.list.any { it.url == outer.url } } }) {
+                            "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${this.list}"
+                        }
+
+                        // just to be sure we are not adding the same shit for some reason
+                        // Avoids weird behavior in the recyclerview by recreating the list
+                        this.list = (this.list + nextValue.items).distinctBy { it.url }
+                    } ?: debugWarning {
+                        "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+                    }
+                } else {
+                    current.hasNext = false
+                }
+
+                _currentSearch.postValue(LinkedHashMap(expandableSearches))
+            }
         }
+        postUnified()
 
         lock -= name
 
-        val item = expandableSearches[name] ?: return null
+        val item = synchronized(expandableSearchesLock) { expandableSearches[name] } ?: return null
         return HomeViewModel.ExpandableHomepageList(
             HomePageList(name, item.list),
             item.currentPage,
@@ -175,22 +193,77 @@ class SearchViewModel : ViewModel() {
         )
     }
 
-    /**
-     * Merges all per-provider result lists into a single deduplicated list
-     * (one entry per title).
-     */
-    private fun unifiedList(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList =
-        ExpandableSearchList(SearchUnifier.unify(lists.values.flatMap { it.list }), 1, false)
+    /** Lock snapshot of the merged, deduplicated list; hasNext is true while any provider has another page. */
+    private fun unifiedListLocked(): ExpandableSearchList =
+        synchronized(expandableSearchesLock) {
+            ExpandableSearchList(
+                SearchUnifier.unify(expandableSearches.values.flatMap { it.list }),
+                1,
+                expandableSearches.values.any { it.hasNext },
+            )
+        }
 
     /**
      * Posts the merged list to both [searchResponse] (single grid)
      * and [unifiedSearch] (advanced master grid).
      */
-    private fun postUnified(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList {
-        val combined = unifiedList(lists)
+    private fun postUnified(): ExpandableSearchList {
+        val combined = unifiedListLocked()
         _searchResponse.postValue(Resource.Success(combined))
         _unifiedSearch.postValue(combined)
         return combined
+    }
+
+    /**
+     * Expands every provider row that still has a next page and merges the result
+     * into the unified grid. Used when the user scrolls the "Results" row to the end.
+     */
+    suspend fun expandUnified(): HomeViewModel.ExpandableHomepageList? {
+        if (lock.contains(UNIFIED_ROW_NAME)) return null
+        val query = lastQuery ?: return null
+        val targets = synchronized(expandableSearchesLock) {
+            expandableSearches.filter { it.value.hasNext }.map { it.key }
+        }
+        if (targets.isEmpty()) return null
+
+        lock += UNIFIED_ROW_NAME
+        try {
+            targets.amap { name ->
+                val repo = repos.find { it.name == name } ?: return@amap
+                val current = synchronized(expandableSearchesLock) { expandableSearches[name] }
+                    ?: return@amap
+                if (!current.hasNext) return@amap
+
+                val nextPage = current.currentPage + 1
+                val next = repo.search(query, nextPage)
+                synchronized(expandableSearchesLock) {
+                    val now = expandableSearches[name] ?: return@synchronized
+                    if (next is Resource.Success) {
+                        val nextValue = next.value
+                        expandableSearches[name] = ExpandableSearchList(
+                            (now.list + nextValue.items).distinctBy { it.url },
+                            nextPage,
+                            nextValue.hasNext,
+                        )
+                    } else {
+                        // Provider failed or has no more pages: stop offering "load more"
+                        expandableSearches[name] = ExpandableSearchList(now.list, now.currentPage, false)
+                    }
+                }
+            }
+        } finally {
+            lock -= UNIFIED_ROW_NAME
+        }
+
+        synchronized(expandableSearchesLock) {
+            _currentSearch.postValue(LinkedHashMap(expandableSearches))
+        }
+        val combined = postUnified()
+        return HomeViewModel.ExpandableHomepageList(
+            HomePageList(UNIFIED_ROW_NAME, combined.list),
+            combined.currentPage,
+            combined.hasNext,
+        )
     }
 
     private fun search(
@@ -222,7 +295,12 @@ class SearchViewModel : ViewModel() {
 
             _searchResponse.postValue(Resource.Loading())
             _currentSearch.postValue(emptyMap())
-            expandableSearches.clear()
+            // Clear the unified grid too so stale results from the previous query
+            // don't linger while the new search warms up
+            _unifiedSearch.postValue(ExpandableSearchList(emptyList(), 0, false))
+            synchronized(expandableSearchesLock) {
+                expandableSearches.clear()
+            }
 
             lastQuery = query
 
@@ -234,20 +312,26 @@ class SearchViewModel : ViewModel() {
                     if (currentSearchIndex != currentIndex) return@amap
                     if (search is Resource.Success) {
                         val searchValue = search.value
-                        expandableSearches[a.name] =
-                            ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                        synchronized(expandableSearchesLock) {
+                            expandableSearches[a.name] =
+                                ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                        }
                         // refresh the unified grid incrementally as repositories return,
                         // so results show up progressively without extra delay
-                        _unifiedSearch.postValue(unifiedList(expandableSearches))
+                        postUnified()
                     }
 
-                    _currentSearch.postValue(expandableSearches)
+                    synchronized(expandableSearchesLock) {
+                        _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                    }
                 }
 
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
-                _currentSearch.postValue(expandableSearches)
-                postUnified(expandableSearches)
+                synchronized(expandableSearchesLock) {
+                    _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                }
+                postUnified()
             }
         }
 }

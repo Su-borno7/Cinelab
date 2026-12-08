@@ -508,12 +508,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         listOf(
                             HomeViewModel.ExpandableHomepageList(
                                 HomePageList(
-                                    context?.getString(R.string.unified_search_row)
-                                        ?: unified.list.firstOrNull()?.apiName.orEmpty(),
+                                    UNIFIED_ROW_NAME,
                                     unifiedFiltered
                                 ),
-                                1,
-                                false
+                                unified.currentPage,
+                                unified.hasNext
                             )
                         )
                     }
@@ -543,10 +542,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }, { item ->
                 bottomSheetDialog = activity?.loadHomepageList(item, dismissCallback = {
                     bottomSheetDialog = null
-                }, expandCallback = { name -> searchViewModel.expandAndReturn(name) })
+                }, expandCallback = { name ->
+                    if (name == UNIFIED_ROW_NAME) searchViewModel.expandUnified()
+                    else searchViewModel.expandAndReturn(name)
+                })
             }, expandCallback = { name ->
                 ioSafe {
-                    searchViewModel.expandAndReturn(name)
+                    if (name == UNIFIED_ROW_NAME) searchViewModel.expandUnified()
+                    else searchViewModel.expandAndReturn(name)
                 }
             })
 

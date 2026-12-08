@@ -204,6 +204,8 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // per this interval; on-disk plugin loading happens on every start either way.
         private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
         private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
+        private const val APP_UPDATE_CHECK_LAST_KEY = "app_update_check_last_key"
+        private const val APP_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -2009,9 +2011,24 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         handleAppIntent(intent)
 
-        //ioSafe {
-        //    runAutoUpdate()
-        //}
+        // Automatic in-app update check: the manual check in Settings -> Updates is the
+        // primary path, but users on old versions would never find it. One unauthenticated
+        // GitHub API call, throttled to once per day per device (the release list endpoint
+        // is rate limited). Respects the Settings -> Updates -> "check for updates automatically"
+        // switch; the skip list for a specific update is applied by runAutoUpdate itself.
+        ioSafe {
+            val settings = PreferenceManager.getDefaultSharedPreferences(this@MainActivity)
+            val now = System.currentTimeMillis()
+            val last = settings.getLong(APP_UPDATE_CHECK_LAST_KEY, 0L)
+            val due = now - last > APP_UPDATE_CHECK_INTERVAL_MS
+            val autoUpdate = settings.getBoolean(getString(R.string.auto_update_key), true)
+            if (due && autoUpdate) {
+                settings.edit {
+                    putLong(APP_UPDATE_CHECK_LAST_KEY, now)
+                }
+                runAutoUpdate()
+            }
+        }
 
         FcastManager().init(this, false)
 

@@ -201,13 +201,30 @@ object SourceHealth {
  */
 object SearchUnifier {
     private val diacriticsRegex = Regex("\\p{M}+")
-    private val nonAlnumRegex = Regex("[^a-z0-9]+")
+    // Parenthetical / bracketed segments, e.g. "(2019)", "[Hindi Dubbed]"
+    private val parenOrBracketRegex = Regex("\\([^)]*\\)|\\[[^]]*\\]")
+    // Trailing qualifiers after a dash/pipe/slash separator, e.g. " - Hindi Dubbed",
+    // "- EN", "| Dual Audio". Deliberately limited to language / dub / quality words
+    // that providers append; a title legitimately containing one of these stays split.
+    private val trailingQualifierRegex = Regex(
+        "(?:\\s*[-–—|/\\\\:]\\s*(?:hindi|english|tamil|telugu|malayalam|kannada|marathi|bengali|bangla|punjabi|gujarati|urdu|nepali|sinhala|spanish|french|korean|japanese|chinese|thai|vietnamese|indonesian|dubbed|dual(?: audio)?|multi(?: audio)?|original|sub|subbed|uncut|uncensored|hd|cam|hdcam|camrip|webrip|web dl|web-dl|hdrip|dvdscr)\\b.*)+$",
+        RegexOption.IGNORE_CASE,
+    )
+    // Unicode-aware: keeps letters and numbers from every script (Bengali, Japanese,
+    // Arabic, ...) instead of stripping everything outside a-z0-9
+    private val nonAlnumRegex = Regex("[^\\p{L}\\p{N}]+")
     private val spacesRegex = Regex("\\s+")
+    private val trailingYearRegex = Regex("(?:^|\\s|\\()((?:19|20)\\d{2})\\s*\\)?$")
 
     fun normalizeTitle(raw: String): String {
         val lowered = raw.trim().lowercase(Locale.ROOT)
         val withoutMarks = Normalizer.normalize(lowered, Normalizer.Form.NFD).replace(diacriticsRegex, "")
-        return withoutMarks.replace(nonAlnumRegex, " ").replace(spacesRegex, " ").trim()
+        return withoutMarks
+            .replace(parenOrBracketRegex, " ")
+            .replace(trailingQualifierRegex, " ")
+            .replace(nonAlnumRegex, " ")
+            .replace(spacesRegex, " ")
+            .trim()
     }
 
     private fun typeBucket(type: TvType?): String = when (type) {
@@ -224,12 +241,17 @@ object SearchUnifier {
         else -> null
     }
 
-    /** Key used to group search results for display (includes the year when known). */
-    fun displayKeyOf(response: SearchResponse): String {
-        val name = normalizeTitle(response.name)
-        val year = yearOf(response)?.toString() ?: "?"
-        return "d:$name|$year|${typeBucket(response.type)}"
-    }
+    /**
+     * Year used for dedup: the response's own year, or one embedded at the end of
+     * the title ("Inception 2010") when the provider did not report one.
+     */
+    fun keyYearOf(response: SearchResponse): Int? =
+        yearOf(response) ?: trailingYearRegex.find(response.name.trim())
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+    /** Coarse bucket key (name + type bucket); the year is handled by clustering in [unify]. */
+    fun displayKeyOf(response: SearchResponse): String =
+        "d:${normalizeTitle(response.name)}|${typeBucket(response.type)}"
 
     /**
      * Key used for the last-working-source cache. Deliberately ignores the year and
@@ -249,21 +271,51 @@ object SearchUnifier {
     )
 
     /**
-     * Groups [items] by their normalized dedup key and produces one
-     * [UnifiedSearchResponse] per unique title. Group order matches first
-     * appearance in [items]; sources inside an entry are ranked best first.
+     * Groups [items] into one [UnifiedSearchResponse] per unique title.
+     *
+     * Dedup runs in two stages:
+     * 1. results are bucketed by normalized title + type bucket (the year is
+     *    NOT part of this key, see stage 2);
+     * 2. inside a bucket, entries are clustered by their known year (own year or
+     *    trailing year parsed from the title). Entries without any year attach to
+     *    the largest year cluster so a year-less hit from one provider merges with
+     *    the same title that has a year in another provider. Remakes with different
+     *    years stay separate cards.
+     *
+     * Group order matches first appearance in [items]; sources inside an entry are
+     * ranked best first.
      */
     fun unify(items: List<SearchResponse>): List<UnifiedSearchResponse> {
         if (items.isEmpty()) return emptyList()
         val health = SourceHealth.readHealth()
         val cache = SourceHealth.readCache()
 
-        val groups = LinkedHashMap<String, MutableList<SearchResponse>>()
+        val buckets = LinkedHashMap<String, MutableList<SearchResponse>>()
         for (item in items) {
-            groups.getOrPut(displayKeyOf(item)) { mutableListOf() }.add(item)
+            buckets.getOrPut(displayKeyOf(item)) { mutableListOf() }.add(item)
         }
 
-        return groups.values.map { group ->
+        val ordered = mutableListOf<List<SearchResponse>>()
+        for ((_, bucket) in buckets) {
+            val byYear = LinkedHashMap<Int, MutableList<SearchResponse>>()
+            val yearless = mutableListOf<SearchResponse>()
+            for (entry in bucket) {
+                val year = keyYearOf(entry)
+                if (year != null) byYear.getOrPut(year) { mutableListOf() }.add(entry)
+                else yearless.add(entry)
+            }
+            if (byYear.isEmpty()) {
+                ordered += yearless
+                continue
+            }
+            if (yearless.isNotEmpty()) {
+                val target = byYear.entries.maxByOrNull { it.value.size }!!
+                target.value.addAll(yearless)
+            }
+            ordered += byYear.values
+        }
+
+        return ordered.map { group ->
             buildUnified(group, health, cache)
         }
     }

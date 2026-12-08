@@ -32,6 +32,7 @@ import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchClickCallback
 import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.search.SearchViewModel
+import com.lagradost.cloudstream3.ui.search.UNIFIED_ROW_NAME
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.PHONE
@@ -200,11 +201,15 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                     { item ->
                         bottomSheetDialog = activity?.loadHomepageList(item, dismissCallback = {
                             bottomSheetDialog = null
-                        }, expandCallback = { searchViewModel.expandAndReturn(it) })
+                        }, expandCallback = { name ->
+                            if (name == UNIFIED_ROW_NAME) searchViewModel.expandUnified()
+                            else searchViewModel.expandAndReturn(name)
+                        })
                     },
                     expandCallback = { name ->
                         ioSafe {
-                            searchViewModel.expandAndReturn(name)
+                            if (name == UNIFIED_ROW_NAME) searchViewModel.expandUnified()
+                            else searchViewModel.expandAndReturn(name)
                         }
                     })
             binding.quickSearchMasterRecycler.layoutManager = GridLayoutManager(context, 1)
@@ -228,12 +233,11 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
                         listOf(
                             HomeViewModel.ExpandableHomepageList(
                                 HomePageList(
-                                    context?.getString(R.string.unified_search_row)
-                                        ?: unified.list.firstOrNull()?.apiName.orEmpty(),
+                                    UNIFIED_ROW_NAME,
                                     unifiedFiltered
                                 ),
-                                1,
-                                false
+                                unified.currentPage,
+                                unified.hasNext
                             )
                         )
                     }
