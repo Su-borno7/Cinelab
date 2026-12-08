@@ -17,8 +17,8 @@ import org.junit.Test
  * including non-Latin scripts (this fork targets Bengali-medium content).
  */
 class SearchUnifierTest {
-    private fun repo(name: String) = object : MainAPI() {
-        override var name = name
+    private fun repo(repoName: String) = object : MainAPI() {
+        override var name = repoName
     }
 
     private fun movie(

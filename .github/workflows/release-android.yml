@@ -49,7 +49,24 @@ jobs:
 
       - name: Run unit tests
         working-directory: android
-        run: ./gradlew :app:testStableReleaseUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process
+        run: |
+          set -o pipefail
+          ./gradlew :app:testStableReleaseUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-test.log"
+
+      # Test failures cannot be read from logs via the API from our dev sandbox;
+      # surface the diagnostics as workflow annotations instead.
+      - name: Annotate test failures from log
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/android-test.log"
+          emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
+          if [ -f "$LOG" ]; then
+            grep -n -E '(^|[[:space:]])e: ' "$LOG" | head -9 | while IFS= read -r line; do emit "$line"; done
+            grep -n -E 'What went wrong|Execution failed|FAILED|> [0-9]+ tests? failed' "$LOG" | head -6 | while IFS= read -r line; do emit "$line"; done
+          else
+            emit "test log missing: $LOG"
+          fi
+          exit 0
 
       - name: Assemble stable release APK
         working-directory: android
@@ -88,7 +105,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-build-log
-          path: ${{ runner.temp }}/android-build.log
+          path: |
+          ${{ runner.temp }}/android-build.log
+          ${{ runner.temp }}/android-test.log
           if-no-files-found: ignore
 
       - name: Locate and rename APK
