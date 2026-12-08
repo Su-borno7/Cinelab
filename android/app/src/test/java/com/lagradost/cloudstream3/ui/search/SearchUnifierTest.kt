@@ -403,11 +403,14 @@ class SearchUnifierNumericTitlesTest {
     @Test
     fun `bracket year in title dedups like before`() {
         val a = repo("RepoA")
+        val b = repo("RepoB")
         val items = listOf(
             movie(a, "Inception (2010)", "https://a/1", null),
+            movie(b, "Inception", "https://b/2", 2010),
         )
         val unified = SearchUnifier.unify(items)
         assertEquals(1, unified.size)
+        assertEquals(2, unified.single().sources.size)
         assertEquals(2010, unified.single().year)
     }
 }
