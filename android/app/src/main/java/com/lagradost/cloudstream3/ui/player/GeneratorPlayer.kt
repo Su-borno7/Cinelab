@@ -85,6 +85,7 @@ import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.result.ACTION_CLICK_DEFAULT
+import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
@@ -2352,6 +2353,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 is Resource.Failure -> {
+                    // Link extraction failed: count it against this provider so
+                    // future source ranking can prefer a more stable one
+                    viewModel.state.generatorState?.response?.apiName?.let {
+                        SourceHealth.recordFailure(it)
+                    }
                     showToast(loading.errorString, Toast.LENGTH_LONG)
                     startPlayer()
                 }

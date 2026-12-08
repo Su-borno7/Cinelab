@@ -1,0 +1,326 @@
+package com.lagradost.cloudstream3.ui.search
+
+import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.AnimeSearchResponse
+import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.MovieSearchResponse
+import com.lagradost.cloudstream3.SearchQuality
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.Score
+import com.lagradost.cloudstream3.TvSeriesSearchResponse
+import com.lagradost.cloudstream3.TvType
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import java.text.Normalizer
+import java.util.Locale
+
+/**
+ * A single provider (repository) that can supply a given title.
+ *
+ * Unified search results carry one [SearchSource] per original repository,
+ * so a title found in N repositories keeps N sources attached to a single card.
+ *
+ * Deliberately holds only primitives / strings so it can be serialized
+ * into fragment bundles and DataStore with both kotlinx.serialization and Jackson.
+ */
+@Serializable
+data class SearchSource(
+    @JsonProperty("apiName") @SerialName("apiName") val apiName: String,
+    @JsonProperty("url") @SerialName("url") val url: String,
+    /** The title as this specific provider spelled it, kept for disambiguation. */
+    @JsonProperty("name") @SerialName("name") val name: String,
+    @JsonProperty("year") @SerialName("year") val year: Int? = null,
+    /** [SearchQuality] name, kept as a String to stay serializable. */
+    @JsonProperty("quality") @SerialName("quality") val quality: String? = null,
+)
+
+/**
+ * A single search-result card representing a title that may exist in several
+ * repositories. Implements [SearchResponse] so the existing card binding,
+ * quality filtering and navigation code work unchanged; [url] / [apiName]
+ * always point to the currently selected (best ranked) source.
+ *
+ * @property sources every source (repository) that has this title, best ranked first.
+ */
+data class UnifiedSearchResponse(
+    override val name: String,
+    override val url: String,
+    override val apiName: String,
+    override var type: TvType?,
+    override var posterUrl: String?,
+    override var posterHeaders: Map<String, String>?,
+    override var id: Int? = null,
+    override var quality: SearchQuality? = null,
+    override var score: Score? = null,
+    var year: Int? = null,
+    val sources: List<SearchSource>,
+    /** Merged from the sources (anime cards): union of dub/sub statuses, or null when unknown/not anime. */
+    var dubStatus: Set<com.lagradost.cloudstream3.DubStatus>? = null,
+    var dubEpisodes: Int? = null,
+    var subEpisodes: Int? = null,
+    /** Merged from the sources (live cards): channel language ISO code, or null. */
+    var lang: String? = null,
+) : SearchResponse
+
+@Serializable
+data class SourceHealthEntry(
+    @JsonProperty("successes") @SerialName("successes") val successes: Int = 0,
+    @JsonProperty("failures") @SerialName("failures") val failures: Int = 0,
+    @JsonProperty("totalLoadMs") @SerialName("totalLoadMs") val totalLoadMs: Long = 0,
+) {
+    val successRate: Float
+        get() = (successes + 1f) / (successes + failures + 2f)
+
+    val averageLoadMs: Long
+        get() = if (successes > 0) totalLoadMs / successes else UNKNOWN_AVERAGE_LOAD_MS
+
+    companion object {
+        /** Assumed latency for providers without any data yet. */
+        const val UNKNOWN_AVERAGE_LOAD_MS = 4_000L
+        const val MAX_COUNT = 1_000
+    }
+}
+
+@Serializable
+internal data class SourceHealthSnapshot(
+    @JsonProperty("entries") @SerialName("entries") val entries: Map<String, SourceHealthEntry> = emptyMap(),
+)
+
+@Serializable
+internal data class LastWorkingSnapshot(
+    @JsonProperty("entries") @SerialName("entries") val entries: Map<String, String> = emptyMap(),
+)
+
+/**
+ * Persisted reliability statistics per provider (repository) and a cache of the last
+ * known working source per title. Used to rank sources and to auto-select the most
+ * stable provider when the user has not explicitly picked one.
+ *
+ * All operations are best-effort and never throw; a corrupt cache is simply treated
+ * as empty.
+ */
+object SourceHealth {
+    private const val HEALTH_KEY = "source_health_v1"
+    private const val CACHE_KEY = "source_last_working_v1"
+    private const val MAX_CACHE_ENTRIES = 300
+    private const val MAX_LOAD_MS = 120_000L
+
+    internal fun readHealth(): Map<String, SourceHealthEntry> = runCatching {
+        CloudStreamApp.getKey<SourceHealthSnapshot>(HEALTH_KEY)?.entries ?: emptyMap()
+    }.getOrDefault(emptyMap())
+
+    private fun readCache(): Map<String, String> = runCatching {
+        CloudStreamApp.getKey<LastWorkingSnapshot>(CACHE_KEY)?.entries ?: emptyMap()
+    }.getOrDefault(emptyMap())
+
+    private fun writeHealth(map: Map<String, SourceHealthEntry>) {
+        runCatching {
+            CloudStreamApp.setKey(HEALTH_KEY, SourceHealthSnapshot(map))
+        }
+    }
+
+    private fun writeCache(map: Map<String, String>) {
+        runCatching {
+            // LinkedHashMap keeps insertion order; drop eldest entries past the cap
+            val trimmed = LinkedHashMap(map).let { linked ->
+                while (linked.size > MAX_CACHE_ENTRIES) {
+                    linked.remove(linked.keys.first())
+                }
+                linked.toMap()
+            }
+            CloudStreamApp.setKey(CACHE_KEY, LastWorkingSnapshot(trimmed))
+        }
+    }
+
+    fun cachedLastWorking(cacheKey: String): String? = readCache()[cacheKey]
+
+    /** Records a successful details/playback load for [apiName]. */
+    fun recordSuccess(apiName: String, loadMs: Long) {
+        val map = readHealth().toMutableMap()
+        val entry = map[apiName] ?: SourceHealthEntry()
+        map[apiName] = entry.copy(
+            successes = (entry.successes + 1).coerceAtMost(SourceHealthEntry.MAX_COUNT),
+            totalLoadMs = entry.totalLoadMs + loadMs.coerceIn(0L, MAX_LOAD_MS),
+        )
+        writeHealth(map)
+    }
+
+    /** Records a failed details/playback load for [apiName]. */
+    fun recordFailure(apiName: String) {
+        val map = readHealth().toMutableMap()
+        val entry = map[apiName] ?: SourceHealthEntry()
+        map[apiName] = entry.copy(
+            failures = (entry.failures + 1).coerceAtMost(SourceHealthEntry.MAX_COUNT),
+        )
+        writeHealth(map)
+    }
+
+    /** Remembers that [apiName] successfully served [cacheKey] (also used when the user explicitly picks a source). */
+    fun cacheLastWorking(cacheKey: String, apiName: String) {
+        val map = LinkedHashMap(readCache())
+        // re-insert to refresh recency
+        map.remove(cacheKey)
+        map[cacheKey] = apiName
+        writeCache(map)
+    }
+
+    /**
+     * Orders [sources] from most to least preferable.
+     *
+     * The source the user last successfully used (or explicitly picked) for this title
+     * wins outright; otherwise providers are ranked by Laplace-smoothed success rate
+     * with a small penalty for high average load latency. Ties keep the input order.
+     */
+    fun ranked(
+        sources: List<SearchSource>,
+        cacheKey: String,
+        health: Map<String, SourceHealthEntry> = readHealth(),
+        cache: Map<String, String> = readCache(),
+    ): List<SearchSource> {
+        if (sources.size <= 1) return sources
+        val cached = cache[cacheKey]
+        return sources.sortedByDescending { src ->
+            val entry = health[src.apiName]
+            val rate = entry?.successRate ?: 0.5f
+            val latency = entry?.averageLoadMs ?: SourceHealthEntry.UNKNOWN_AVERAGE_LOAD_MS
+            val latencyPenalty = (latency.toFloat() / 30_000f).coerceIn(0f, 0.4f)
+            (if (cached == src.apiName) 1_000f else 0f) + rate - latencyPenalty
+        }
+    }
+}
+
+/**
+ * Merges raw per-provider search results into one [UnifiedSearchResponse] per title.
+ *
+ * Duplicates are matched with a normalized key: the lowercased, accent-stripped,
+ * punctuation-free title plus the release year when available. TMDB/IMDb ids are
+ * intentionally NOT used as cross-repository keys because providers report opaque
+ * provider-scoped integers, which could merge unrelated titles. A coarse type bucket
+ * (live / audio / media) is added so e.g. a live channel does not merge into a movie.
+ * Remakes with the same name but different years stay separate entries.
+ */
+object SearchUnifier {
+    private val diacriticsRegex = Regex("\\p{M}+")
+    private val nonAlnumRegex = Regex("[^a-z0-9]+")
+    private val spacesRegex = Regex("\\s+")
+
+    fun normalizeTitle(raw: String): String {
+        val lowered = raw.trim().lowercase(Locale.ROOT)
+        val withoutMarks = Normalizer.normalize(lowered, Normalizer.Form.NFD).replace(diacriticsRegex, "")
+        return withoutMarks.replace(nonAlnumRegex, " ").replace(spacesRegex, " ").trim()
+    }
+
+    private fun typeBucket(type: TvType?): String = when (type) {
+        TvType.Live -> "live"
+        TvType.Music, TvType.AudioBook, TvType.Audio, TvType.Podcast -> "audio"
+        else -> "media"
+    }
+
+    fun yearOf(response: SearchResponse): Int? = when (response) {
+        is TvSeriesSearchResponse -> response.year
+        is MovieSearchResponse -> response.year
+        is AnimeSearchResponse -> response.year
+        is UnifiedSearchResponse -> response.year
+        else -> null
+    }
+
+    /** Key used to group search results for display (includes the year when known). */
+    fun displayKeyOf(response: SearchResponse): String {
+        val name = normalizeTitle(response.name)
+        val year = yearOf(response)?.toString() ?: "?"
+        return "d:$name|$year|${typeBucket(response.type)}"
+    }
+
+    /**
+     * Key used for the last-working-source cache. Deliberately ignores the year and
+     * type because details pages do not always know them and provider reliability
+     * for a title is generally year/type-agnostic.
+     */
+    fun cacheKeyOf(name: String): String {
+        return "c:${normalizeTitle(name)}"
+    }
+
+    private fun sourceOf(response: SearchResponse): SearchSource = SearchSource(
+        apiName = response.apiName,
+        url = response.url,
+        name = response.name,
+        year = yearOf(response),
+        quality = response.quality?.name,
+    )
+
+    /**
+     * Groups [items] by their normalized dedup key and produces one
+     * [UnifiedSearchResponse] per unique title. Group order matches first
+     * appearance in [items]; sources inside an entry are ranked best first.
+     */
+    fun unify(items: List<SearchResponse>): List<UnifiedSearchResponse> {
+        if (items.isEmpty()) return emptyList()
+        val health = SourceHealth.readHealth()
+        val cache = SourceHealth.readCache()
+
+        val groups = LinkedHashMap<String, MutableList<SearchResponse>>()
+        for (item in items) {
+            groups.getOrPut(displayKeyOf(item)) { mutableListOf() }.add(item)
+        }
+
+        return groups.values.map { group ->
+            buildUnified(group, health, cache)
+        }
+    }
+
+    private fun buildUnified(
+        group: List<SearchResponse>,
+        health: Map<String, SourceHealthEntry>,
+        cache: Map<String, String>,
+    ): UnifiedSearchResponse {
+        val type = group.firstOrNull { it.type != null }?.type
+        val name = group.first().name.trim()
+
+        // Best available metadata: poster/quality follow source rank order,
+        // score is the maximum available, year is the first non-null.
+        val sources = group
+            .map { sourceOf(it) }
+            .distinctBy { it.apiName + "::" + it.url }
+        val ranked = SourceHealth.ranked(
+            sources,
+            cacheKeyOf(name),
+            health,
+            cache,
+        )
+        val byIdentity = group.associateBy { it.apiName + "::" + it.url }
+        val rankedResponses = ranked.mapNotNull { byIdentity[it.apiName + "::" + it.url] }
+
+        val posterSource = rankedResponses.firstOrNull { it.posterUrl != null }
+        val posterHeadersSource = rankedResponses.firstOrNull { it.posterHeaders != null }
+
+        // Merged dub/sub overlay for anime sources and language for live sources,
+        // so unified cards keep the same badges individual cards would show
+        val animeSources = group.filterIsInstance<AnimeSearchResponse>()
+        val dubStatuses = animeSources
+            .flatMap { it.dubStatus ?: emptySet() }
+            .toSet()
+            .ifEmpty { null }
+        val dubEpisodes = animeSources.mapNotNull { it.episodes[com.lagradost.cloudstream3.DubStatus.Dubbed] }.maxOrNull()
+        val subEpisodes = animeSources.mapNotNull { it.episodes[com.lagradost.cloudstream3.DubStatus.Subbed] }.maxOrNull()
+        val lang = group.filterIsInstance<com.lagradost.cloudstream3.LiveSearchResponse>()
+            .firstNotNullOfOrNull { it.lang }
+
+        return UnifiedSearchResponse(
+            name = name,
+            url = ranked.first().url,
+            apiName = ranked.first().apiName,
+            type = type,
+            posterUrl = posterSource?.posterUrl,
+            posterHeaders = posterHeadersSource?.posterHeaders,
+            id = group.firstNotNullOfOrNull { it.id },
+            quality = rankedResponses.firstNotNullOfOrNull { it.quality },
+            score = group.mapNotNull { it.score }.maxByOrNull { it.toFloat(10) },
+            year = group.firstNotNullOfOrNull { yearOf(it) },
+            sources = ranked,
+            dubStatus = dubStatuses,
+            dubEpisodes = dubEpisodes,
+            subEpisodes = subEpisodes,
+            lang = lang,
+        )
+    }
+}

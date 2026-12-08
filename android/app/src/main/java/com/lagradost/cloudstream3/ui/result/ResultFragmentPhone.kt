@@ -68,6 +68,9 @@ import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
+import com.lagradost.cloudstream3.ui.search.SearchSource
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
+import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
@@ -390,6 +393,40 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
     }
 
+    /** Shows a bottom dialog with every source the title was found in. */
+    private fun showSourceSelector(storedData: ResultFragment.StoredData) {
+        val act = activity ?: return
+        val currentIndex = storedData.sources.indexOfFirst { it.apiName == storedData.apiName }
+            .coerceAtLeast(0)
+        act.showBottomDialog(
+            storedData.sources.map { it.apiName },
+            currentIndex,
+            act.getString(R.string.result_sources_title),
+            showApply = false,
+            {}) { index ->
+            switchToSource(storedData, storedData.sources[index])
+        }
+    }
+
+    /** Explicitly switches this details page to another source for the same title. */
+    private fun switchToSource(storedData: ResultFragment.StoredData, source: SearchSource) {
+        if (source.apiName == storedData.apiName && source.url == storedData.url) return
+        // remember the explicit choice for future searches of this title
+        SourceHealth.cacheLastWorking(SearchUnifier.cacheKeyOf(storedData.name), source.apiName)
+        ResultFragment.updateStoredUrl(arguments, source.url, source.apiName)
+        setUrl(source.url)
+        syncModel.addFromUrl(source.url)
+        viewModel.load(
+            activity,
+            source.url,
+            source.apiName,
+            storedData.showFillers,
+            storedData.dubStatus,
+            storedData.start,
+            sources = storedData.sources
+        )
+    }
+
     private fun reloadViewModel(forceReload: Boolean) {
         if (!viewModel.hasLoaded() || forceReload) {
             val storedData = getStoredData() ?: return
@@ -399,7 +436,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 storedData.apiName,
                 storedData.showFillers,
                 storedData.dubStatus,
-                storedData.start
+                storedData.start,
+                sources = storedData.sources
             )
         }
     }
@@ -463,7 +501,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 storedData.apiName,
                 storedData.showFillers,
                 storedData.dubStatus,
-                storedData.start
+                storedData.start,
+                sources = storedData.sources
             )
 
         setUrl(storedData.url)
@@ -490,15 +529,24 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             QuickSearchFragment.pushSearch(activity, storedData.name)
         }
 
+        // Source selector: only visible when the title was found in more than one repository
+        binding.resultSources.isVisible = storedData.sources.size > 1
+        binding.resultSources.setOnClickListener {
+            showSourceSelector(storedData)
+        }
+
         resultBinding?.apply {
             resultReloadConnectionerror.setOnClickListener {
+                // re-read from arguments so we reload the currently selected source, not the original one
+                val current = getStoredData() ?: storedData
                 viewModel.load(
                     activity,
-                    storedData.url,
-                    storedData.apiName,
-                    storedData.showFillers,
-                    storedData.dubStatus,
-                    storedData.start
+                    current.url,
+                    current.apiName,
+                    current.showFillers,
+                    current.dubStatus,
+                    current.start,
+                    sources = current.sources
                 )
             }
 

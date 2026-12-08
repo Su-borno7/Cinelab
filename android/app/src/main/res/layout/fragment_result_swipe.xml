@@ -145,7 +145,7 @@
                     android:nextFocusUp="@id/result_back"
                     android:nextFocusDown="@id/result_description"
                     android:nextFocusLeft="@id/result_open_in_browser"
-                    android:nextFocusRight="@id/result_recommendations_btt"
+                    android:nextFocusRight="@id/result_sources"
 
                     android:id="@+id/result_search"
                     android:layout_width="30dp"
@@ -159,11 +159,29 @@
                     android:contentDescription="@string/result_open_in_browser"
                     app:tint="?attr/textColor" />
             <ImageView
+                    android:nextFocusUp="@id/result_back"
+                    android:nextFocusDown="@id/result_description"
+                    android:nextFocusLeft="@id/result_search"
+                    android:nextFocusRight="@id/result_recommendations_btt"
+
+                    android:id="@+id/result_sources"
+                    android:visibility="gone"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:layout_margin="5dp"
+                    android:elevation="10dp"
+                    android:tooltipText="@string/result_sources_tooltip"
+                    android:background="?android:attr/selectableItemBackgroundBorderless"
+                    android:src="@drawable/ic_baseline_dns_24"
+                    android:layout_gravity="end|center_vertical"
+                    android:contentDescription="@string/result_sources_tooltip"
+                    app:tint="?attr/textColor" />
+            <ImageView
                     tools:visibility="visible"
                     android:visibility="gone"
                     android:nextFocusUp="@id/result_back"
                     android:nextFocusDown="@id/result_description"
-                    android:nextFocusLeft="@id/result_search"
+                    android:nextFocusLeft="@id/result_sources"
 
                     android:id="@+id/result_recommendations_btt"
                     android:layout_width="25dp"

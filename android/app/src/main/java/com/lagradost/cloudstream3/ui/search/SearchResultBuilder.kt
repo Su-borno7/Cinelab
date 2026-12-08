@@ -301,6 +301,50 @@ object SearchResultBuilder {
                     }
                 }
             }
+
+            is UnifiedSearchResponse -> {
+                // Unified cards merge badges from every source
+                card.lang?.let { lang ->
+                    SubtitleHelper.getFlagFromIso(lang)?.let { flagEmoji ->
+                        textFlag?.apply {
+                            isVisible = true
+                            text = flagEmoji
+                        }
+                    }
+                }
+
+                val dubStatus = card.dubStatus
+                if (!dubStatus.isNullOrEmpty()) {
+                    if (dubStatus.contains(DubStatus.Dubbed)) {
+                        textIsDub?.isVisible = showDub
+                    }
+                    if (dubStatus.contains(DubStatus.Subbed)) {
+                        textIsSub?.isVisible = showSub
+                    }
+                }
+
+                textIsDub?.apply {
+                    val dubText = context.getString(R.string.app_dubbed_text)
+                    val dubEpisodes = card.dubEpisodes
+                    text = if (dubEpisodes != null && dubEpisodes > 0) {
+                        context.getString(R.string.app_dub_sub_episode_text_format)
+                            .format(dubText, dubEpisodes)
+                    } else {
+                        dubText
+                    }
+                }
+
+                textIsSub?.apply {
+                    val subText = context.getString(R.string.app_subbed_text)
+                    val subEpisodes = card.subEpisodes
+                    text = if (subEpisodes != null && subEpisodes > 0) {
+                        context.getString(R.string.app_dub_sub_episode_text_format)
+                            .format(subText, subEpisodes)
+                    } else {
+                        subText
+                    }
+                }
+            }
         }
 
         // This is the logic for making the rounded corners more round on the top and bottom element

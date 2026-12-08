@@ -213,28 +213,29 @@ class QuickSearchFragment : BaseFragment<QuickSearchBinding>(
         binding.quickSearchMasterRecycler.isGone = isSingleProvider
 
         val listLock = ReentrantLock()
-        observe(searchViewModel.currentSearch) { list ->
+        // Every title appears only once, in the first (unified) results grid.
+        observe(searchViewModel.unifiedSearch) { unified ->
             try {
                 // https://stackoverflow.com/questions/6866238/concurrent-modification-exception-adding-to-an-arraylist
                 listLock.lock()
                 (binding.quickSearchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                    val newItems = list.map { ongoing ->
-                        val dataList = ongoing.value.list
-                        val dataListFiltered =
-                            context?.filterSearchResultByFilmQuality(dataList) ?: dataList
+                    val unifiedFiltered = context?.filterSearchResultByFilmQuality(unified.list)
+                        ?: unified.list
 
-                        val homePageList = HomePageList(
-                            ongoing.key,
-                            dataListFiltered
+                    val newItems = if (unifiedFiltered.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(
+                            HomeViewModel.ExpandableHomepageList(
+                                HomePageList(
+                                    context?.getString(R.string.unified_search_row)
+                                        ?: unified.list.firstOrNull()?.apiName.orEmpty(),
+                                    unifiedFiltered
+                                ),
+                                1,
+                                false
+                            )
                         )
-
-                        val expandableList = HomeViewModel.ExpandableHomepageList(
-                            homePageList,
-                            ongoing.value.currentPage,
-                            ongoing.value.hasNext
-                        )
-
-                        expandableList
                     }
 
                     submitList(newItems)

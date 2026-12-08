@@ -37,6 +37,10 @@ class SearchViewModel : ViewModel() {
         MutableLiveData()
     val searchResponse: LiveData<Resource<ExpandableSearchList>> get() = _searchResponse
 
+    private val _unifiedSearch: MutableLiveData<ExpandableSearchList> = MutableLiveData()
+    /** Deduplicated, merged results across all repositories (each title only once). */
+    val unifiedSearch: LiveData<ExpandableSearchList> get() = _unifiedSearch
+
     private val _currentSearch: MutableLiveData<Map<String, ExpandableSearchList>> =
         MutableLiveData()
     val currentSearch: LiveData<Map<String, ExpandableSearchList>> get() = _currentSearch
@@ -52,7 +56,9 @@ class SearchViewModel : ViewModel() {
     private var repos = apis.withLock { apis.map { APIRepository(it) } }
 
     fun clearSearch() {
-        _searchResponse.postValue(Resource.Success(ExpandableSearchList(emptyList(), 0, false)))
+        val empty = ExpandableSearchList(emptyList(), 0, false)
+        _searchResponse.postValue(Resource.Success(empty))
+        _unifiedSearch.postValue(empty)
         _currentSearch.postValue(emptyMap())
         expandableSearches.clear()
     }
@@ -155,8 +161,8 @@ class SearchViewModel : ViewModel() {
                 current.hasNext = false
             }
 
-            _searchResponse.postValue(Resource.Success(bundleSearch(expandableSearches)))
             _currentSearch.postValue(expandableSearches)
+            postUnified(expandableSearches)
         }
 
         lock -= name
@@ -169,30 +175,22 @@ class SearchViewModel : ViewModel() {
         )
     }
 
-    private fun bundleSearch(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList {
-        if (lists.size == 1) {
-            return lists.values.first()
-        }
+    /**
+     * Merges all per-provider result lists into a single deduplicated list
+     * (one entry per title).
+     */
+    private fun unifiedList(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList =
+        ExpandableSearchList(SearchUnifier.unify(lists.values.flatMap { it.list }), 1, false)
 
-        val list = ArrayList<SearchResponse>()
-        val nestedList =
-            lists.map { it.value.list }
-
-        // I do it this way to move the relevant search results to the top
-        var index = 0
-        while (true) {
-            var added = 0
-            for (sublist in nestedList) {
-                if (sublist.size > index) {
-                    list.add(sublist[index])
-                    added++
-                }
-            }
-            if (added == 0) break
-            index++
-        }
-
-        return ExpandableSearchList(list, 1, false)
+    /**
+     * Posts the merged list to both [searchResponse] (single grid)
+     * and [unifiedSearch] (advanced master grid).
+     */
+    private fun postUnified(lists: MutableMap<String, ExpandableSearchList>): ExpandableSearchList {
+        val combined = unifiedList(lists)
+        _searchResponse.postValue(Resource.Success(combined))
+        _unifiedSearch.postValue(combined)
+        return combined
     }
 
     private fun search(
@@ -238,6 +236,9 @@ class SearchViewModel : ViewModel() {
                         val searchValue = search.value
                         expandableSearches[a.name] =
                             ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
+                        // refresh the unified grid incrementally as repositories return,
+                        // so results show up progressively without extra delay
+                        _unifiedSearch.postValue(unifiedList(expandableSearches))
                     }
 
                     _currentSearch.postValue(expandableSearches)
@@ -246,9 +247,7 @@ class SearchViewModel : ViewModel() {
                 if (currentSearchIndex != currentIndex) return@withContext // this should prevent rewrite of existing data bug
 
                 _currentSearch.postValue(expandableSearches)
-                val list = bundleSearch(expandableSearches)
-
-                _searchResponse.postValue(Resource.Success(list))
+                postUnified(expandableSearches)
             }
         }
 }

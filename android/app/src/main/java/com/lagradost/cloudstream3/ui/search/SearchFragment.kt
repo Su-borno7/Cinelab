@@ -469,12 +469,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             when (it) {
                 is Resource.Success -> {
                     it.value.let { data ->
-                        val list = data.list
-                        if (list.isNotEmpty()) {
-                            (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
-                                list
-                            )
-                        }
+                        (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
+                            data.list
+                        )
                     }
                     searchExitIcon?.alpha = 1f
                     binding.searchLoadingBar.alpha = 0f
@@ -494,33 +491,30 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         }
 
         val listLock = ReentrantLock()
-        observe(searchViewModel.currentSearch) { list ->
+        // Every title appears only once, in the first (unified) results grid.
+        // The per-repository grids have been replaced by this single merged row.
+        observe(searchViewModel.unifiedSearch) { unified ->
             try {
                 // https://stackoverflow.com/questions/6866238/concurrent-modification-exception-adding-to-an-arraylist
                 listLock.lock()
 
-                val pinnedOrder = DataStoreHelper.pinnedProviders.reversedArray()
-
-                val sortedList = list.toList().sortedWith(compareBy { (providerName, _) ->
-                    val index = pinnedOrder.indexOf(providerName)
-                    if (index == -1) Int.MAX_VALUE else index
-                })
-
                 (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                    val newItems = sortedList.map { (providerName, providerData) ->
-                        val dataList = providerData.list
-                        val dataListFiltered =
-                            context?.filterSearchResultByFilmQuality(dataList) ?: dataList
+                    val unifiedFiltered = context?.filterSearchResultByFilmQuality(unified.list)
+                        ?: unified.list
 
-                        val homePageList = HomePageList(
-                            providerName,
-                            dataListFiltered
-                        )
-
-                        HomeViewModel.ExpandableHomepageList(
-                            homePageList,
-                            providerData.currentPage,
-                            providerData.hasNext
+                    val newItems = if (unifiedFiltered.isEmpty()) {
+                        emptyList()
+                    } else {
+                        listOf(
+                            HomeViewModel.ExpandableHomepageList(
+                                HomePageList(
+                                    context?.getString(R.string.unified_search_row)
+                                        ?: unified.list.firstOrNull()?.apiName.orEmpty(),
+                                    unifiedFiltered
+                                ),
+                                1,
+                                false
+                            )
                         )
                     }
 

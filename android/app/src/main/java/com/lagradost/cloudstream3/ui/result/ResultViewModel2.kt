@@ -78,6 +78,9 @@ import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP
 import com.lagradost.cloudstream3.ui.player.LOADTYPE_INAPP_DOWNLOAD
 import com.lagradost.cloudstream3.ui.player.RepoLinkGenerator
 import com.lagradost.cloudstream3.ui.player.SubtitleData
+import com.lagradost.cloudstream3.ui.search.SearchSource
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
+import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter.Companion.getPlayerAction
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
 import com.lagradost.cloudstream3.utils.AppContextUtils.isConnectedToChromecast
@@ -484,6 +487,10 @@ class ResultViewModel2 : ViewModel() {
     private var preferDubStatus: DubStatus? = null
     private var preferStartEpisode: Int? = null
     private var preferStartSeason: Int? = null
+    /** All sources (providers) that have this title, best ranked first; null for non-unified entries */
+    private var currentSources: List<SearchSource>? = null
+    /** Sources already tried in the current auto-fallback chain */
+    private var lastTriedSources: Set<String> = emptySet()
     //private val currentIsMovie get() = currentResponse?.isEpisodeBased() == false
     //private val currentHeaderName get() = currentResponse?.name
 
@@ -1230,6 +1237,24 @@ class ResultViewModel2 : ViewModel() {
     ) {
         // TODO Add skip loading here
         loadLinks(result, isVisible = true, sourceTypes, isCasting = isCasting) { links ->
+            val currentApiName = currentResponse?.apiName
+            if (links.links.isEmpty() && currentApiName != null) {
+                // Link extraction produced nothing: count it against this provider and
+                // fall back to the next source for this title, if there is one
+                SourceHealth.recordFailure(currentApiName)
+                if (!isCasting && fallbackToNextSource(
+                        activity,
+                        currentShowFillers,
+                        preferDubStatus ?: DubStatus.Subbed,
+                        null,
+                        true,
+                        currentApiName,
+                        lastTriedSources,
+                    )
+                ) {
+                    return@loadLinks
+                }
+            }
             // Could not find a better way to do this
             //val context = CloudStreamApp.context
             postPopup(
@@ -2612,6 +2637,43 @@ class ResultViewModel2 : ViewModel() {
         )
     }
 
+    /**
+     * Auto-switches to the next known source for this title, if any.
+     *
+     * Returns true when a fallback load was started; the caller must then return
+     * without posting a failure (the UI stays in the loading state).
+     */
+    private fun fallbackToNextSource(
+        activity: Activity?,
+        showFillers: Boolean,
+        dubStatus: DubStatus,
+        autostart: AutoResume?,
+        loadTrailers: Boolean,
+        failedApiName: String,
+        triedSources: Set<String>,
+    ): Boolean {
+        val all = currentSources ?: return false
+        val tried = triedSources + failedApiName
+        val next = all.firstOrNull { it.apiName !in tried } ?: return false
+        activity?.let { act ->
+            showToast(act.getString(R.string.source_auto_fallback_toast, next.apiName))
+        }
+        ioSafe {
+            load(
+                activity = activity,
+                url = next.url,
+                apiName = next.apiName,
+                showFillers = showFillers,
+                dubStatus = dubStatus,
+                autostart = autostart,
+                loadTrailers = loadTrailers,
+                sources = all,
+                triedSources = tried,
+            )
+        }
+        return true
+    }
+
     fun load(
         activity: Activity?,
         url: String,
@@ -2620,8 +2682,13 @@ class ResultViewModel2 : ViewModel() {
         dubStatus: DubStatus,
         autostart: AutoResume?,
         loadTrailers: Boolean = true,
+        sources: List<SearchSource>? = null,
+        triedSources: Set<String> = emptySet(),
     ) =
         ioSafe {
+            if (sources != null) currentSources = sources
+            lastTriedSources = triedSources
+            val loadStartedAt = System.currentTimeMillis()
             _page.postValue(Resource.Loading(url))
             _episodes.postValue(Resource.Loading())
 
@@ -2631,6 +2698,18 @@ class ResultViewModel2 : ViewModel() {
             // set api
             val api = APIHolder.getApiFromNameNull(apiName) ?: APIHolder.getApiFromUrlNull(url)
             if (api == null) {
+                SourceHealth.recordFailure(apiName)
+                if (
+                    fallbackToNextSource(
+                        activity,
+                        showFillers,
+                        dubStatus,
+                        autostart,
+                        loadTrailers,
+                        apiName,
+                        triedSources
+                    )
+                ) return@ioSafe
                 _page.postValue(
                     Resource.Failure(
                         false,
@@ -2650,6 +2729,18 @@ class ResultViewModel2 : ViewModel() {
             }
 
             if (validUrlResource !is Resource.Success) {
+                SourceHealth.recordFailure(apiName)
+                if (
+                    fallbackToNextSource(
+                        activity,
+                        showFillers,
+                        dubStatus,
+                        autostart,
+                        loadTrailers,
+                        apiName,
+                        triedSources
+                    )
+                ) return@ioSafe
                 if (validUrlResource is Resource.Failure) {
                     _page.postValue(validUrlResource)
                 }
@@ -2663,6 +2754,18 @@ class ResultViewModel2 : ViewModel() {
 
             when (val data = repo.load(validUrl)) {
                 is Resource.Failure -> {
+                    SourceHealth.recordFailure(apiName)
+                    if (
+                        fallbackToNextSource(
+                            activity,
+                            showFillers,
+                            dubStatus,
+                            autostart,
+                            loadTrailers,
+                            apiName,
+                            triedSources
+                        )
+                    ) return@ioSafe
                     _page.postValue(data)
                 }
 
@@ -2672,6 +2775,11 @@ class ResultViewModel2 : ViewModel() {
                         applyMeta(data.value, currentMeta, currentSync).first
                     }
                     if (!isActive) return@ioSafe
+                    SourceHealth.recordSuccess(apiName, System.currentTimeMillis() - loadStartedAt)
+                    SourceHealth.cacheLastWorking(
+                        SearchUnifier.cacheKeyOf(loadResponse.name),
+                        apiName,
+                    )
                     val mainId = loadResponse.getId()
 
                     preferDubStatus = getDub(mainId) ?: preferDubStatus

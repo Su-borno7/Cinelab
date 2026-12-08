@@ -23,6 +23,10 @@ import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.UiImage
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.ui.search.SearchSource
+import com.lagradost.cloudstream3.ui.search.UnifiedSearchResponse
+import com.lagradost.cloudstream3.utils.AppUtils.parseJson
+import com.lagradost.cloudstream3.utils.AppUtils.toJson
 
 const val START_ACTION_RESUME_LATEST = 1
 const val START_ACTION_LOAD_EP = 2
@@ -138,6 +142,7 @@ object ResultFragment {
     private const val URL_BUNDLE = "url"
     private const val NAME_BUNDLE = "name"
     private const val API_NAME_BUNDLE = "apiName"
+    private const val SOURCES_BUNDLE = "sources"
     private const val SEASON_BUNDLE = "season"
     private const val EPISODE_BUNDLE = "episode"
     private const val START_ACTION_BUNDLE = "startAction"
@@ -151,6 +156,13 @@ object ResultFragment {
             putString(URL_BUNDLE, card.url)
             putString(API_NAME_BUNDLE, card.apiName)
             putString(NAME_BUNDLE, card.name)
+            if (card is UnifiedSearchResponse && card.sources.size > 1) {
+                // Keep every provider that has this title so the details screen can
+                // offer a source selector and fall back to the next source on failure.
+                runCatching {
+                    putString(SOURCES_BUNDLE, card.sources.toJson())
+                }
+            }
             if (card is DataStoreHelper.ResumeWatchingResult) {
                 if (card.season != null)
                     putInt(SEASON_BUNDLE, card.season)
@@ -181,6 +193,16 @@ object ResultFragment {
             putInt(START_VALUE_BUNDLE, startValue)
             putBoolean(RESTART_BUNDLE, true)
         }
+    }
+
+    /**
+     * Rewrites the url/apiName stored in this fragment's arguments.
+     * Used after the user (or the auto-fallback) switches to another source
+     * so reloads and error handlers use the new source, not the original one.
+     */
+    fun updateStoredUrl(arguments: Bundle?, url: String, apiName: String) {
+        arguments?.putString(URL_BUNDLE, url)
+        arguments?.putString(API_NAME_BUNDLE, apiName)
     }
 
     fun updateUI(id: Int? = null) {
@@ -238,6 +260,8 @@ object ResultFragment {
         val start: AutoResume?,
         val playerAction: Int,
         val restart: Boolean,
+        /** Every source the title was found in (best ranked first), empty for non-unified entries. */
+        val sources: List<SearchSource> = emptyList(),
     )
 
     fun bindLogo(
@@ -312,7 +336,10 @@ object ResultFragment {
                 season = resumeSeason
             )
         }
-        return StoredData(url, apiName, name, showFillers, dubStatus, start, playerAction, restart)
+        val sources = arguments?.getString(SOURCES_BUNDLE)?.let { raw ->
+            runCatching { parseJson<List<SearchSource>>(raw) }.getOrNull()
+        } ?: emptyList()
+        return StoredData(url, apiName, name, showFillers, dubStatus, start, playerAction, restart, sources)
     }
 
     /*private fun reloadViewModel(forceReload: Boolean) {
