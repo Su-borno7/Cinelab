@@ -205,6 +205,24 @@ class SearchViewModel : ViewModel() {
         )
     }
 
+    /**
+     * Trailing-edge debounce for merged-grid posts. While providers stream results
+     * in, each completion would otherwise re-normalize the whole list, re-run the
+     * relevance rank and post three LiveData updates, then re-bind the unified row —
+     * N providers means N full re-renders per search. The view model instead merges
+     * them into at most one refresh per [delayMs] window; the final post after the
+     * fan-out loop (and [expandUnified]) stays immediate.
+     */
+    private var unifiedDebounceJob: Job? = null
+
+    private fun postUnifiedDebounced(delayMs: Long = 150L) {
+        unifiedDebounceJob?.cancel()
+        unifiedDebounceJob = viewModelScope.launchSafe {
+            delay(delayMs)
+            postUnified()
+        }
+    }
+
     /** Lock snapshot of the merged, deduplicated list; hasNext is true while any provider has another page. */
     private fun unifiedListLocked(): ExpandableSearchList =
         synchronized(expandableSearchesLock) {
@@ -220,6 +238,7 @@ class SearchViewModel : ViewModel() {
      * and [unifiedSearch] (advanced master grid).
      */
     private fun postUnified(): ExpandableSearchList {
+        unifiedDebounceJob?.cancel()
         val combined = unifiedListLocked()
         _searchResponse.postValue(Resource.Success(combined))
         _unifiedSearch.postValue(combined)
@@ -329,8 +348,8 @@ class SearchViewModel : ViewModel() {
                                 ExpandableSearchList(searchValue.items, 1, searchValue.hasNext)
                         }
                         // refresh the unified grid incrementally as repositories return,
-                        // so results show up progressively without extra delay
-                        postUnified()
+                        // debounced so a burst of completions coalesces into one refresh
+                        postUnifiedDebounced()
                     }
 
                     synchronized(expandableSearchesLock) {
@@ -343,6 +362,7 @@ class SearchViewModel : ViewModel() {
                 synchronized(expandableSearchesLock) {
                     _currentSearch.postValue(LinkedHashMap(expandableSearches))
                 }
+                // immediate final flush; supersedes any pending debounced refresh
                 postUnified()
             }
         }
