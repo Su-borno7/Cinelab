@@ -22,6 +22,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.doOnLayout
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -161,6 +162,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     var selectedSearchTypes = mutableListOf<TvType>()
     var selectedApis = mutableSetOf<String>()
 
+    private var unifiedHasNext: Boolean = false
+
     /**
      * Will filter all providers by preferred media and selectedSearchTypes.
      * If that results in no available providers then only filter
@@ -249,6 +252,20 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 "tv_no_focus_tag"
             searchAutofitResults.setRecycledViewPool(SearchAdapter.sharedPool)
             searchAutofitResults.adapter = adapter
+            searchAutofitResults.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    super.onScrolled(recyclerView, dx, dy)
+                    if (dy <= 0 || !unifiedHasNext) return
+                    val grid = recyclerView.layoutManager as? GridLayoutManager ?: return
+                    val lastVisible = grid.findLastVisibleItemPosition()
+                    val count = recyclerView.adapter?.itemCount ?: 0
+                    if (lastVisible != RecyclerView.NO_POSITION && count > 0 &&
+                        lastVisible >= count - grid.spanCount * 2
+                    ) {
+                        ioSafe { searchViewModel.expandUnified() }
+                    }
+                }
+            })
             searchLoadingBar.alpha = 0f
         }
 
@@ -409,6 +426,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
         val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true
+        val useMasterRow = isAdvancedSearch && !isLayout(PHONE)
         val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", true) ?: true
 
         selectedSearchTypes = DataStoreHelper.searchPreferenceTags.toMutableList()
@@ -455,8 +473,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 }
                 binding.apply {
                     searchHistoryRecycler.isVisible = showHistory
-                    searchMasterRecycler.isVisible = !showHistory && isAdvancedSearch
-                    searchAutofitResults.isVisible = !showHistory && !isAdvancedSearch
+                    searchMasterRecycler.isVisible = !showHistory && useMasterRow
+                    searchAutofitResults.isVisible = !showHistory && !useMasterRow
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
                 }
@@ -469,8 +487,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             when (it) {
                 is Resource.Success -> {
                     it.value.let { data ->
+                        unifiedHasNext = data.hasNext
                         (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
-                            data.list
+                            context?.filterSearchResultByFilmQuality(data.list) ?: data.list
                         )
                     }
                     searchExitIcon?.alpha = 1f
