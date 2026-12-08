@@ -109,7 +109,7 @@ object SourceHealth {
         CloudStreamApp.getKey<SourceHealthSnapshot>(HEALTH_KEY)?.entries ?: emptyMap()
     }.getOrDefault(emptyMap())
 
-    private fun readCache(): Map<String, String> = runCatching {
+    internal fun readCache(): Map<String, String> = runCatching {
         CloudStreamApp.getKey<LastWorkingSnapshot>(CACHE_KEY)?.entries ?: emptyMap()
     }.getOrDefault(emptyMap())
 
