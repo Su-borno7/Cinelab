@@ -58,8 +58,19 @@ jobs:
           LOG="$RUNNER_TEMP/android-test.log"
           emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
           if [ -f "$LOG" ]; then
-            grep -n -E '(^|[[:space:]])e: ' "$LOG" | head -9 | while IFS= read -r line; do emit "$line"; done
-            grep -n -E 'What went wrong|Execution failed|FAILED|> [0-9]+ tests? failed' "$LOG" | head -6 | while IFS= read -r line; do emit "$line"; done
+            KCOUNT=$(grep -c -E '(^|[[:space:]])e: ' "$LOG" || true)
+            if [ "$KCOUNT" -gt 0 ]; then
+              grep -n -E '(^|[[:space:]])e: ' "$LOG" | head -9 | while IFS= read -r line; do emit "$line"; done
+            else
+              L=$(grep -n 'What went wrong' "$LOG" | head -1 | cut -d: -f1)
+              if [ -n "$L" ]; then
+                A=$((L > 1 ? L - 1 : 1))
+                sed -n "${A},$((L + 8))p" "$LOG" | while IFS= read -r line || [ -n "$line" ]; do emit "$line"; done
+              else
+                tail -10 "$LOG" | while IFS= read -r line; do emit "$line"; done
+              fi
+            fi
+            emit "test log: $KCOUNT kotlinc error lines; $(wc -l < "$LOG") total lines"
           else
             emit "test log missing: $LOG"
           fi
