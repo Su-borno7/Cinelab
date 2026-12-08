@@ -69,8 +69,6 @@ import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SearchSource
-import com.lagradost.cloudstream3.ui.search.SearchUnifier
-import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.search.SearchAdapter
 import com.lagradost.cloudstream3.ui.search.SearchHelper
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
@@ -343,6 +341,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         updateUIEvent -= ::updateUI
+        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
         playerHostView?.release()
         playerBinding = null
         resultBinding?.resultScroll?.setOnClickListener(null)
@@ -409,10 +408,17 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
     }
 
     /** Explicitly switches this details page to another source for the same title. */
-    private fun switchToSource(storedData: ResultFragment.StoredData, source: SearchSource) {
+    private fun switchToSource(
+        storedData: ResultFragment.StoredData,
+        source: SearchSource,
+        autoResume: AutoResume? = storedData.start,
+        triedSources: Set<String> = (storedData.sources.takeWhile { it.apiName != source.apiName }
+            .map { it.apiName } + storedData.apiName).toSet(),
+    ) {
         if (source.apiName == storedData.apiName && source.url == storedData.url) return
-        // remember the explicit choice for future searches of this title
-        SourceHealth.cacheLastWorking(SearchUnifier.cacheKeyOf(storedData.name), source.apiName)
+        // NOTE: the chosen source is cached as "last working" by the details-load
+        // success path in ResultViewModel2.load(); caching it here would poison
+        // the ranking when an automatic fallback target also fails.
         ResultFragment.updateStoredUrl(arguments, source.url, source.apiName)
         setUrl(source.url)
         syncModel.addFromUrl(source.url)
@@ -422,9 +428,18 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             source.apiName,
             storedData.showFillers,
             storedData.dubStatus,
-            storedData.start,
-            sources = storedData.sources
+            autoResume,
+            sources = storedData.sources,
+            triedSources = triedSources
         )
+    }
+
+    /** Handles the automatic source fallback requested by the player when link extraction fails. */
+    private fun onSourceSwitchRequested(request: ResultFragment.SourceSwitchRequest) {
+        val storedData = getStoredData() ?: return
+        val target = storedData.sources.firstOrNull { it.apiName == request.next.apiName }
+            ?: request.next
+        switchToSource(storedData, target, request.autoResume, request.triedSources)
     }
 
     private fun reloadViewModel(forceReload: Boolean) {
@@ -471,6 +486,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
         updateUIEvent += ::updateUI
+        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations

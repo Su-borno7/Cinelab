@@ -38,8 +38,6 @@ import com.lagradost.cloudstream3.ui.player.NEXT_WATCH_EPISODE_PERCENTAGE
 import com.lagradost.cloudstream3.ui.quicksearch.QuickSearchFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.search.SearchSource
-import com.lagradost.cloudstream3.ui.search.SearchUnifier
-import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.result.ResultFragment.getStoredData
 import com.lagradost.cloudstream3.ui.result.ResultFragment.updateUIEvent
 import com.lagradost.cloudstream3.ui.search.SEARCH_ACTION_FOCUSED
@@ -78,6 +76,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
     override fun onDestroyView() {
         updateUIEvent -= ::updateUI
+        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
         activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
         super.onDestroyView()
     }
@@ -91,6 +90,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             ViewModelProvider(this)[ResultViewModel2::class.java]
         viewModel.EPISODE_RANGE_SIZE = 50
         updateUIEvent += ::updateUI
+        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
 
         return super.onCreateView(inflater, container, savedInstanceState)
     }
@@ -251,10 +251,17 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
     }
 
     /** Explicitly switches this details page to another source for the same title. */
-    private fun switchToSource(storedData: ResultFragment.StoredData, source: SearchSource) {
+    private fun switchToSource(
+        storedData: ResultFragment.StoredData,
+        source: SearchSource,
+        autoResume: AutoResume? = storedData.start,
+        triedSources: Set<String> = (storedData.sources.takeWhile { it.apiName != source.apiName }
+            .map { it.apiName } + storedData.apiName).toSet(),
+    ) {
         if (source.apiName == storedData.apiName && source.url == storedData.url) return
-        // remember the explicit choice for future searches of this title
-        SourceHealth.cacheLastWorking(SearchUnifier.cacheKeyOf(storedData.name), source.apiName)
+        // NOTE: the chosen source is cached as "last working" by the details-load
+        // success path in ResultViewModel2.load(); caching it here would poison
+        // the ranking when an automatic fallback target also fails.
         ResultFragment.updateStoredUrl(arguments, source.url, source.apiName)
         viewModel.load(
             activity,
@@ -262,9 +269,18 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             source.apiName,
             storedData.showFillers,
             storedData.dubStatus,
-            storedData.start,
-            sources = storedData.sources
+            autoResume,
+            sources = storedData.sources,
+            triedSources = triedSources
         )
+    }
+
+    /** Handles the automatic source fallback requested by the player when link extraction fails. */
+    private fun onSourceSwitchRequested(request: ResultFragment.SourceSwitchRequest) {
+        val storedData = getStoredData() ?: return
+        val target = storedData.sources.firstOrNull { it.apiName == request.next.apiName }
+            ?: request.next
+        switchToSource(storedData, target, request.autoResume, request.triedSources)
     }
 
     private fun toggleEpisodes(show: Boolean) {

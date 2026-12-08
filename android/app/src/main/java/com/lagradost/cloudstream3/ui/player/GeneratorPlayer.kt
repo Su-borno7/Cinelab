@@ -85,11 +85,14 @@ import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityDataHelper.getLinkPriority
 import com.lagradost.cloudstream3.ui.player.source_priority.QualityProfileDialog
 import com.lagradost.cloudstream3.ui.result.ACTION_CLICK_DEFAULT
+import com.lagradost.cloudstream3.ui.result.START_ACTION_LOAD_EP
+import com.lagradost.cloudstream3.ui.result.AutoResume
+import com.lagradost.cloudstream3.ui.result.ResultFragment
+import com.lagradost.cloudstream3.ui.search.SearchSource
 import com.lagradost.cloudstream3.ui.search.SourceHealth
 import com.lagradost.cloudstream3.ui.result.EpisodeAdapter
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultEpisode
-import com.lagradost.cloudstream3.ui.result.ResultFragment
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
 import com.lagradost.cloudstream3.ui.result.SyncViewModel
@@ -107,6 +110,8 @@ import com.lagradost.cloudstream3.ui.subtitles.SubtitlesFragmentDialog2
 import com.lagradost.cloudstream3.utils.AppContextUtils.getShortSeasonText
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.AppContextUtils.sortSubs
+import com.lagradost.cloudstream3.utils.AppUtils.parseJson
+import com.lagradost.cloudstream3.utils.AppUtils.toJson
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.runOnMainThread
 import com.lagradost.cloudstream3.utils.DataStoreHelper
@@ -151,10 +156,13 @@ class GeneratorPlayer : FullScreenPlayer() {
         const val STOP_ACTION = "stopcs3"
 
         private val generators = ConcurrentHashMap<String, VideoGenerator<*>>()
+        private const val SOURCES_BUNDLE = "sources"
+
         fun newInstance(
             generator: VideoGenerator<*>,
             index: Int,
-            syncData: HashMap<String, String>? = null
+            syncData: HashMap<String, String>? = null,
+            sources: List<SearchSource>? = null,
         ): Bundle {
             Log.i(TAG, "newInstance = $syncData")
             val uuid = UUID.randomUUID().toString()
@@ -163,6 +171,11 @@ class GeneratorPlayer : FullScreenPlayer() {
                 putString("uuid", uuid)
                 putInt("index", index)
                 if (syncData != null) putSerializable("syncData", syncData)
+                if (!sources.isNullOrEmpty()) {
+                    // Keep every source the title was found in so the player can
+                    // automatically fall back when link extraction fails.
+                    runCatching { putString(SOURCES_BUNDLE, sources.toJson()) }
+                }
             }
         }
 
@@ -177,6 +190,12 @@ class GeneratorPlayer : FullScreenPlayer() {
     private var showName = false
     private var showResolution = false
     private var showMediaInfo = false
+
+    /** Every source this title was found in (best ranked first), null for non-unified playback */
+    private var playbackSources: List<SearchSource>? = null
+
+    /** Sources already tried in this playback session (prevents A→B→A loops) */
+    private val triedSources = mutableSetOf<String>()
 
     private lateinit var viewModel: PlayerGeneratorViewModel //by activityViewModels()
     private lateinit var sync: SyncViewModel
@@ -2222,6 +2241,37 @@ class GeneratorPlayer : FullScreenPlayer() {
         uiReset()
     }
 
+    /**
+     * Switches this title to the next known source when the current one produced
+     * no playable links. Returns true when a switch was requested; the player then
+     * exits and the details page reloads from the next source (autoplaying the
+     * same episode). Returns false when there is nothing to fall back to.
+     */
+    private fun switchToNextSourceIfDead(onlyIfNoLinks: Boolean): Boolean {
+        if (onlyIfNoLinks && viewModel.state.links.isNotEmpty()) return false
+        val sources = playbackSources ?: return false
+        val currentApi = viewModel.state.generatorState?.response?.apiName ?: return false
+        triedSources += currentApi
+        val next = sources.firstOrNull { it.apiName !in triedSources } ?: return false
+        SourceHealth.recordFailure(currentApi)
+        showToast(getString(R.string.source_auto_fallback_toast, next.apiName))
+        val episode = viewModel.state.generatorState?.meta as? ResultEpisode
+        val autoResume = episode?.let {
+            // ids are provider-scoped; match the replacement episode by season/episode
+            AutoResume(
+                season = it.season,
+                episode = it.episode,
+                id = null,
+                startAction = START_ACTION_LOAD_EP,
+            )
+        }
+        ResultFragment.sourceSwitchEvent.invoke(
+            ResultFragment.SourceSwitchRequest(next, autoResume, triedSources.toSet())
+        )
+        exitPlayer()
+        return true
+    }
+
     fun exitPlayer() {
         playerHostView?.exitFullscreen()
         player.release()
@@ -2240,6 +2290,9 @@ class GeneratorPlayer : FullScreenPlayer() {
         val uuid = savedInstanceState?.getString("uuid") ?: arguments?.getString("uuid")
         val index = savedInstanceState?.getInt("index") ?: arguments?.getInt("index")
         val generator = generators[uuid]
+        playbackSources = (savedInstanceState ?: arguments)?.getString(SOURCES_BUNDLE)?.let { raw ->
+            runCatching { parseJson<List<SearchSource>>(raw) }.getOrNull()
+        }
 
         unwrapBundle(savedInstanceState)
         unwrapBundle(arguments)
@@ -2345,21 +2398,23 @@ class GeneratorPlayer : FullScreenPlayer() {
                 }
 
                 is Resource.Success -> {
-                    // provider returned false
-                    //if (it.value != true) {
-                    //    showToast(activity, R.string.unexpected_error, Toast.LENGTH_SHORT)
-                    //}
-                    startPlayer()
+                    // A provider that finishes without producing any playable
+                    // link is dead too: fall back to the next source if any
+                    if (!switchToNextSourceIfDead(onlyIfNoLinks = true)) {
+                        startPlayer()
+                    }
                 }
 
                 is Resource.Failure -> {
-                    // Link extraction failed: count it against this provider so
-                    // future source ranking can prefer a more stable one
-                    viewModel.state.generatorState?.response?.apiName?.let {
-                        SourceHealth.recordFailure(it)
+                    // Link extraction failed: count it against this provider and
+                    // automatically fall back to the next source for this title
+                    if (!switchToNextSourceIfDead(onlyIfNoLinks = false)) {
+                        viewModel.state.generatorState?.response?.apiName?.let {
+                            SourceHealth.recordFailure(it)
+                        }
+                        showToast(loading.errorString, Toast.LENGTH_LONG)
+                        startPlayer()
                     }
-                    showToast(loading.errorString, Toast.LENGTH_LONG)
-                    startPlayer()
                 }
             }
         }

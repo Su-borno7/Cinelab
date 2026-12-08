@@ -212,6 +212,21 @@ object ResultFragment {
 
     val updateUIEvent = Event<Int?>()
 
+    /**
+     * Request from the player to switch this details page to another source,
+     * used by the automatic source fallback when link extraction fails for
+     * the current source. Observers perform the same switch as the manual
+     * source selector, plus autoplay of [SourceSwitchRequest.autoResume].
+     */
+    data class SourceSwitchRequest(
+        val next: SearchSource,
+        /** The episode to autoplay after the switch, or null to not autoplay. */
+        val autoResume: AutoResume?,
+        val triedSources: Set<String>,
+    )
+
+    val sourceSwitchEvent = Event<SourceSwitchRequest>()
+
     //private var updateUIListener: (() -> Unit)? = null
 
 
