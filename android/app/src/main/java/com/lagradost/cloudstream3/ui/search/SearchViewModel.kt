@@ -150,36 +150,49 @@ class SearchViewModel : ViewModel() {
 
         lock += name
 
-        synchronized(expandableSearchesLock) {
-            expandableSearches[name]?.let { current ->
-                debugAssert({ !current.hasNext }) {
-                    "Expand called when not needed"
-                }
+        // Read the pre-fetch state without holding the lock across the suspend call
+        val (preNextPage, preHasNext) = synchronized(expandableSearchesLock) {
+            val current = expandableSearches[name]
+                ?: return@synchronized null to false
+            debugAssert({ !current.hasNext }) {
+                "Expand called when not needed"
+            }
+            (current.currentPage + 1) to true
+        }
+        if (!preHasNext) {
+            lock -= name
+            return null
+        }
 
-                val nextPage = current.currentPage + 1
-                val next = repo.search(query, nextPage)
+        val next = repo.search(query, preNextPage)
+
+        synchronized(expandableSearchesLock) {
+            val current = expandableSearches[name]
+            if (current != null) {
                 if (next is Resource.Success) {
                     val nextValue = next.value
-                    expandableSearches[name]?.apply {
-                        this.hasNext = nextValue.hasNext
-                        this.currentPage = nextPage
 
-                        debugWarning({ nextValue.items.any { outer -> this.list.any { it.url == outer.url } } }) {
-                            "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${this.list}"
-                        }
-
-                        // just to be sure we are not adding the same shit for some reason
-                        // Avoids weird behavior in the recyclerview by recreating the list
-                        this.list = (this.list + nextValue.items).distinctBy { it.url }
-                    } ?: debugWarning {
-                        "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+                    debugWarning({ nextValue.items.any { outer -> current.list.any { it.url == outer.url } } }) {
+                        "Expanded search contained an item that was previously already in the list.\nQuery = $query, ${nextValue.items} = ${current.list}"
                     }
-                } else {
-                    current.hasNext = false
-                }
 
-                _currentSearch.postValue(LinkedHashMap(expandableSearches))
+                    // just to be sure we are not adding the same shit for some reason
+                    // Avoids weird behavior in the recyclerview by recreating the list
+                    expandableSearches[name] = ExpandableSearchList(
+                        (current.list + nextValue.items).distinctBy { it.url },
+                        preNextPage,
+                        nextValue.hasNext,
+                    )
+                } else {
+                    expandableSearches[name] = ExpandableSearchList(current.list, current.currentPage, false)
+                }
+            } else {
+                debugWarning {
+                    "Expanded an item not in search load named $name, current list is ${expandableSearches.keys}"
+                }
             }
+
+            _currentSearch.postValue(LinkedHashMap(expandableSearches))
         }
         postUnified()
 
