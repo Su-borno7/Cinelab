@@ -258,6 +258,9 @@ object SearchUnifier {
         return stripAsciiDiacritics(lowered)
             .replace(parenOrBracketRegex, " ")
             .replace(trailingQualifierRegex, " ")
+            // A year stuck to the end of the raw title ("Inception 2010") must not
+            // fragment the bucket key; keyYearOf extracts it for clustering
+            .replace(trailingYearRegex, " ")
             .replace(nonAlnumRegex, " ")
             .replace(spacesRegex, " ")
             .trim()
