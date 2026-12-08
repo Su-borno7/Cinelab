@@ -106,8 +106,8 @@ jobs:
         with:
           name: android-build-log
           path: |
-          ${{ runner.temp }}/android-build.log
-          ${{ runner.temp }}/android-test.log
+            ${{ runner.temp }}/android-build.log
+            ${{ runner.temp }}/android-test.log
           if-no-files-found: ignore
 
       - name: Locate and rename APK
