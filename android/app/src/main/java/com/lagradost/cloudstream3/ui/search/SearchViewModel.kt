@@ -151,15 +151,14 @@ class SearchViewModel : ViewModel() {
         lock += name
 
         // Read the pre-fetch state without holding the lock across the suspend call
-        val (preNextPage, preHasNext) = synchronized(expandableSearchesLock) {
-            val current = expandableSearches[name]
-                ?: return@synchronized null to false
+        val preNextPage: Int? = synchronized(expandableSearchesLock) {
+            val current = expandableSearches[name] ?: return@synchronized null
             debugAssert({ !current.hasNext }) {
                 "Expand called when not needed"
             }
-            (current.currentPage + 1) to true
+            current.currentPage + 1
         }
-        if (!preHasNext) {
+        if (preNextPage == null) {
             lock -= name
             return null
         }
