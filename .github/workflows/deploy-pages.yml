@@ -1,9 +1,15 @@
 name: Deploy website (GitHub Pages)
 
 # Publishes website/ to https://su-borno7.github.io/Skystream/ on every push
-# that touches the site. Pages must be configured with "Source: GitHub Actions"
-# (Settings → Pages) — or enabled once via the API:
-#   gh api repos/Su-borno7/Skystream/pages -X POST -f build_type=workflow
+# that touches the site, and after each Android release publishes (the
+# release workflow dispatches this workflow with the release tag).
+#
+# Before deploying, the latest stable android-v* release's APK is copied to
+# website/download/Cinelab-latest.apk so the site's "Download APK" button can
+# serve the file directly instead of sending visitors to the GitHub releases
+# page. The APK is NOT committed to the repo; it is staged at deploy time.
+# If staging fails the deploy fails and Pages keeps serving the previous,
+# working site.
 
 on:
   push:
@@ -14,6 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  contents: read
   pages: write
   id-token: write
 
@@ -34,6 +41,21 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      - name: Stage latest Android APK for the site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p website/download
+          TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" --jq '[.[] | select(.prerelease == false and (.tag_name | startswith("android-v")))][0].tag_name // ""')
+          if [ -z "$TAG" ]; then
+            echo "No stable android-v* release found; refusing to deploy a site whose APK link would 404."
+            exit 1
+          fi
+          echo "Staging APK from release $TAG"
+          gh release download "$TAG" --pattern '*.apk' --output website/download/Cinelab-latest.apk --clobber
+          ls -la website/download/
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5

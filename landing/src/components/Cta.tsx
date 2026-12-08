@@ -28,7 +28,7 @@ function useReleases() {
         const ver = (tag?: string, prefix?: string) =>
           typeof tag === "string" && prefix && tag.startsWith(prefix) ? tag.slice(prefix.length) : undefined;
         setLive({
-          android: apk ? { v: ver(androidRel!.tag_name, "android-v"), size: fmt(apk.size), url: apk.browser_download_url } : undefined,
+          android: apk ? { v: ver(androidRel!.tag_name, "android-v"), size: fmt(apk.size), url: "download/Cinelab-latest.apk" } : undefined,
           windows: exe ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(exe.size), url: exe.browser_download_url } : undefined,
           linux: appImage ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(appImage.size), url: appImage.browser_download_url } : undefined,
         });
@@ -48,7 +48,7 @@ const platforms = [
     badge: "Recommended for phones",
     desc: "APK for phones & tablets, Android 7.0+. In-app updater keeps you current automatically.",
     fallback: "APK",
-    href: `${RELEASES}/latest`,
+    href: "download/Cinelab-latest.apk",
     cta: "Download APK",
     primary: true,
   },
