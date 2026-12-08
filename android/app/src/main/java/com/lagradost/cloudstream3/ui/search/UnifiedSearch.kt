@@ -217,6 +217,12 @@ object SearchUnifier {
     private val spacesRegex = Regex("\\s+")
     private val trailingYearRegex = Regex("(?:^|\\s|\\()((?:19|20)\\d{2})\\s*\\)?$")
 
+    /** True for Unicode marks (Mn/Me/Mc). */
+    private fun isUnicodeMark(ch: Char): Boolean = when (Character.getType(ch)) {
+        Character.NON_SPACING_MARK, Character.ENCLOSING_MARK, Character.COMBINING_SPACING_MARK -> true
+        else -> false
+    }
+
     /**
      * Strips combining marks that belong to ASCII-base sequences (i.e. Latin diacritics:
      * "Amélie" -> "amelie") while leaving marks attached to non-ASCII bases (Bengali
@@ -233,7 +239,7 @@ object SearchUnifier {
                     out.append(ch)
                     asciiBase = ch.code < 128
                 }
-                Character.isMark(ch) -> {
+                isUnicodeMark(ch) -> {
                     if (!asciiBase) out.append(ch)
                 }
                 else -> {
