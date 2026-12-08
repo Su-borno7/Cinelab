@@ -70,6 +70,7 @@ jobs:
                 tail -10 "$LOG" | while IFS= read -r line; do emit "$line"; done
               fi
             fi
+            grep -n -E 'FAILED|failed' "$LOG" | grep -v 'What went wrong' | head -9 | while IFS= read -r line; do emit "$line"; done
             emit "test log: $KCOUNT kotlinc error lines; $(wc -l < "$LOG") total lines"
           else
             emit "test log missing: $LOG"
