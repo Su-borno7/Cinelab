@@ -44,6 +44,14 @@ jobs:
         working-directory: android
         run: chmod +x gradlew
 
+      - name: List unit test tasks (diagnostics)
+        working-directory: android
+        run: |
+          ./gradlew :app:tasks --all --console=plain -Pkotlin.compiler.execution.strategy=in-process > "$RUNNER_TEMP/gradle-tasks.log" 2>&1 || true
+          emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
+          grep -iE 'test' "$RUNNER_TEMP/gradle-tasks.log" | head -25 | while IFS= read -r line; do emit "$line"; done
+          exit 0
+
       - name: Run unit tests
         working-directory: android
         run: |
