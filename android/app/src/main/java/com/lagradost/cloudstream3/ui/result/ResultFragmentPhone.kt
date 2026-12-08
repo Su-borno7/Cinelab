@@ -222,9 +222,19 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Subscribe at the fragment level, NOT in onBindingCreated/onDestroyView:
+        // while the player is on top the Navigation framework destroys this
+        // fragment's view, which would unsubscribe the automatic source fallback
+        // and silently drop the switch request.
+        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
         PanelsChildGestureRegionObserver.Provider.get().apply {
             resultBinding?.resultCastItems?.let { register(it) }
         }
+    }
+
+    override fun onDestroy() {
+        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
+        super.onDestroy()
     }
 
     var currentTrailers: List<Pair<ExtractorLink, String>> = emptyList()
@@ -341,7 +351,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         }
 
         updateUIEvent -= ::updateUI
-        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
         playerHostView?.release()
         playerBinding = null
         resultBinding?.resultScroll?.setOnClickListener(null)
@@ -486,7 +495,6 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         viewModel = ViewModelProvider(this)[ResultViewModel2::class.java]
         syncModel = ViewModelProvider(this)[SyncViewModel::class.java]
         updateUIEvent += ::updateUI
-        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
 
         resultBinding = binding.fragmentResult
         recommendationBinding = binding.resultRecommendations

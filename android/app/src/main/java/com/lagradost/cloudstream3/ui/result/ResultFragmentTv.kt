@@ -74,9 +74,22 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
     private lateinit var viewModel: ResultViewModel2
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Subscribe at the fragment level, NOT in onCreateView/onDestroyView:
+        // while the player is on top the Navigation framework destroys this
+        // fragment's view, which would unsubscribe the automatic source fallback
+        // and silently drop the switch request.
+        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
+    }
+
+    override fun onDestroy() {
+        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
+        super.onDestroy()
+    }
+
     override fun onDestroyView() {
         updateUIEvent -= ::updateUI
-        ResultFragment.sourceSwitchEvent -= ::onSourceSwitchRequested
         activity?.detachBackPressedCallback(this@ResultFragmentTv.toString())
         super.onDestroyView()
     }
@@ -90,7 +103,6 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
             ViewModelProvider(this)[ResultViewModel2::class.java]
         viewModel.EPISODE_RANGE_SIZE = 50
         updateUIEvent += ::updateUI
-        ResultFragment.sourceSwitchEvent += ::onSourceSwitchRequested
 
         return super.onCreateView(inflater, container, savedInstanceState)
     }
