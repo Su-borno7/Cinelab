@@ -59,20 +59,19 @@ jobs:
           LOG="$RUNNER_TEMP/android-build.log"
           emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
           if [ -f "$LOG" ]; then
-            L=$(grep -n 'What went wrong' "$LOG" | head -1 | cut -d: -f1)
-            if [ -n "$L" ]; then
-              A=$((L > 2 ? L - 2 : 1))
-              sed -n "${A},$((L + 8))p" "$LOG" | while IFS= read -r line || [ -n "$line" ]; do emit "$line"; done
+            # GitHub keeps only the first ~10 annotations for a step; emit the
+            # most valuable diagnostics first.
+            KCOUNT=$(grep -c -E '(^|[[:space:]])e: ' "$LOG" || true)
+            if [ "$KCOUNT" -gt 0 ]; then
+              grep -n -E '(^|[[:space:]])e: ' "$LOG" | head -9 | while IFS= read -r line; do emit "$line"; done
+            else
+              L=$(grep -n 'What went wrong' "$LOG" | head -1 | cut -d: -f1)
+              if [ -n "$L" ]; then
+                A=$((L > 2 ? L - 2 : 1))
+                sed -n "${A},$((L + 6))p" "$LOG" | while IFS= read -r line || [ -n "$line" ]; do emit "$line"; done
+              fi
             fi
-            emit '==== kotlinc error lines (e: file:...) ===='
-            grep -n -E '(^|[[:space:]])e: ' "$LOG" | head -40 | while IFS= read -r line; do emit "$line"; done
-            emit '==== anything with .kt: and line:col ===='
-            grep -n -E '\.kt:[0-9]+:[0-9]+' "$LOG" | head -40 | while IFS= read -r line; do emit "$line"; done
-            emit '==== Caused by ===='
-            grep -n 'Caused by' "$LOG" | head -8 | while IFS= read -r line; do emit "$line"; done
-            emit '==== duplicate/conflict/aapt/resource markers ===='
-            grep -n -i -E 'duplicate|conflict|aapt|resource.*(not found|error)|link.*fail|error:' "$LOG" | head -12 | while IFS= read -r line; do emit "$line"; done
-            emit "log size: $(wc -l < "$LOG") lines"
+            emit "kotlinc e: lines: $KCOUNT; log size: $(wc -l < "$LOG") lines"
           else
             emit "log file missing: $LOG"
           fi
