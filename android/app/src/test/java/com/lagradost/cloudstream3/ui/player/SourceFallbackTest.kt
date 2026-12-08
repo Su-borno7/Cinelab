@@ -32,10 +32,18 @@ class SourceFallbackTest {
     }
 
     @Test
+    fun `continues to an untried source instead of looping back`() {
+        // Player was on RepoA (burned), fell back to RepoB; asking again must
+        // yield RepoC, not RepoA.
+        assertEquals("RepoC", SourceFallback.nextSource(all, "RepoB", setOf("RepoA", "RepoB"))?.apiName)
+    }
+
+    @Test
     fun `returns null when only skipped sources remain (A-to-B-to-A loop terminates)`() {
-        // Player was on RepoA, fell back to RepoB; both were tried.
+        // Only RepoA and RepoB exist for this title; both were tried.
         // Asking again must NOT yield RepoA.
-        assertNull(SourceFallback.nextSource(all, "RepoB", setOf("RepoA", "RepoB")))
+        val two = listOf(a, b)
+        assertNull(SourceFallback.nextSource(two, "RepoB", setOf("RepoA", "RepoB")))
     }
 
     @Test
