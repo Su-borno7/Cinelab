@@ -892,7 +892,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoadingError.isVisible = true
                         homeMasterRecycler.isInvisible = true
 
-                        // Based on https://github.com/recloudstream/cloudstream/pull/1438
+                        // Based on the upstream project's PR #1438
                         val hasNoNetworkConnection = context?.isNetworkAvailable() == false
                         val isNetworkError = data.isNetworkError
 

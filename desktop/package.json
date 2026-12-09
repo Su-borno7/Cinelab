@@ -2,7 +2,7 @@
   "name": "cinelab-desktop",
   "productName": "Cinelab",
   "version": "1.0.7",
-  "description": "Cinelab \u2014 free and open-source extension-based media centre for PC. Compatible with CloudStream repositories.",
+  "description": "Cinelab \u2014 free and open-source extension-based media centre for PC. Compatible with community extension repositories.",
   "author": "Su-borno7",
   "license": "GPL-3.0-only",
   "private": true,
@@ -81,7 +81,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/Su-borno7/Skystream.git"
+    "url": "https://github.com/Su-borno7/Cinelab.git"
   },
   "desktopName": "Cinelab"
 }

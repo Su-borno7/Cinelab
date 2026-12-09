@@ -187,7 +187,7 @@
     <string name="subtitle_offset">字幕を同期</string>
     <string name="add_repository">リポジトリを追加</string>
     <string name="repository_name_hint">リポジトリ名 (オプション)</string>
-    <string name="blank_repo_message">Cinelabはデフォルトでサイトがインストールされていません。リポジトリからサイトをインストールする必要があります。 \n \n私たちのDiscordに参加するか、オンラインで検索してください。</string>
+    <string name="blank_repo_message">Cinelabはデフォルトでサイトがインストールされていません。リポジトリからサイトをインストールする必要があります。 </string>
     <string name="preview_background_img_des">バックグラウンドをプレビュー</string>
     <string name="play_livestream_button">ライブストリームの再生</string>
     <string name="home_change_provider_img_des">プロバイダーの変更</string>
@@ -349,7 +349,6 @@
     <string name="favorite_removed">%s がお気に入りから削除されました</string>
     <string name="pin">PIN</string>
     <string name="auto_rotate_video">自動回転</string>
-    <string name="cs3wiki">Cinelabウィキ</string>
     <string name="already_voted">すでに投票しました</string>
     <string name="duplicate_add">追加</string>
     <string name="mobile_data">モバイルデータ</string>

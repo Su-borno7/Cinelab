@@ -1,4 +1,4 @@
-// Community CloudStream repositories.
+// Community extension repositories (CloudStream-compatible).
 // Synced from desktop/src/main/catalog.json (the desktop app's built-in catalogue,
 // itself derived from public listings at github.com/recloudstream/cs-repos).
 // Third-party sources — Cinelab does not host, provide or endorse them.

@@ -71,7 +71,7 @@ export default function Features() {
                 A universe of sources, one tap away
               </h3>
               <p className="mt-2.5 max-w-md leading-relaxed text-zinc-400">
-                Cinelab is powered by the CloudStream extension ecosystem. Add a community
+                Cinelab is powered by the community extension ecosystem (CloudStream-compatible). Add a community
                 repository and thousands of movies, series and anime flow into one beautiful
                 library — no juggling apps, no browser tabs.
               </p>

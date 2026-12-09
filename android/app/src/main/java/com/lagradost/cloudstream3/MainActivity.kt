@@ -337,7 +337,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                             }
                         }
                         // This specific intent is used for the gradle deployWithAdb
-                        // https://github.com/recloudstream/gradle/blob/master/src/main/kotlin/com/lagradost/cloudstream3/gradle/tasks/DeployWithAdbTask.kt#L46
+                        // (deploy-with-adb behavior mirrors the upstream build logic)
                         if (str == "$APP_STRING:") {
                             ioSafe {
                                 PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(
@@ -1652,7 +1652,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
 //        ioSafe {
 //            val plugins =
-//                RepositoryParser.getRepoPlugins("https://raw.githubusercontent.com/recloudstream/TestPlugin/master/repo.json")
 //                    ?: emptyList()
 //            plugins.map {
 //                println("Load plugin: ${it.name} ${it.url}")
@@ -1970,7 +1969,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         val castContext = CastContext.getSharedInstance(applicationContext)
          fun buildMediaQueueItem(video: String): MediaQueueItem {
            // val movieMetadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_PHOTO)
-            //movieMetadata.putString(MediaMetadata.KEY_TITLE, "CloudStream")
             val mediaInfo = MediaInfo.Builder(video.toUri().toString())
                 .setStreamType(MediaInfo.STREAM_TYPE_NONE)
                 .setContentType(MimeTypes.IMAGE_JPEG)
@@ -1987,7 +1985,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     val castPlayer = CastPlayer(castContext)
                     println("LOAD ITEM")
 
-                    castPlayer.loadItem(buildMediaQueueItem("https://cdn.discordapp.com/attachments/551382684560261121/730169809408622702/ChromecastLogo6.png"),0)
+                    // castPlayer.loadItem(...) — sample URL removed
                 }
             }
         }*/
@@ -2110,11 +2108,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     suspend fun checkGithubConnectivity(): Boolean {
+        // Probe raw.githubusercontent.com using a small Cinelab-owned raw file.
+        // Require the expected marker text so a 404 body can't pass as "connected".
         return try {
             app.get(
-                "https://raw.githubusercontent.com/recloudstream/.github/master/connectivitycheck",
+                "https://raw.githubusercontent.com/Su-borno7/Cinelab/main/LICENSE",
                 timeout = 5
-            ).text.trim() == "ok"
+            ).text.contains("GNU GENERAL PUBLIC LICENSE")
         } catch (t: Throwable) {
             false
         }

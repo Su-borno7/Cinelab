@@ -600,7 +600,6 @@
     <string name="next_season_episode_format" formatted="true">سيتم إصدار الحلقة %1$d من الموسم %2$d في</string>
     <string name="episode_action_cast_mirror">مرآة البث</string>
     <string name="player_settings_select_cast_device">حدد جهاز البث</string>
-    <string name="cs3wiki">Cinelab ويكي</string>
     <string name="pref_category_security">إعدادات الأمان</string>
     <string name="pref_category_accounts">الحسابات</string>
     <string name="qr_image">صورة رمز الاستجابة السريعة</string>

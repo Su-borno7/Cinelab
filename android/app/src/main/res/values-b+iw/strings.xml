@@ -598,7 +598,6 @@
     <string name="episode_upcoming_format" formatted="true">בקרוב בעוד %s</string>
     <string name="episode_action_cast_mirror">שדר מראה</string>
     <string name="player_settings_select_cast_device">בחר מכשיר שידור</string>
-    <string name="cs3wiki">הוויקי של קלאודסטרים</string>
     <string name="pref_category_security">אבטחה</string>
     <string name="pref_category_accounts">חשבונות</string>
     <string name="auth_locally">אימות מקומי</string>

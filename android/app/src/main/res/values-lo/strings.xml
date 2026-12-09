@@ -506,7 +506,7 @@
     <string name="plugins_disabled" formatted="true">ປິດການໃຊ້ງານ: %d</string>
     <string name="plugins_not_downloaded" formatted="true">ຍັງບໍ່ໄດ້ດາວໂຫຼດ: %d</string>
     <string name="plugins_updated" formatted="true">ອັບເດດແລ້ວ %d ປລັກອິນ</string>
-    <string name="blank_repo_message">Cinelab ບໍ່ມີເວັບໄຊຕິດຕັ້ງມາໃຫ້ແຕ່ທຳອິດ. ເຈົ້າຕ້ອງຕິດຕັ້ງເວັບໄຊຈາກບ່ອນເກັບຂໍ້ມູນ (Repositories). \n \nເຂົ້າຮ່ວມ Discord ຂອງພວກເຮົາ ຫຼື ຄົ້ນຫາທາງອອນລາຍ.</string>
+    <string name="blank_repo_message">Cinelab ບໍ່ມີເວັບໄຊຕິດຕັ້ງມາໃຫ້ແຕ່ທຳອິດ. ເຈົ້າຕ້ອງຕິດຕັ້ງເວັບໄຊຈາກບ່ອນເກັບຂໍ້ມູນ (Repositories). </string>
     <string name="view_public_repositories_button">ເບິ່ງບ່ອນເກັບຂໍ້ມູນຂອງຊຸມຊົນ</string>
     <string name="view_public_repositories_button_short">ລາຍການສາທາລະນະ</string>
     <string name="uppercase_all_subtitles">ເຮັດໃຫ້ຄຳບັນຍາຍທັງໝົດເປັນຕົວພິມໃຫຍ່</string>
@@ -660,7 +660,6 @@
     <string name="biometric_prompt_description">ຫຼັງຈາກພະຍາຍາມລົ້ມເຫຼວຫຼາຍຄັ້ງ, ໜ້າຕ່າງຈະປິດລົງ. ໃຫ້ເລີ່ມແອັບໃໝ່ເພື່ອລອງອີກຄັ້ງ.</string>
     <string name="biometric_warning">ຂໍ້ມູນ Cinelab ຂອງທ່ານຖືກສຳຮອງໄວ້ແລ້ວ. ເຖິງແມ່ນວ່າມັນຈະເກີດຂຶ້ນໄດ້ຍາກ, ແຕ່ອຸປະກອນແຕ່ລະເຄື່ອງອາດເຮັດວຽກຕ່າງກັນ. ໃນກໍລະນີທີ່ທ່ານຖືກລັອກບໍ່ໃຫ້ເຂົ້າເຖິງແອັບ, ໃຫ້ລ້າງຂໍ້ມູນແອັບທັງໝົດ ແລະ ກູ້ຄືນຈາກໄຟລ໌ສຳຮອງ. ພວກເຮົາຂໍອະໄພໃນຄວາມບໍ່ສະດວກ.</string>
     <string name="reset_btn">ຕັ້ງຄ່າໃໝ່</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="device_pin_url_message">ເຂົ້າໄປທີ່ <b>%s</b> ໃນມືຖື ຫຼື ຄອມພິວເຕີຂອງທ່ານ ແລະ ໃສ່ລະຫັດຂ້າງເທິງ</string>
     <string name="device_pin_error_message">ບໍ່ສາມາດຮັບລະຫັດ PIN ຂອງອຸປະກອນໄດ້, ລອງຢືນຢັນຕົວຕົນພາຍໃນເຄື່ອງ</string>
     <string name="device_pin_expired_message">ລະຫັດ PIN ໝົດອາຍຸແລ້ວ!</string>

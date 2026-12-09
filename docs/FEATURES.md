@@ -1,8 +1,8 @@
 # Cinelab — Features
 
 Cinelab is a free and open-source media centre for **Android** and **PC**, built around the
-CloudStream extension ecosystem. No account, no subscription, no telemetry — you install
-third-party `.cs3` extensions explicitly, exactly like you would in CloudStream.
+community extension ecosystem (CloudStream-compatible). No account, no subscription, no
+telemetry — you install third-party `.cs3` extensions explicitly.
 
 Cinelab does **not** ship, host or endorse any content source.
 
@@ -13,7 +13,7 @@ Cinelab does **not** ship, host or endorse any content source.
 
 ## Shared across both apps
 
-- **CloudStream extension ecosystem** — same `.cs3` packages, same `repo.json` repositories.
+- **CloudStream-compatible extension ecosystem** — same `.cs3` packages, same `repo.json` repositories.
 - **Movies, TV series and anime** — browsing, searching, detail pages, episodes, playback.
 - **Home sections** from the extensions you enable.
 - **Library** — bookmarks and "continue watching".
@@ -26,10 +26,9 @@ Cinelab does **not** ship, host or endorse any content source.
 
 ## Cinelab for Android (`android-v1.0.8`)
 
-A fork of [recloudstream/cloudstream](https://github.com/recloudstream/cloudstream)
-(`com.cinelab.app`), rebranded to Cinelab:
+Cinelab for Android (`com.cinelab.app`):
 
-- The full upstream CloudStream experience — extension repositories, plugins, home, search,
+- The full extension-based experience — extension repositories, plugins, home, search,
   detail pages, episode/season browser, ExoPlayer-based playback, downloads, subtitles.
 - **Cinelab branding** throughout (app name, icons, colours). All app icons — Android
   launcher (adaptive + themed monochrome), TV banner, Play Store listing, splash,
@@ -38,11 +37,11 @@ A fork of [recloudstream/cloudstream](https://github.com/recloudstream/cloudstre
 - **Redesigned interface** — Netflix-style `#141414` canvas with a flat cinema-red
   (`#E50914`) accent, white primary text on dark-gray surfaces, rounded Material 3
   component shapes, and **Inter** as the default typeface (Google Sans remains
-  selectable); visually distinct from stock CloudStream.
+  selectable); visually distinct from the upstream app.
 - **Netflix** is the default theme (true near-black canvas + flat red accent, matching
   the desktop app); **Glass** remains available (frosted panels, full-capsule pills
   and a cinema-red aurora backdrop).
-- **In-app updater** points at `Su-borno7/Skystream` GitHub releases — installing
+- **In-app updater** points at `Su-borno7/Cinelab` GitHub releases — installing
   `android-v*` releases delivers updates inside the app.
 - Settings → About links to this repository.
 - **Reproducible public release build** — signed with the public keystore committed at
@@ -129,7 +128,7 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 - Theme (**Netflix** default / **Amoled Black** / **Linen Light**), **accent colour**
   palette (defaults to cinema red `#E50914`), bundled **Inter** typeface; top command
   bar navigation, grid poster walls, spotlight hero banner — visually distinct from
-  stock CloudStream.
+  the upstream app.
 - **Reduce motion** (accessibility), **hardware acceleration** toggle.
 - Default quality (Auto / Highest / Lowest), skip-intro seconds, autoplay next episode,
   remember position.
@@ -142,7 +141,7 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 ### Why it needs the bridge
 
 `.cs3` extensions contain Android dex bytecode. The bundled **JVM bridge**
-(`bridge/`) translates dex → jar at first load (cached), compiles the upstream CloudStream
+(`bridge/`) translates dex → jar at first load (cached), compiles the upstream
 library to the JVM, and exposes the extension as a loopback HTTP API the app talks to.
 Official installers **bundle a Temurin JRE 21**, so no separate Java install is required;
 from source, a system Java 21+ is used instead. The bridge is started on demand and probed
@@ -154,7 +153,7 @@ over loopback; a stale bridge never leaves the UI hanging.
 
 - Parses `.cs3` packages and translates dex bytecode back to Java bytecode (dex2jar-style,
   cached under `<userData>/bridge-cache`).
-- Compiles the upstream CloudStream `library` module for the JVM — Android-only APIs are
+- Compiles the upstream extension-API `library` module for the JVM — Android-only APIs are
   replaced by headless shims.
 - Loads extensions in-process and serves a small loopback HTTP API:
   `/health`, `/providers`, `/home`, `/search`, `/load`, `/loadlinks`.
@@ -190,9 +189,9 @@ TMDB artwork is © TMDB and used under their terms — always load live from ima
 
 | Platform | Latest | Artifact (current published file names) |
 |----------|--------|----------|
-| Android  | [`android-v1.0.8`](https://github.com/Su-borno7/Skystream/releases/tag/android-v1.0.8) | `Cinelab-1.0.8-android.apk` |
-| Linux    | [`desktop-v1.0.6`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-linux-x86_64.AppImage` |
-| Windows  | [`desktop-v1.0.6`](https://github.com/Su-borno7/Skystream/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-win-x64.exe` |
+| Android  | [`android-v1.0.8`](https://github.com/Su-borno7/Cinelab/releases/tag/android-v1.0.8) | `Cinelab-1.0.8-android.apk` |
+| Linux    | [`desktop-v1.0.6`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-linux-x86_64.AppImage` |
+| Windows  | [`desktop-v1.0.6`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-win-x64.exe` |
 
 > **Rename note:** the project was rebranded *Skystream → Cinelab*. The published
 > `android-v1.0.5` / `desktop-v1.0.3` releases were built from the pre-rename

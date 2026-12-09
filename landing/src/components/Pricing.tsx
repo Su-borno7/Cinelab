@@ -106,7 +106,7 @@ export default function Pricing() {
                 appreciated.
               </p>
               <a
-                href="https://github.com/Su-borno7/Skystream"
+                href="https://github.com/Su-borno7/Cinelab"
                 target="_blank"
                 rel="noreferrer"
                 className="glass mt-6 inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-white/10 active:scale-[0.98]"

@@ -109,7 +109,7 @@ export const faqs = [
   },
   {
     q: "Where does the content come from?",
-    a: "Cinelab ships as a clean, empty cinema. On a fresh install the app adds the verified CloudStream community repository (raw.githubusercontent.com/recloudstream/extensions/master/repo.json) automatically; everything else stays one click away. Android: Settings → Extensions → Add repository, or the ⋮ menu → Add all community repositories. Desktop: Discover tab → Add repository, or Built-in catalogue → Add all. Cinelab doesn't host or endorse any source; the full public community index is github.com/recloudstream/cs-repos.",
+    a: "Cinelab ships as a clean, empty cinema. On a fresh install the app adds the verified community extensions repository (raw.githubusercontent.com/recloudstream/extensions/master/repo.json) automatically; everything else stays one click away. Android: Settings → Extensions → Add repository, or the ⋮ menu → Add all community repositories. Desktop: Discover tab → Add repository, or Built-in catalogue → Add all. Cinelab doesn't host or endorse any source; the full public community index is github.com/recloudstream/cs-repos.",
   },
   {
     q: "Are there ads or trackers?",

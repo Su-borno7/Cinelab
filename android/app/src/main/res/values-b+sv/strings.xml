@@ -481,7 +481,7 @@
     <string name="view_public_repositories_button">Visa community databaser</string>
     <string name="skip_type_mixed_op">Blandad inledning</string>
     <string name="skip_type_format" formatted="true">Skippa %s</string>
-    <string name="blank_repo_message">Cinelab har inga webbplatser installerade som standard. Du måste installera webbplatser från arkiv. \n \nGå med i vår Discord eller sök online.</string>
+    <string name="blank_repo_message">Cinelab har inga webbplatser installerade som standard. Du måste installera webbplatser från arkiv. </string>
     <string name="select_library">Välj bibliotek</string>
     <string name="empty_library_no_accounts_message">Ditt bibliotek är tomt :( \nLogga in på ett bibliotekskonto eller lägg till program i ditt lokala bibliotek.</string>
     <string name="enable_skip_op_from_database_des">Visa hoppa över popups för introduktion/eftertexter</string>
@@ -587,7 +587,6 @@
     <string name="episode_action_cast_mirror">Cast mirror</string>
     <string name="next_season_episode_format" formatted="true">Säsong %1$d Avsnitt %2$d kommer att släppas om</string>
     <string name="player_settings_select_cast_device">Välj cast-enhet</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="pref_category_accounts">Konton</string>
     <string name="pref_category_security">Säkerhet</string>
     <string name="dismiss">Avfärda</string>

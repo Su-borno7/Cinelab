@@ -408,7 +408,7 @@
     <string name="plugins_downloaded" formatted="true">Đã tải xuống: %d</string>
     <string name="plugins_disabled" formatted="true">Đã vô hiệu: %d</string>
     <string name="plugins_not_downloaded" formatted="true">Chưa tải xuống: %d</string>
-    <string name="blank_repo_message">Cinelab không có sẵn trang web nào. Bạn cần cài đặt các trang web từ kho lưu trữ. \n \nHãy tham gia Discord của chúng tôi hoặc tìm kiếm trực tuyến.</string>
+    <string name="blank_repo_message">Cinelab không có sẵn trang web nào. Bạn cần cài đặt các trang web từ kho lưu trữ. </string>
     <string name="view_public_repositories_button">Xem các kho nguồn phim của cộng đồng</string>
     <string name="view_public_repositories_button_short">Danh sách công khai</string>
     <string name="uppercase_all_subtitles">In hoa toàn bộ phụ đề</string>
@@ -606,7 +606,6 @@
     <string name="qr_image">Mã QR</string>
     <string name="dismiss">Bỏ qua</string>
     <string name="open_downloaded_repo">Mở kho nguồn phim</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="device_pin_url_message">Truy cập <b>%s</b> trên điện thoại hoặc máy tính và nhập mã bên trên</string>
     <string name="device_pin_expired_message">Mã PIN đã hết hạn!</string>
     <string name="device_pin_counter_text">Mã sẽ hết hạn trong %1$d phút %2$d giây</string>

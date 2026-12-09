@@ -1,8 +1,8 @@
 'use strict';
 /**
- * Cinelab — CloudStream-compatible repository & extension manager.
+ * Cinelab — community extension & repository manager.
  *
- * Implements the CloudStream extension ecosystem:
+ * Implements the community extension ecosystem (CloudStream-compatible):
  *   repository manifest:  { name, description?, manifestVersion: 1, pluginLists: [...], iconUrl? }
  *   plugin list (JSON):   [ { url, status, version, apiVersion, name, internalName,
  *                             authors?, description?, tvTypes?, language?, iconUrl?,
@@ -80,7 +80,7 @@ class ExtensionManager {
     if (!bypassCache && cached && now - cached.at < REPO_CACHE_TTL_MS) return cached.repo;
     const raw = await fetchJson(this._jsdelivr(url), { timeout: 20000 });
     if (!raw || !Array.isArray(raw.pluginLists) || typeof raw.name !== 'string') {
-      throw new Error('Not a valid CloudStream repository manifest (missing name/pluginLists)');
+      throw new Error('Not a valid extension repository manifest (missing name/pluginLists)');
     }
     const repo = {
       url,

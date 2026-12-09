@@ -9,7 +9,7 @@ const MAX_JSON_BYTES = 32 * 1024 * 1024; // 32 MB guard
 const MAX_PLUGIN_BYTES = 128 * 1024 * 1024; // .cs3 files are small; guard anyway
 
 const DESKTOP_UA =
-  'Cinelab/1.0.0 (+https://github.com/Su-borno7/Skystream)';
+  'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
 
 async function _fetch(url, { timeout = DEFAULT_TIMEOUT_MS, headers = {}, redirect = 'follow' } = {}) {
   const controller = new AbortController();
@@ -61,7 +61,7 @@ async function fetchBuffer(url, { timeout, headers, maxBytes = MAX_PLUGIN_BYTES 
   return Buffer.concat(chunks);
 }
 
-/** Cloudstream-style repo URL coercion (mirrors the Android app's parseRepoUrl). */
+/** Repo URL coercion (mirrors the Android app's parseRepoUrl). */
 function normalizeRepoUrl(input) {
   const fixed = String(input || '').trim();
   if (!fixed) return null;

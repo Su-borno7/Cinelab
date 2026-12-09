@@ -272,7 +272,7 @@
     <string name="extension_language">Idioma</string>
     <string name="apk_installer_legacy">Tradicional</string>
     <string name="apk_installer_package_installer">Instalador de programas</string>
-    <string name="blank_repo_message">Cinelab no tiene sitios instalados por defecto. Necesitas instalar los sitios desde los repositorios. \n \nÚnete a nuestro Discord o busca en línea.</string>
+    <string name="blank_repo_message">Cinelab no tiene sitios instalados por defecto. Necesitas instalar los sitios desde los repositorios. </string>
     <string name="download_all_plugins_from_repo">Advertencia: ¡Cinelab 3 no asume ninguna responsabilidad por el uso de extensiones de terceros y no brinda ningún soporte para ellas!</string>
     <string name="updates_settings">Mostrar actualizaciones de la aplicación</string>
     <string name="apk_installer_settings">Instalador de APK</string>
@@ -587,7 +587,6 @@
     <string name="next_season_episode_format" formatted="true">La temporada %1$d y el episodio %2$d se estrenarán en</string>
     <string name="player_settings_select_cast_device">Seleccionar el dispositivo para transmitir</string>
     <string name="episode_action_cast_mirror">Espejo de transmisión</string>
-    <string name="cs3wiki">Wiki de Cinelab</string>
     <string name="pref_category_security">Seguridad</string>
     <string name="pref_category_accounts">Cuentas</string>
     <string name="auth_locally">Autenticación local</string>

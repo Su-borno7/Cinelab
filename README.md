@@ -5,12 +5,12 @@
 <sub>The Cinelab wordmark — flat cinema-red on dark, like the app you know.</sub>
 
 **Cinelab is a free and open-source media centre** for Android and PC, built around the
-CloudStream extension ecosystem. It plays movies, TV series and anime from community
-extensions, with no account and no subscription.
+community extension ecosystem (CloudStream-compatible). It plays movies, TV series and
+anime from community extensions, with no account and no subscription.
 
 Cinelab does **not** ship, host or endorse any content source. Extensions are
-third-party, GPL-compatible `.cs3` packages that you install explicitly — exactly like
-CloudStream. See [NOTICE.md](NOTICE.md) for attribution and licensing.
+third-party, GPL-compatible `.cs3` packages that you install explicitly. See
+[NOTICE.md](NOTICE.md) for attribution and licensing.
 
 > Cinelab is an independent project and is **not affiliated with or endorsed by** the
 > CloudStream project or its authors.
@@ -19,7 +19,7 @@ CloudStream. See [NOTICE.md](NOTICE.md) for attribution and licensing.
 
 | Path       | What it is |
 |------------|------------|
-| `android/` | Fork of [recloudstream/cloudstream](https://github.com/recloudstream/cloudstream), rebranded to Cinelab (`com.cinelab.app`). |
+| `android/` | Cinelab for Android (`com.cinelab.app`). Lineage and licensing: see [NOTICE.md](NOTICE.md). |
 | `desktop/` | New Electron app for Windows / Linux / macOS — the "Cinelab for PC" experience. |
 | `bridge/`  | JVM sidecar that makes Android `.cs3` extensions run on PC (dex → jar translation, JVM build of the extension API, Android class shims). |
 | `docs/`    | Banner/icon assets. |
@@ -27,7 +27,7 @@ CloudStream. See [NOTICE.md](NOTICE.md) for attribution and licensing.
 
 ## Features
 
-- **CloudStream extension support, on PC.** The desktop app installs the same `.cs3`
+- **CloudStream-compatible extensions, on PC.** The desktop app installs the same `.cs3`
   extensions from the same `repo.json` repositories the Android app uses.
 - Home sections, scoped search across providers, rich detail pages (movies, TV series,
   anime) with episodes, seasons, cast, tags, recommendations and watch progress.
@@ -66,7 +66,7 @@ extensions that require `Referer` headers still work.
 `.cs3` extensions contain Android dex bytecode. The **bridge** (`bridge/`):
 
 1. Translates `classes.dex` back to bytecode (dex2jar-style) at first load, cached on disk.
-2. Compiles the upstream CloudStream `library` module for the JVM (it is multiplatform
+2. Compiles the upstream extension-API `library` module for the JVM (it is multiplatform
    Kotlin — Android bits are replaced by headless shims).
 3. Loads the extension in-process, exposing a small loopback-HTTP API the Electron app
    talks to (`/providers`, `/home`, `/search`, `/load`, `/loadlinks`, …).
@@ -81,7 +81,7 @@ Packaging uses `electron-builder` with the bridge built from source:
 
 ```bash
 cd bridge
-./fetch-upstream.sh                    # one-time: downloads upstream CloudStream sources
+./fetch-upstream.sh                    # one-time: downloads the upstream extension-API sources
 ./gradlew :app:installDist             # produces bridge/app/build/install/cinelab-bridge
 
 mkdir -p ../desktop/build/jre          # optional but recommended: a Temurin 21 JRE in
@@ -107,9 +107,8 @@ Java 21+ at runtime.
 
 ## Cinelab for Android
 
-A fork of upstream CloudStream with Cinelab branding, in-repo public release keystore
-(reproducible builds — see `android/keystore/README.md`) and the updater pointed at this
-repository.
+Cinelab for Android — Cinelab branding, in-repo public release keystore (reproducible
+builds — see `android/keystore/README.md`) and the updater pointed at this repository.
 
 ```bash
 cd android

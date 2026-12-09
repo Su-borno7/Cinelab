@@ -320,7 +320,7 @@
     <string name="plugins_disabled" formatted="true">Απενεργοποιήθηκε: %d</string>
     <string name="plugins_not_downloaded" formatted="true">Δεν κατέβηκε: %d</string>
     <string name="plugins_updated" formatted="true">Ενημερώθηκαν %d πρόσθετα</string>
-    <string name="blank_repo_message">Το Cinelab δεν έχει προεγκατεστημένους ιστότοπους. Πρέπει να εγκαταστήσετε ιστότοπους μέσω ορισμένων αποθετηρίων. \n \nΒρείτε μας στο Discord ή ψάξτε στο διαδίκτυο.</string>
+    <string name="blank_repo_message">Το Cinelab δεν έχει προεγκατεστημένους ιστότοπους. Πρέπει να εγκαταστήσετε ιστότοπους μέσω ορισμένων αποθετηρίων. </string>
     <string name="view_public_repositories_button">Προβολή αποθετηρίων κοινότητας</string>
     <string name="view_public_repositories_button_short">Δημόσια λίστα</string>
     <string name="uppercase_all_subtitles">Κεφαλοποίηση υποτίτλων</string>
@@ -613,7 +613,6 @@
     <string name="sort_release_date_new">Ημερομηνία κυκλοφορίας (από νέο σε παλιό)</string>
     <string name="preview_seekbar">Προεπισκόπηση Γραμμή αναζήτησης</string>
     <string name="play_from_beginning_img_des">Παίξε από την αρχή</string>
-    <string name="cs3wiki">Το Wiki του Cinelab</string>
     <string name="hide_player_control_names">Απόκρυψη των ονομάτων των χειρισμών του παίκτη</string>
     <string name="auth_locally">Τοπική εξουσιοδότηση</string>
     <string name="speech_recognition_unavailable">Αναγνώριση ομιλίας μη διαθέσιμη</string>

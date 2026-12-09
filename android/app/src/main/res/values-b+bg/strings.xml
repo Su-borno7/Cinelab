@@ -633,7 +633,6 @@
     <string name="open_downloaded_repo">Отвори хранилище</string>
     <string name="reset_btn">Нулиране</string>
     <string name="device_pin_expired_message">PIN кодът е изтекъл !</string>
-    <string name="cs3wiki">Cinelab Уики</string>
     <string name="password_pin_authentication_title">Удостоверяване с парола/PIN</string>
     <string name="custom_media_singular">Медия</string>
     <string name="audio_book_singular">Аудиокнига</string>

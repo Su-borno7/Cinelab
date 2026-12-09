@@ -1,6 +1,6 @@
 name: Deploy website (GitHub Pages)
 
-# Publishes website/ to https://su-borno7.github.io/Skystream/ on every push
+# Publishes website/ to https://su-borno7.github.io/Cinelab/ on every push
 # that touches the site, and after each Android release publishes (the
 # release workflow dispatches this workflow with the release tag).
 #

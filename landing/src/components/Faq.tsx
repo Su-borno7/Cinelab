@@ -81,7 +81,7 @@ export default function Faq() {
             </Reveal>
             <Reveal delay={300}>
               <a
-                href="https://github.com/Su-borno7/Skystream"
+                href="https://github.com/Su-borno7/Cinelab"
                 target="_blank"
                 rel="noreferrer"
                 className="card-glow group mt-8 flex items-center gap-4 rounded-3xl border border-white/8 bg-white/[0.03] p-5"

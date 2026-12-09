@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Open in Cinelab</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #141414; color: #fff; font-family: system-ui, sans-serif; text-align: center; padding: 1.5rem; }
+  a { color: #ff6b6b; }
+  p { max-width: 32rem; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Opening in Cinelab…</h1>
+  <p id="msg">If nothing happens, <a id="link" href="#">tap here to open this item in Cinelab</a>.</p>
+</main>
+<script>
+  // Cinelab share relay: chat apps can only linkify https:// URLs, so shared items
+  // point here and we hand off to the csshare: deep link that the app registers.
+  // Only the csshare: scheme is accepted — this page is not an open redirect.
+  var params = new URLSearchParams(window.location.search);
+  var target = params.get('to');
+  var link = document.getElementById('link');
+  var msg = document.getElementById('msg');
+  if (target && target.indexOf('csshare:') === 0) {
+    link.href = target;
+    window.location.replace(target);
+  } else {
+    msg.textContent = 'This share link is invalid or expired.';
+    link.remove();
+  }
+</script>
+</body>
+</html>

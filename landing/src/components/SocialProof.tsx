@@ -13,7 +13,7 @@ import { posters } from "../data/content";
 
 const ecosystem = [
   { icon: Code2, label: "Open source on GitHub" },
-  { icon: Puzzle, label: "CloudStream extension ecosystem" },
+  { icon: Puzzle, label: "Community extension ecosystem" },
   { icon: Smartphone, label: "Android 7.0+" },
   { icon: Monitor, label: "Windows & Linux" },
   { icon: Languages, label: "Bangla · English · Hindi hubs" },

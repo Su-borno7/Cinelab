@@ -32,7 +32,7 @@ jobs:
           java-version: 17
 
       # No manual SDK step: GitHub's ubuntu-latest image ships the Android SDK
-      # (same setup upstream CloudStream CI relies on).
+      # (same setup the upstream CI relies on).
       - name: Setup Gradle (with cache)
         uses: gradle/actions/setup-gradle@v5
 

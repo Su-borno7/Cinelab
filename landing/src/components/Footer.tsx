@@ -15,8 +15,8 @@ const columns = [
   {
     title: "Resources",
     links: [
-      { label: "GitHub repository", href: "https://github.com/Su-borno7/Skystream" },
-      { label: "Latest releases", href: "https://github.com/Su-borno7/Skystream/releases" },
+      { label: "GitHub repository", href: "https://github.com/Su-borno7/Cinelab" },
+      { label: "Latest releases", href: "https://github.com/Su-borno7/Cinelab/releases" },
       { label: "Extension guide", href: "#features" },
       { label: "FAQ", href: "#faq" },
     ],
@@ -24,18 +24,18 @@ const columns = [
   {
     title: "Community",
     links: [
-      { label: "Contributors", href: "https://github.com/Su-borno7/Skystream" },
-      { label: "Report an issue", href: "https://github.com/Su-borno7/Skystream/issues" },
-      { label: "Request a feature", href: "https://github.com/Su-borno7/Skystream/issues/new" },
+      { label: "Contributors", href: "https://github.com/Su-borno7/Cinelab" },
+      { label: "Report an issue", href: "https://github.com/Su-borno7/Cinelab/issues" },
+      { label: "Request a feature", href: "https://github.com/Su-borno7/Cinelab/issues/new" },
       { label: "Reviews", href: "#reviews" },
     ],
   },
 ];
 
 const socials = [
-  { icon: Code2, label: "Cinelab source code on GitHub", href: "https://github.com/Su-borno7/Skystream" },
-  { icon: Rss, label: "Release feed", href: "https://github.com/Su-borno7/Skystream/releases" },
-  { icon: Star, label: "Star Cinelab on GitHub", href: "https://github.com/Su-borno7/Skystream" },
+  { icon: Code2, label: "Cinelab source code on GitHub", href: "https://github.com/Su-borno7/Cinelab" },
+  { icon: Rss, label: "Release feed", href: "https://github.com/Su-borno7/Cinelab/releases" },
+  { icon: Star, label: "Star Cinelab on GitHub", href: "https://github.com/Su-borno7/Cinelab" },
 ];
 
 export default function Footer() {

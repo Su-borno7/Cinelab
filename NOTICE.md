@@ -20,7 +20,7 @@ GNU General Public License v3.0 (see `android/LICENSE`).
 
 Modifications made by the Cinelab project (see `android/`):
 - Renamed the application to **Cinelab** (`com.cinelab.app`), new paper-plane logo, launcher icons, TV banner and documentation artwork.
-- In-app updater and source links point to the Cinelab repository (`Su-borno7/Skystream`).
+- In-app updater and source links point to the Cinelab repository (`Su-borno7/Cinelab`).
 - Version reset to 1.0.0; the in-repo public keystore signs release APKs (reproducible-build model).
 - 53 localized `strings.xml` files updated to the Cinelab name.
 - The upstream `desktopApp` skeleton and F-Droid/fastlane metadata were removed (Cinelab ships a separate PC app).

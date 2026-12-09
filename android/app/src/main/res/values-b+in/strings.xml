@@ -388,7 +388,7 @@
     <string name="plugins_updated" formatted="true">%d plugin diperbarui</string>
     <string name="view_public_repositories_button">Lihat repositori komunitas</string>
     <string name="view_public_repositories_button_short">Daftar publik</string>
-    <string name="blank_repo_message">Cinelab tidak memiliki situs yang terinstal secara default. Anda perlu menginstal situs-situs dari repositori. \n \nBergabunglah dengan Discord kami atau cari secara online.</string>
+    <string name="blank_repo_message">Cinelab tidak memiliki situs yang terinstal secara default. Anda perlu menginstal situs-situs dari repositori. </string>
     <string name="repository_url_hint">URL Repositori atau Kode Pendek</string>
     <string name="create_account">Buat Akun</string>
     <string name="error">Error</string>
@@ -601,7 +601,6 @@
     <string name="episode_upcoming_format" formatted="true">Akan datang di %s</string>
     <string name="episode_action_cast_mirror">Cermin Cast</string>
     <string name="player_settings_select_cast_device">Pilih perangkat cast</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="pref_category_security">Keamanan</string>
     <string name="pref_category_accounts">Akun</string>
     <string name="test_warning">Hati hati</string>

@@ -108,7 +108,7 @@ function registerIpc() {
     // for this platform and compares semver against the running app.
     const platformExt = process.platform === 'win32' ? '.exe' : '.AppImage';
     try {
-      const res = await fetch('https://api.github.com/repos/Su-borno7/Skystream/releases?per_page=30', {
+      const res = await fetch('https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30', {
         headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Cinelab-Desktop' },
       });
       if (!res.ok) return { status: 'error', message: `GitHub returned HTTP ${res.status}` };

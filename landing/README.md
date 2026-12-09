@@ -1,6 +1,6 @@
 # Cinelab website — source
 
-Source for the site deployed at <https://su-borno7.github.io/Skystream/> (GitHub Pages).
+Source for the site deployed at <https://su-borno7.github.io/Cinelab/> (GitHub Pages).
 
 Vite + React 19 + Tailwind CSS v4, built as a single HTML file (`vite-plugin-singlefile`).
 
@@ -19,7 +19,7 @@ Never edit `website/index.html` by hand; edit `landing/` and rebuild.
 ## Notes
 
 - Asset URLs must stay relative (`base: "./"`, no leading `/`) so the site works
-  under the project-pages subpath `/Skystream/`.
+  under the project-pages subpath `/Cinelab/`.
 - All titles, artwork, ratings and testimonials on the page are fictional
   demonstrations (original illustration) — see the page footer. Real download
   size/version metadata is fetched live from the GitHub Releases API at runtime.

@@ -613,7 +613,6 @@
     <string name="device_pin_error_message">சாதன முள் குறியீட்டைப் பெற முடியாது, உள்ளக அங்கீகாரத்தை முயற்சிக்கவும்</string>
     <string name="device_pin_expired_message">முள் குறியீடு இப்போது காலாவதியானது!</string>
     <string name="subs_edge_size">விளிம்பு அளவு</string>
-    <string name="cs3wiki">கிளவுட்ச்ட்ரீம் விக்கி</string>
     <string name="preview_seekbar">சீக்பார் முன்னோட்டம்</string>
     <string name="backup_path_title">காப்பு கோப்புறை இருப்பிடம்</string>
     <string name="open_local_video">உள்ளக வீடியோவைத் திறக்கவும்</string>

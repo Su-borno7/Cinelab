@@ -6,10 +6,11 @@ import com.lagradost.cloudstream3.ui.settings.extensions.REPOSITORIES_KEY
 import com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData
 
 /**
- * Community CloudStream repositories bundled with the app (Settings -> Extensions).
+ * Community extension repositories (CloudStream-compatible) bundled with the app
+ * (Settings -> Extensions).
  *
  * Synced from desktop/src/main/catalog.json (itself derived from the public listings at
- * github.com/recloudstream/cs-repos). Third-party sources: Cinelab/Skystream does NOT host,
+ * github.com/recloudstream/cs-repos). Third-party sources: Cinelab does NOT host,
  * provide or endorse these repositories, their extensions, or their content. Extensions are
  * installed only on explicit user action. Labels are the repositories' own public paths,
  * derived from the URLs.

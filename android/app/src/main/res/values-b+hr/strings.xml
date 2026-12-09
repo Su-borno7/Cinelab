@@ -408,7 +408,7 @@
     <string name="plugins_downloaded" formatted="true">Preuzeto: %d</string>
     <string name="plugins_disabled" formatted="true">Onemogućeno: %d</string>
     <string name="plugins_not_downloaded" formatted="true">Nepreuzeto: %d</string>
-    <string name="blank_repo_message">Cinelab standardno nema instalirane web-stranice. Stranice moraš instalirati iz repozitorija. \n \nPridruži se našem Discordu ili traži online.</string>
+    <string name="blank_repo_message">Cinelab standardno nema instalirane web-stranice. Stranice moraš instalirati iz repozitorija. </string>
     <string name="view_public_repositories_button">Prikaži repozitorije zajednice</string>
     <string name="view_public_repositories_button_short">Javni popis</string>
     <string name="uppercase_all_subtitles">Koristi velika slova za sve titlove</string>
@@ -601,7 +601,6 @@
     <string name="next_season_episode_format" formatted="true">Sezona %1$d epizoda %2$d izlazi za</string>
     <string name="episode_action_cast_mirror">Cast duplikat</string>
     <string name="player_settings_select_cast_device">Odaberi uređaj za emitiranje</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="pref_category_accounts">Računi</string>
     <string name="pref_category_security">Sigurnost</string>
     <string name="auth_locally">Lokalna autentifikacija</string>

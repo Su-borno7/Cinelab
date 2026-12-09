@@ -27,7 +27,7 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      # CloudStream's own library (the extension API) is built from source;
+      # The upstream extension-API library is built from source;
       # NiceHttp is compiled the same way (upstream depends on it).
       - name: Fetch upstream sources
         working-directory: bridge

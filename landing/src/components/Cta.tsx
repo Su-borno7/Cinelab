@@ -11,7 +11,7 @@ const DESKTOP_WINDOWS_URL =
   "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.7/Cinelab-1.0.7-win-x64.exe";
 const DESKTOP_LINUX_URL =
   "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.7/Cinelab-1.0.7-linux-x86_64.AppImage";
-const RELEASES_API = "https://api.github.com/repos/Su-borno7/Skystream/releases?per_page=15";
+const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=15";
 
 type LiveAsset = { v?: string; size?: string; url?: string };
 

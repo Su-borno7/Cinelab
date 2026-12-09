@@ -1107,8 +1107,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                                     "$APP_STRING_SHARE:$nameBase64?$urlBase64",
                                     "UTF-8"
                                 )
+                                // Cinelab-owned redirect that hands off to the csshare: scheme
                                 val redirectUrl =
-                                    "https://recloudstream.github.io/csredirect?redirectto=$encodedUri"
+                                    "https://su-borno7.github.io/Cinelab/share/?to=$encodedUri"
                                 i.type = "text/plain"
                                 i.putExtra(Intent.EXTRA_SUBJECT, d.title)
                                 i.putExtra(Intent.EXTRA_TEXT, redirectUrl)

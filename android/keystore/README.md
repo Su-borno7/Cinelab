@@ -4,7 +4,7 @@ This directory contains the signing key used for the official **Cinelab** Androi
 
 It is committed to the repository on purpose, following the reproducible-build model:
 anyone can build Cinelab from source and verify that the APK matches the one published
-on the [GitHub releases page](https://github.com/Su-borno7/Skystream/releases).
+on the [GitHub releases page](https://github.com/Su-borno7/Cinelab/releases).
 
 - Keystore: `cinelab-release.keystore`
 - Alias: `skystream` (the alias inside the keystore was kept when the project was renamed)

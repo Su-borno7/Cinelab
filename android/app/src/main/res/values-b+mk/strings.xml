@@ -463,7 +463,7 @@
     <string name="plugin_downloaded">Приклучокот е преземен</string>
     <string name="plugin_load_fail" formatted="true">Не може да се вчита %s</string>
     <string name="setup_extensions_subtext">Преземи ја листата на сајтови што сакаш да ги користиш</string>
-    <string name="blank_repo_message">Cinelab нема стандардно инсталирани приклучоци. Треба сам да инсталираш приклучоци.\n\nПридружи се на нашиот Discord и дознај повеќе или барај онлајн.</string>
+    <string name="blank_repo_message">Cinelab нема стандардно инсталирани приклучоци. Треба сам да инсталираш приклучоци.</string>
     <string name="tracks">Видео резолуција и аудио јазик</string>
     <string name="safe_mode_description">Сите екстензии беа исклучени поради пад за да ти помогне да ја пронајдеш причината што предизвикува проблем.</string>
     <string name="extension_rating" formatted="true">Оцена: %s</string>
@@ -627,7 +627,6 @@
     <string name="delete_message_multiple" formatted="true">Дали си сигурен дека сакаш трајно да ги избришеш следните ставки?\n\n%s</string>
     <string name="delete_plugin">Избриши го приклучокот</string>
     <string name="device_pin_error_message">Не може да се добие PIN-кодот на уредот, обиди се со локална автентикација</string>
-    <string name="cs3wiki">Cinelab Wiki</string>
     <string name="delete_message_series_episodes" formatted="true">Дали си сигурен дека сакаш трајно да ги избришеш следните епизоди во %1$s?\n\n%2$s</string>
     <string name="device_pin_counter_text">Кодот истекува за %1$d минута/и и %2$d секунда/и</string>
     <string name="audio_singular">Аудио</string>
