@@ -320,6 +320,24 @@ object SearchUnifier {
         yearOf(response) ?: trailingYearRegex.find(response.name.trim())
             ?.groupValues?.getOrNull(1)?.toIntOrNull()
 
+    /** Bucket key that groups [group] came from (re-derived for id synthesis; deterministic). */
+    private fun bucketKeyOf(group: List<SearchResponse>): String = displayKeyOf(group.first())
+
+    /**
+     * Deterministic id for a unified card, derived from the dedup bucket and the
+     * year cluster. RecyclerView stable ids keep the grid anchored while results
+     * are re-ranked/appended, and distinguish year clusters of the same title
+     * (e.g. "Dune" 1984 vs 2021) that share a bucket key.
+     */
+    private fun stableCardId(bucketKey: String, year: Int?): Int {
+        var h = -3750763034362895579L // large odd prime
+        for (c in bucketKey) {
+            h = 31 * h + c.code
+        }
+        h = 31 * h + (year ?: -1)
+        return (h xor (h ushr 32)).toInt()
+    }
+
     /** Coarse bucket key (name + type bucket); the year is handled by clustering in [unify]. */
     fun displayKeyOf(response: SearchResponse): String =
         "d:${normalizeTitle(response.name, yearOf(response))}|${typeBucket(response.type)}"
@@ -415,7 +433,7 @@ object SearchUnifier {
         }
 
         val unified = ordered.map { group ->
-            buildUnified(group, health, cache)
+            buildUnified(group, health, cache, bucketKeyOf(group))
         }
         // Exact/near matches first, long tail of loosely-matching titles at the
         // bottom; stable so provider order is preserved among equally-scored entries
@@ -436,6 +454,7 @@ object SearchUnifier {
         group: List<SearchResponse>,
         health: Map<String, SourceHealthEntry>,
         cache: Map<String, String>,
+        bucketKey: String? = null,
     ): UnifiedSearchResponse {
         val type = group.firstOrNull { it.type != null }?.type
         val name = group.first().name.trim()
@@ -476,7 +495,10 @@ object SearchUnifier {
             type = type,
             posterUrl = posterSource?.posterUrl,
             posterHeaders = posterHeadersSource?.posterHeaders,
-            id = group.firstNotNullOfOrNull { it.id },
+            id = stableCardId(
+                bucketKey ?: bucketKeyOf(group),
+                group.firstNotNullOfOrNull { keyYearOf(it) },
+            ),
             quality = rankedResponses.firstNotNullOfOrNull { it.quality },
             score = group.mapNotNull { it.score }.maxByOrNull { it.toFloat(10) },
             year = group.firstNotNullOfOrNull { yearOf(it) },

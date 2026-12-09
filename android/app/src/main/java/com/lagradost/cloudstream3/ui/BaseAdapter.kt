@@ -317,6 +317,18 @@ abstract class BaseAdapter<
     }
 }
 
+/** Deterministic 64-bit stable id for a string (splitmix64 fold after a 31-mix). */
+internal fun stable64(key: String): Long {
+    var h = -3750763034362895579L // large odd constant
+    for (c in key) {
+        h = 31 * h + c.code
+    }
+    h = h xor (h ushr 33)
+    h *= -7046029254386353131L // 0x9E3779B97F4A7C15
+    h = h xor (h ushr 33)
+    return h
+}
+
 class BaseDiffCallback<T : Any>(
     val itemSame: (T, T) -> Boolean = { a, b -> a.hashCode() == b.hashCode() },
     val contentSame: (T, T) -> Boolean = { a, b -> a.hashCode() == b.hashCode() }

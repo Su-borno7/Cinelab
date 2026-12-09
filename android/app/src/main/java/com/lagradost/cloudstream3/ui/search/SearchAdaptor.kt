@@ -12,6 +12,7 @@ import com.lagradost.cloudstream3.ui.BaseDiffCallback
 import com.lagradost.cloudstream3.ui.NoStateAdapter
 import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.newSharedPool
+import com.lagradost.cloudstream3.ui.stable64
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import kotlin.math.roundToInt
 
@@ -44,6 +45,17 @@ class SearchAdapter(
     companion object {
         val sharedPool =
             newSharedPool { setMaxRecycledViews(CONTENT, 10) }
+    }
+
+    init {
+        setHasStableIds(true)
+    }
+
+    override fun getItemId(position: Int): Long {
+        val item = getItemOrNull(position) ?: return -1L
+        // UnifiedSearchResponse carries a synthetic stable id unique per title/year-cluster
+        item.id?.let { return it.toLong() and 0xffffffffL }
+        return stable64(item.url + "|" + item.name) or Long.MIN_VALUE
     }
 
     var hasNext: Boolean = false

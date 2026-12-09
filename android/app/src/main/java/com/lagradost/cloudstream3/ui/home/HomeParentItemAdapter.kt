@@ -116,7 +116,8 @@ open class ParentItemAdapter(
                     this.clickCallback = this@ParentItemAdapter.clickCallback
                     nextFocusUp = homeChildRecyclerview.nextFocusUpId
                     nextFocusDown = homeChildRecyclerview.nextFocusDownId
-                    submitIncomparableList(item.list.list)
+                    // Normal async diff: keeps item views and the inner scroll position instead of nuking them
+                    submitList(item.list.list)
                 }
             }
 

@@ -23,6 +23,7 @@ import com.lagradost.cloudstream3.ui.search.SearchResultBuilder
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
+import com.lagradost.cloudstream3.ui.stable64
 import com.lagradost.cloudstream3.utils.UIHelper.isBottomLayout
 import com.lagradost.cloudstream3.utils.UIHelper.toPx
 
@@ -141,8 +142,12 @@ open class HomeChildItemAdapter(
     }
 
     init {
+        setHasStableIds(true)
         updateCachedPosterSize()
     }
+
+    override fun getItemId(position: Int): Long =
+        getItemOrNull(position)?.let { stable64(it.url + "|" + it.name) and 0x7fffffffffffffffL } ?: -1L
 
     protected var setWidth = 0
     protected var setHeight = 0
