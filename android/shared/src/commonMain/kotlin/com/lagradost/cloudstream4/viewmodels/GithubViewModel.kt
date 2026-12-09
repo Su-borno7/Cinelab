@@ -234,7 +234,7 @@ class GithubViewModel(
      * Only a completed check ([isCheck]) advances the 12h auto-check window — a failed one
      * leaves the window open so the next launch can try again.
      */
-    private suspend fun dispatchUpdate(block: /* @Throws */ suspend () -> Unit, isCheck: Boolean = false) {
+    private suspend fun dispatchUpdate(isCheck: Boolean = false, block: /* @Throws */ suspend () -> Unit) {
         updateDispatcher.launch {
             try {
                 block()
