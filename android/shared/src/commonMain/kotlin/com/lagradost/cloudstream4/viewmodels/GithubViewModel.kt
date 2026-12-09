@@ -3,6 +3,7 @@ package com.lagradost.cloudstream4.viewmodels
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.cloudstream3.mvvm.safe
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream4.AppSettings
@@ -184,7 +185,6 @@ class GithubViewModel(
         when (action) {
             GithubAction.SearchForUpdate -> {
                 ioSafe {
-                    settings.updates.lastUpdateCheck.set(System.currentTimeMillis())
                     searchForUpdate(prerelease = isPrerelease, fromUser = true)
                 }
             }
@@ -205,9 +205,10 @@ class GithubViewModel(
                     val now = System.currentTimeMillis()
                     // Unauthenticated GitHub API is limited per IP (shared CGNAT networks hit it
                     // fast) — only check in the background at most once every 12 hours. Manual
-                    // checks (SearchForUpdate) are never throttled.
+                    // checks (SearchForUpdate) are never throttled. The window is stamped only
+                    // after a completed check (see dispatchUpdate), so a failed check does not
+                    // burn the window.
                     if (now - settings.updates.lastUpdateCheck.get() > 12 * 60 * 60 * 1000L) {
-                        settings.updates.lastUpdateCheck.set(now)
                         ioSafe {
                             searchForUpdate(prerelease = isPrerelease, fromUser = false)
                         }
@@ -227,16 +228,27 @@ class GithubViewModel(
         }
     }
 
-    /** Cancel the old update, and catch possible errors from the block and show as a new state */
-    private suspend fun dispatchUpdate(block: /* @Throws */ suspend () -> Unit) {
+    /**
+     * Cancels the old update, and catches possible errors from the block: auto-initiated
+     * failures are logged (the dialog stays hidden for them), user-initiated ones are shown.
+     * Only a completed check ([isCheck]) advances the 12h auto-check window — a failed one
+     * leaves the window open so the next launch can try again.
+     */
+    private suspend fun dispatchUpdate(block: /* @Throws */ suspend () -> Unit, isCheck: Boolean = false) {
         updateDispatcher.launch {
             try {
                 block()
+                if (isCheck) {
+                    settings.updates.lastUpdateCheck.set(System.currentTimeMillis())
+                }
             } catch (t: Throwable) {
                 // If it was canceled ignore it as we probably launched another update check
                 if (!isActive) {
                     return@launch
                 }
+                // Auto-check failures are otherwise invisible (the error dialog only renders
+                // for user-initiated checks), so log them explicitly.
+                logError(t)
                 // Otherwise we display the error
                 updateState {
                     copy(dialog = dialog?.copy(state = GithubUpdateDialogState.Error(t)))
@@ -272,7 +284,7 @@ class GithubViewModel(
     private suspend fun searchForUpdate(
         prerelease: Boolean,
         fromUser: Boolean,
-    ) = dispatchUpdate {
+    ) = dispatchUpdate(isCheck = true) {
         val baseDialog = GithubDialog(
             isPrerelease = prerelease,
             isFromUser = fromUser,

@@ -352,12 +352,68 @@ class SearchUnifierNumericTitlesTest {
     }
 
     @Test
-    fun `year that contradicts provider year is kept as part of the title`() {
-        // Provider reports 2017: the 2049 in the title is NOT a year for this entry
-        assertEquals("blade runner 2049", SearchUnifier.normalizeTitle("Blade Runner 2049", 2017))
-        assertEquals("wonder woman 1984", SearchUnifier.normalizeTitle("Wonder Woman 1984", 2020))
-        // A trailing number that IS the provider's year is stripped like a year used to be
-        assertEquals("inception", SearchUnifier.normalizeTitle("Inception 2010", 2010))
+    fun `trailing number is dropped from the bucket key entirely`() {
+        // Buckets ignore the title number; remakes are distinguished by clustering
+        assertEquals("blade runner", SearchUnifier.normalizeTitle("Blade Runner 2049"))
+        assertEquals("wonder woman", SearchUnifier.normalizeTitle("Wonder Woman 1984"))
+        assertEquals("inception", SearchUnifier.normalizeTitle("Inception 2010"))
+    }
+
+    @Test
+    fun `numeric-ending title reported with and without a year merges`() {
+        // Provider 1 says "Wonder Woman 1984" (2020); provider 2 gives no year.
+        // The weak title number must not split them into two cards.
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Wonder Woman 1984", "https://a/ww", 2020),
+            movie(b, "Wonder Woman 1984", "https://b/ww", null),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2, unified.single().sources.size)
+        assertEquals(2020, unified.single().year)
+    }
+
+    @Test
+    fun `numeric-ending title reported with and without a year merges (Blade Runner)`() {
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Blade Runner 2049", "https://a/br2049", 2017),
+            movie(b, "Blade Runner 2049", "https://b/br2049", null),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+        assertEquals(2, unified.single().sources.size)
+        assertEquals(2017, unified.single().year)
+    }
+
+    @Test
+    fun `with no provider years, plain yearless title attaches to the weak title-year cluster`() {
+        // No provider years at all: weak title-years form the clusters; a yearless,
+        // numberless entry attaches to the largest (documented yearless rule).
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Blade Runner 2049", "https://a/br2049", null),
+            movie(b, "Blade Runner", "https://b/br", null),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(1, unified.size)
+    }
+
+    @Test
+    fun `with no provider years, two different weak title-year clusters stay separate`() {
+        // e.g. providers that never report years: "Dune 1984" vs "Dune 2021"
+        val a = repo("RepoA")
+        val b = repo("RepoB")
+        val items = listOf(
+            movie(a, "Dune 1984", "https://a/dune84", null),
+            movie(b, "Dune 2021", "https://b/dune21", null),
+        )
+        val unified = SearchUnifier.unify(items)
+        assertEquals(2, unified.size)
     }
 
     @Test

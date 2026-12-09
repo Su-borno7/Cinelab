@@ -49,6 +49,13 @@ object GithubReleases : GithubRepository {
 
     private val defaultHeaders = mapOf("Accept" to "application/vnd.github.v3+json")
 
+    /**
+     * APK assets are normally tagged application/vnd.android.package-archive, but
+     * hand-uploaded assets can carry any content type — accept an .apk file name too.
+     */
+    private fun isApkAsset(asset: GithubAsset): Boolean =
+        asset.contentType == APK_CONTENT_TYPE || asset.name.endsWith(".apk", ignoreCase = true)
+
     private val versionRegex = Regex("""(\d+)\.(\d+)\.(\d+)""")
 
     /**
@@ -109,7 +116,7 @@ object GithubReleases : GithubRepository {
             releases
                 .filter { release -> !release.prerelease }
                 .mapNotNull { release ->
-                    val asset = release.assets.firstOrNull { asset -> asset.contentType == contentType }
+                    val asset = release.assets.firstOrNull { asset -> isApkAsset(asset) }
                         ?: return@mapNotNull null
                     val version = versionRegex.find(asset.name)?.groupValues?.let {
                         Triple(it[1].toInt(), it[2].toInt(), it[3].toInt())
@@ -123,9 +130,7 @@ object GithubReleases : GithubRepository {
         }
 
         // Find the first correct asset, given that we might have other binaries we release in the same version
-        val foundAsset = latestRelease.assets.firstOrNull { asset ->
-            asset.contentType == contentType
-        }
+        val foundAsset = latestRelease.assets.firstOrNull { asset -> isApkAsset(asset) }
 
         if (foundAsset == null) {
             throw FileNotFoundException()

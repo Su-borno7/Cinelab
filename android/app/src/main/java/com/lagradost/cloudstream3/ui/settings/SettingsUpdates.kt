@@ -35,6 +35,7 @@ import com.lagradost.cloudstream3.utils.BackupUtils.restorePrompt
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.InAppUpdater.installPreReleaseIfNeeded
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
+import com.lagradost.cloudstream3.utils.InAppUpdater.UpdateCheckResult
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
@@ -230,8 +231,11 @@ class SettingsUpdates : BasePreferenceFragmentCompat() {
             pref.summary = BuildConfig.VERSION_NAME
             pref.setOnPreferenceClickListener {
                 ioSafe {
-                    if (activity?.runAutoUpdate(false) == false) {
-                        activity?.runOnUiThread {
+                    when (activity?.runAutoUpdate(false)) {
+                        // updater already showed the failure toast
+                        UpdateCheckResult.FAILED -> Unit
+                        UpdateCheckResult.FOUND -> Unit
+                        else -> activity?.runOnUiThread {
                             showToast(
                                 R.string.no_update_found,
                                 Toast.LENGTH_SHORT

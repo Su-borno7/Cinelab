@@ -495,6 +495,13 @@ class ResultViewModel2 : ViewModel() {
     private var currentPageApiName: String? = null
     /** Sources already tried in the current auto-fallback chain */
     private var lastTriedSources: Set<String> = emptySet()
+
+    /**
+     * The set of sources that failed (at load time) while falling back to this
+     * page during this title's chain; empty when the page loaded clean. Manual
+     * source picks carry this forward — only failures may count as tried.
+     */
+    fun triedSourcesOfCurrentChain(): Set<String> = lastTriedSources
     //private val currentIsMovie get() = currentResponse?.isEpisodeBased() == false
     //private val currentHeaderName get() = currentResponse?.name
 

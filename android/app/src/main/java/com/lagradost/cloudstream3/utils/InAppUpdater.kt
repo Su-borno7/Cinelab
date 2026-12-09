@@ -44,6 +44,17 @@ object InAppUpdater {
     private const val PRERELEASE_PACKAGE_NAME = "com.cinelab.app.prerelease"
     private const val LOG_TAG = "InAppUpdater"
 
+    /** Public result of an update check (used by automatic and manual call sites). */
+    enum class UpdateCheckResult { FOUND, UP_TO_DATE, FAILED }
+
+    /** Throttle key shared with MainActivity's once-a-day gate for automatic checks. */
+    const val APP_UPDATE_CHECK_LAST_KEY = "app_update_check_last_key"
+
+    /** Accept APK assets by content type, or by file name for hand-uploaded releases. */
+    fun isApkAsset(contentType: String?, name: String?, expectedContentType: String = "application/vnd.android.package-archive"): Boolean =
+        (contentType != null && contentType == expectedContentType) ||
+            (name != null && name.endsWith(".apk", ignoreCase = true))
+
     @Serializable
     private data class GithubAsset(
         @JsonProperty("name") @SerialName("name") val name: String,
@@ -83,7 +94,12 @@ object InAppUpdater {
         @JsonProperty("updateNodeId") @SerialName("updateNodeId") val updateNodeId: String?,
     )
 
-    private suspend fun Activity.getAppUpdate(installPrerelease: Boolean): Update {
+    /**
+     * @return the [Update] on a completed check (possibly "no update"), or null
+     *   when the check could not run (network/parse/auth failure). Callers must
+     *   not advance any throttle on failure.
+     */
+    private suspend fun Activity.getAppUpdate(installPrerelease: Boolean): Update? {
         return try {
             when {
                 // No updates on debug version
@@ -92,8 +108,8 @@ object InAppUpdater {
                 else -> getReleaseUpdate()
             }
         } catch (e: Exception) {
-            Log.e(LOG_TAG, Log.getStackTraceString(e))
-            Update(false, null, null, null, null)
+            Log.e(LOG_TAG, "Update check failed: ${e.message}", e)
+            null
         }
     }
 
@@ -116,7 +132,7 @@ object InAppUpdater {
         val foundList = response.filter { rel ->
             !rel.prerelease
         }.mapNotNull { release ->
-            val apk = release.assets.filter { it.contentType == "application/vnd.android.package-archive" }
+            val apk = release.assets.filter { isApkAsset(it.contentType, it.name) }
                 .maxByOrNull { apkVersionOf(it.name) ?: -1 } ?: return@mapNotNull null
             val v = apkVersionOf(apk.name) ?: return@mapNotNull null
             release to (apk to v)
@@ -138,14 +154,15 @@ object InAppUpdater {
         val shouldUpdate = if (foundAsset.browserDownloadUrl.isBlank()) {
             false
         } else {
-            currentVersion?.versionName?.let { versionName ->
+            val currentCode = currentVersion?.versionName?.let { versionName ->
                 versionRegexLocal.find(versionName)?.groupValues?.let {
                     it[1].toInt() * 100_000_000 + it[2].toInt() * 10_000 + it[3].toInt()
                 }
-            }?.compareTo(
-                foundVersion.groupValues.let {
-                    it[1].toInt() * 100_000_000 + it[2].toInt() * 10_000 + it[3].toInt()
-                })!! < 0
+            }
+            val foundCode = foundVersion.groupValues.let {
+                it[1].toInt() * 100_000_000 + it[2].toInt() * 10_000 + it[3].toInt()
+            }
+            currentCode?.let { it < foundCode } ?: false
         }
 
         return Update(
@@ -170,9 +187,7 @@ object InAppUpdater {
             rel.prerelease || rel.tagName == "pre-release"
         }
 
-        val foundAsset = found?.assets?.filter { it ->
-            it.contentType == "application/vnd.android.package-archive"
-        }?.getOrNull(0)
+        val foundAsset = found?.assets?.filter { isApkAsset(it.contentType, it.name) }?.getOrNull(0)
 
         if (foundAsset == null) {
             return Update(false, null, null, null, null)
@@ -244,29 +259,48 @@ object InAppUpdater {
 
         if (isInstalled) {
             showToast(R.string.prerelease_already_installed)
-        } else if (!runAutoUpdate(checkAutoUpdate = false, installPrerelease = true)) {
+        } else if (runAutoUpdate(checkAutoUpdate = false, installPrerelease = true) != UpdateCheckResult.FOUND) {
             showToast(R.string.prerelease_install_failed)
         }
     }
 
 
     /**
+     * Checks GitHub for a newer release and, when found, shows the update dialog.
+     *
      * @param checkAutoUpdate if the update check was launched automatically
      * @param installPrerelease if we want to install the pre-release version
+     * @return [UpdateCheckResult.FOUND] when the update dialog was shown,
+     *   [UpdateCheckResult.UP_TO_DATE] when the check completed with nothing new,
+     *   [UpdateCheckResult.FAILED] when the check could not run (network/parse/auth).
+     *   Automatic checks advance the once-a-day throttle only on a completed check —
+     *   a failure leaves the window open so the next launch can try again.
      */
     suspend fun Activity.runAutoUpdate(
         checkAutoUpdate: Boolean = true, installPrerelease: Boolean = false
-    ): Boolean {
+    ): UpdateCheckResult {
         val settingsManager = PreferenceManager.getDefaultSharedPreferences(this)
         val autoUpdateEnabled =
             settingsManager.getBoolean(getString(R.string.auto_update_key), true)
         if (checkAutoUpdate && !autoUpdateEnabled) {
-            return false
+            return UpdateCheckResult.UP_TO_DATE
         }
 
         val update = getAppUpdate(installPrerelease)
+        if (update == null) {
+            if (!checkAutoUpdate) {
+                runOnUiThread { showToast(R.string.update_check_failed, Toast.LENGTH_SHORT) }
+            }
+            return UpdateCheckResult.FAILED
+        }
+        // Only a completed check advances the once-a-day window for automatic checks
+        if (checkAutoUpdate) {
+            settingsManager.edit {
+                putLong(APP_UPDATE_CHECK_LAST_KEY, System.currentTimeMillis())
+            }
+        }
         if (!update.shouldUpdate || update.updateURL == null) {
-            return false
+            return UpdateCheckResult.UP_TO_DATE
         }
 
         // Check if update should be skipped
@@ -277,7 +311,7 @@ object InAppUpdater {
         // Skips the update if its an automatic update and the update is skipped
         // This allows updating manually
         if (update.updateNodeId.equals(updateNodeId) && checkAutoUpdate) {
-            return false
+            return UpdateCheckResult.UP_TO_DATE
         }
 
         runOnUiThread {
@@ -363,7 +397,7 @@ object InAppUpdater {
                 builder.show().setDefaultFocus()
             }
         }
-        return true
+        return UpdateCheckResult.FOUND
     }
 
     private fun isMiUi(): Boolean = !getSystemProperty("ro.miui.ui.version.name").isNullOrEmpty()

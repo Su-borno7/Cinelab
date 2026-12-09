@@ -258,18 +258,19 @@ object SearchUnifier {
      * non-empty title: titles like "1917", "2012", "[REC]" used to collapse into one
      * shared empty key, merging unrelated titles and disabling ranking.
      *
-     * @param providerYear the year the provider reported for this exact entry, or null
-     *   when the provider gave none. A bare trailing 19xx/20xx number is stripped only
-     *   when the provider gave no year (year clustering merges it later) or when the
-     *   number IS the provider's year; otherwise the number is part of the title
-     *   ("Blade Runner 2049", "Wonder Woman 1984") and is kept.
+     * A trailing 19xx/20xx number is always dropped from the bucket key (multi-word
+     * titles only): a title-embedded number is weak, often wrong, evidence of the
+     * film's year ("Blade Runner 2049", "Wonder Woman 1984") and keeping it fragmented
+     * the bucket. [unify] distinguishes remakes by clustering on the provider-reported
+     * year instead, treating the title number only as weak evidence when no provider
+     * year exists.
      */
-    fun normalizeTitle(raw: String, providerYear: Int? = null): String {
+    fun normalizeTitle(raw: String): String {
         val lowered = raw.trim().lowercase(Locale.ROOT)
         val stage1 = stripAsciiDiacritics(lowered)
             .replace(parenOrBracketRegex, " ")
             .replace(trailingQualifierRegex, " ")
-        val stage2 = stripTrailingYear(stage1, providerYear)
+        val stage2 = stripTrailingYear(stage1)
         val normalized = stage2
             .replace(nonAlnumRegex, " ")
             .replace(spacesRegex, " ")
@@ -284,18 +285,17 @@ object SearchUnifier {
         return loose.ifEmpty { lowered.trim() }
     }
 
-    private fun stripTrailingYear(stage: String, providerYear: Int?): String {
+    /** Weak evidence: a bare trailing 19xx/20xx number in the title, if any. */
+    private fun trailingTitleYear(name: String): Int? =
+        trailingYearRegex.find(name.trim())?.groupValues?.getOrNull(1)?.toIntOrNull()
+
+    private fun stripTrailingYear(stage: String): String {
         val trimmed = stage.trim()
         if (trimmed.isEmpty()) return stage
-        val match = trailingYearRegex.find(trimmed) ?: return stage
-        val yearToken = match.groupValues.getOrNull(1)?.toIntOrNull() ?: return stage
+        trailingYearRegex.find(trimmed) ?: return stage
         // A single-word title is never stripped ("1917", "2012", "1984").
         if (trimmed.split(spacesRegex).count { it.isNotEmpty() } < 2) return stage
-        // Strip when the provider gave no year (year clustering can merge it later),
-        // or when the trailing number IS the provider's year. A trailing number that
-        // contradicts the provider's year is part of the title.
-        val strip = providerYear == null || providerYear == yearToken
-        return if (strip) stage.replace(trailingYearRegex, " ") else stage
+        return stage.replace(trailingYearRegex, " ")
     }
 
     private fun typeBucket(type: TvType?): String = when (type) {
@@ -313,12 +313,12 @@ object SearchUnifier {
     }
 
     /**
-     * Year used for dedup: the response's own year, or one embedded at the end of
-     * the title ("Inception 2010") when the provider did not report one.
+     * Any year evidence for an entry: the provider's own year if present, else the
+     * one embedded at the end of the title ("Inception 2010"). Used only for stable-id
+     * synthesis; clustering distinguishes strong (provider) from weak (title) evidence.
      */
     fun keyYearOf(response: SearchResponse): Int? =
-        yearOf(response) ?: trailingYearRegex.find(response.name.trim())
-            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+        yearOf(response) ?: trailingTitleYear(response.name)
 
     /** Bucket key that groups [group] came from (re-derived for id synthesis; deterministic). */
     private fun bucketKeyOf(group: List<SearchResponse>): String = displayKeyOf(group.first())
@@ -340,7 +340,7 @@ object SearchUnifier {
 
     /** Coarse bucket key (name + type bucket); the year is handled by clustering in [unify]. */
     fun displayKeyOf(response: SearchResponse): String =
-        "d:${normalizeTitle(response.name, yearOf(response))}|${typeBucket(response.type)}"
+        "d:${normalizeTitle(response.name)}|${typeBucket(response.type)}"
 
     /**
      * Key used for the last-working-source cache. Deliberately ignores the year and
@@ -414,22 +414,46 @@ object SearchUnifier {
 
         val ordered = mutableListOf<List<SearchResponse>>()
         for ((_, bucket) in buckets) {
-            val byYear = LinkedHashMap<Int, MutableList<SearchResponse>>()
-            val yearless = mutableListOf<SearchResponse>()
+            val strong = LinkedHashMap<Int, MutableList<SearchResponse>>()
+            val weak = LinkedHashMap<Int, MutableList<SearchResponse>>()
+            val none = mutableListOf<SearchResponse>()
             for (entry in bucket) {
-                val year = keyYearOf(entry)
-                if (year != null) byYear.getOrPut(year) { mutableListOf() }.add(entry)
-                else yearless.add(entry)
+                val providerYear = yearOf(entry)
+                if (providerYear != null) {
+                    strong.getOrPut(providerYear) { mutableListOf() }.add(entry)
+                } else {
+                    val titleYear = trailingTitleYear(entry.name)
+                    if (titleYear != null) {
+                        weak.getOrPut(titleYear) { mutableListOf() }.add(entry)
+                    } else {
+                        none.add(entry)
+                    }
+                }
             }
-            if (byYear.isEmpty()) {
-                ordered += yearless
+
+            if (strong.isEmpty()) {
+                if (weak.isEmpty()) {
+                    // No year evidence anywhere — nothing to split on
+                    ordered += bucket
+                    continue
+                }
+                // No provider years: the title-number is all we have, trust it as clusters
+                val largestWeak = weak.entries.maxByOrNull { it.value.size }!!
+                largestWeak.value.addAll(none)
+                ordered += weak.values
                 continue
             }
-            if (yearless.isNotEmpty()) {
-                val target = byYear.entries.maxByOrNull { it.value.size }!!
-                target.value.addAll(yearless)
+
+            // Weak title-year evidence joins the matching provider-year cluster when one
+            // exists, otherwise the largest — a title number is not a reliable year on its
+            // own ("Wonder Woman 1984" is 2020, "Blade Runner 2049" is 2017).
+            val largest = strong.entries.maxByOrNull { it.value.size }!!
+            for ((titleYear, list) in weak) {
+                if (strong.containsKey(titleYear)) strong[titleYear]!!.addAll(list)
+                else largest.value.addAll(list)
             }
-            ordered += byYear.values
+            largest.value.addAll(none)
+            ordered += strong.values
         }
 
         val unified = ordered.map { group ->

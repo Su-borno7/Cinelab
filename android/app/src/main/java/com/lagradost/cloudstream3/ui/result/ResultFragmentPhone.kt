@@ -421,8 +421,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         storedData: ResultFragment.StoredData,
         source: SearchSource,
         autoResume: AutoResume? = storedData.start,
-        triedSources: Set<String> = (storedData.sources.takeWhile { it.apiName != source.apiName }
-            .map { it.apiName } + storedData.apiName).toSet(),
+        triedSources: Set<String>? = null,
     ) {
         if (source.apiName == storedData.apiName && source.url == storedData.url) return
         // NOTE: the chosen source is cached as "last working" by the details-load
@@ -439,7 +438,9 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
             storedData.dubStatus,
             autoResume,
             sources = storedData.sources,
-            triedSources = triedSources
+            // Only sources that actually failed in this chain count as tried; a manual
+            // pick must not pre-burn the better sources ranked above it.
+            triedSources = triedSources ?: viewModel.triedSourcesOfCurrentChain()
         )
     }
 

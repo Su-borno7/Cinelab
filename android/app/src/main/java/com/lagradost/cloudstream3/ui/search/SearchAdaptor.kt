@@ -53,8 +53,11 @@ class SearchAdapter(
 
     override fun getItemId(position: Int): Long {
         val item = getItemOrNull(position) ?: return -1L
-        // UnifiedSearchResponse carries a synthetic stable id unique per title/year-cluster
-        item.id?.let { return it.toLong() and 0xffffffffL }
+        // Only unified cards carry our synthetic id; provider-assigned ids may be
+        // missing or collide between providers, so ids must survive only for those.
+        if (item is UnifiedSearchResponse) {
+            item.id?.let { return it.toLong() and 0xffffffffL }
+        }
         return stable64(item.url + "|" + item.name) or Long.MIN_VALUE
     }
 

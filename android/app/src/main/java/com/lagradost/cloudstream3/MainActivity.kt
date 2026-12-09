@@ -157,6 +157,7 @@ import com.lagradost.cloudstream3.utils.DataStoreHelper.accounts
 import com.lagradost.cloudstream3.utils.DataStoreHelper.migrateResumeWatching
 import com.lagradost.cloudstream3.utils.Event
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.utils.InAppUpdater
 import com.lagradost.cloudstream3.utils.InAppUpdater.runAutoUpdate
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SnackbarHelper.showSnackbar
@@ -204,7 +205,6 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         // per this interval; on-disk plugin loading happens on every start either way.
         private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
         private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
-        private const val APP_UPDATE_CHECK_LAST_KEY = "app_update_check_last_key"
         private const val APP_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
@@ -2019,13 +2019,12 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         ioSafe {
             val settings = PreferenceManager.getDefaultSharedPreferences(this@MainActivity)
             val now = System.currentTimeMillis()
-            val last = settings.getLong(APP_UPDATE_CHECK_LAST_KEY, 0L)
+            val last = settings.getLong(InAppUpdater.APP_UPDATE_CHECK_LAST_KEY, 0L)
             val due = now - last > APP_UPDATE_CHECK_INTERVAL_MS
             val autoUpdate = settings.getBoolean(getString(R.string.auto_update_key), true)
             if (due && autoUpdate) {
-                settings.edit {
-                    putLong(APP_UPDATE_CHECK_LAST_KEY, now)
-                }
+                // The once-a-day throttle is stamped inside runAutoUpdate, and only on a
+                // completed check — a failed check leaves the window open for the next launch.
                 runAutoUpdate()
             }
         }
