@@ -59,7 +59,7 @@ object HttpEtagCache {
         }
 
         if (code in 200..299) {
-            val newEtag = response.header("ETag")
+            val newEtag = response.headers["ETag"]
             if (!newEtag.isNullOrBlank()) {
                 preferences?.edit {
                     putString(ETAG_KEY.format(url), newEtag)

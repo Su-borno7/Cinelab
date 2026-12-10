@@ -91,7 +91,7 @@ jobs:
             refs/heads/*) ;;
             *) echo "::notice::not a branch push ($GITHUB_REF); lint cross-run gate skipped"; exit 0 ;;
           esac
-          PREV_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$GITHUB_WORKFLOW_ID/runs?status=completed&per_page=20" --method GET -f branch="$BRANCH" --jq "[.workflow_runs[] | select((.id|tostring) != \"$GITHUB_RUN_ID\")][0].id // empty")
+          PREV_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-android.yml/runs?status=completed&per_page=20" --method GET -f branch="$BRANCH" --jq "[.workflow_runs[] | select((.id|tostring) != \"$GITHUB_RUN_ID\")][0].id // empty")
           if [ -z "$PREV_ID" ]; then
             echo "::notice::no previous completed run on $BRANCH; lint cross-run gate arms next run"
             exit 0

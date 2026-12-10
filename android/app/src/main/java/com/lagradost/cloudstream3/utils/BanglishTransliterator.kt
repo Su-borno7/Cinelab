@@ -164,7 +164,7 @@ object BanglishTransliterator {
         var matched = 0
         var considered = 0
         val out = StringBuilder()
-        val tokens = normalized.split(Regex("\s+")).filter { it.isNotEmpty() }
+        val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
         for ((i, token) in tokens.withIndex()) {
             // Pure numbers are neutral: they count toward neither matched nor considered
             if (token.all { it.isDigit() }) {
