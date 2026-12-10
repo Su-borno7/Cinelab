@@ -144,11 +144,22 @@ class SearchViewModel : ViewModel() {
         
         suggestionJob = ioSafe {
             delay(300) // Debounce
-            val suggestions = SearchSuggestionApi.getSuggestions(query).toMutableList()
-            // Offer the Bangla-script variant of romanized Bengali queries (Banglish)
-            BanglishTransliterator.transliterate(query)?.let { bangla ->
-                suggestions.add(0, BanglishTransliterator.suggestionLabel(bangla))
-            }
+            val trimmed = query.trim()
+            // Local source first: the user's own search history matches work offline
+            // and without a TMDB key, so the suggestion row is never empty just
+            // because the network or the key is missing.
+            val local = runCatching {
+                getKeys("$currentAccount/$SEARCH_HISTORY_KEY").orEmpty()
+                    .mapNotNull { key -> getKey<SearchHistoryItem>(key) }
+            }.getOrDefault(emptyList())
+            val banglish = BanglishTransliterator.transliterate(trimmed)
+                ?.let { BanglishTransliterator.suggestionLabel(it) }
+            val remote = SearchSuggestionApi.getSuggestions(trimmed)
+            val suggestions = SuggestionMerge.merge(
+                banglish = banglish,
+                local = SuggestionMerge.localSuggestions(local, trimmed),
+                remote = remote,
+            )
             _searchSuggestions.postValue(suggestions)
         }
     }

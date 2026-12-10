@@ -157,7 +157,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val binding = binding ?: return
         binding.searchMasterRecycler.alpha = 1f
         binding.searchAutofitResults.alpha = 1f
-        val hasQuery = !lastSubmittedQuery.isNullOrBlank()
+        val submitted = lastSubmittedQuery
+        // Results (and the empty state) only belong on screen when the box still
+        // holds the query that was submitted; typing ahead hides them again
+        val hasQuery = submitted != null && binding.mainSearch.query?.toString() == submitted
         val showEmpty = hasQuery && size == 0
         val filtersActive = isFilterActive()
         binding.searchEmptyState.isVisible = showEmpty
@@ -679,13 +682,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 val stale = newText.isNotBlank() && newText != lastSubmittedQuery
                 binding.apply {
                     searchHistoryRecycler.isVisible = showHistory
-                    searchMasterRecycler.isVisible = !showHistory && useMasterRow
-                    searchAutofitResults.isVisible = !showHistory && !useMasterRow
-                    // Only surface the result-filters row once a search has actually
-                    // been submitted; it is meaningless before that
-                    searchResultFilters.isVisible = !showHistory && !lastSubmittedQuery.isNullOrBlank()
-                    searchMasterRecycler.alpha = if (stale) 0.35f else 1f
-                    searchAutofitResults.alpha = if (stale) 0.35f else 1f
+                    if (stale) {
+                        // Typing a *new* query: don't keep the previous results
+                        // on screen (dimmed or not) — the suggestion overlay is
+                        // the feedback while typing; results return on submit.
+                        searchMasterRecycler.isVisible = false
+                        searchAutofitResults.isVisible = false
+                    } else {
+                        searchMasterRecycler.isVisible = !showHistory && useMasterRow
+                        searchAutofitResults.isVisible = !showHistory && !useMasterRow
+                    }
+                    // Only surface the result-filters row once the submitted query is
+                    // on screen; typing ahead hides it again
+                    searchResultFilters.isVisible =
+                        !showHistory && !stale && !lastSubmittedQuery.isNullOrBlank()
+                    searchMasterRecycler.alpha = 1f
+                    searchAutofitResults.alpha = 1f
                     searchRecentRow.isVisible = showHistory && latestTrending.isNotEmpty()
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
@@ -715,7 +727,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     // the last provider to settle. The "zero results" empty state
                     // stays gated on [searchFinished] via updateEmptyState.
                     binding.searchShimmer.isGone = true
-                    if (!lastSubmittedQuery.isNullOrBlank()) {
+                    val submitted = lastSubmittedQuery
+                    if (submitted != null && binding.mainSearch.query?.toString() == submitted) {
                         binding.searchMasterRecycler.isVisible = useMasterRowStored
                         binding.searchAutofitResults.isVisible = !useMasterRowStored
                     }
