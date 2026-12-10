@@ -36,6 +36,7 @@ import com.lagradost.cloudstream3.APIHolder.apis
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
 import com.lagradost.cloudstream3.AllLanguagesName
 import com.lagradost.cloudstream3.CommonActivity.showToast
+import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.R
 import com.lagradost.cloudstream3.SearchResponse
@@ -1113,13 +1114,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val rating = item.score?.toStringNull(0.1, 10, 1)
             hero.homeHeroChipRating.text = rating?.let { "★ $it" } ?: ""
             hero.homeHeroChipRating.isVisible = rating != null
-            hero.homeHeroMyList.setIconResource(
+            hero.homeHeroMylist.setIconResource(
                 if (heroIsWatchListed(item)) R.drawable.ic_baseline_bookmark_24 else R.drawable.ic_baseline_bookmark_border_24
             )
             hero.homeHeroPlay.setOnClickListener { activity?.loadSearchResult(item) }
-            hero.homeHeroMyList.setOnClickListener {
+            hero.homeHeroMylist.setOnClickListener {
                 val listed = toggleHeroWatchList(item)
-                hero.homeHeroMyList.setIconResource(
+                hero.homeHeroMylist.setIconResource(
                     if (listed) R.drawable.ic_baseline_bookmark_24 else R.drawable.ic_baseline_bookmark_border_24
                 )
                 context?.let { ctx ->
