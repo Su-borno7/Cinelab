@@ -48,22 +48,18 @@
                 tools:src="@drawable/example_poster" />
 
 
-            <FrameLayout
-                android:id="@+id/watch_progress_container"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center">
+            <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/search_item_download_play"
+                style="@style/HomePlayUnderlayProgress"
+                android:layout_gravity="center"
+                android:visibility="gone" />
 
-                <com.google.android.material.imageview.ShapeableImageView
-                    android:id="@+id/search_item_download_play"
-                    style="@style/HomePlayUnderlayProgress"
-                    />
-                <com.google.android.material.progressindicator.CircularProgressIndicator
-                    android:id="@+id/watchProgress"
-                    style="@style/HomeCircularProgress"
-                    tools:progress="50" />
-
-            </FrameLayout>
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/watchProgress"
+                style="@style/HomeLinearProgress"
+                android:layout_gravity="bottom"
+                android:visibility="gone"
+                tools:progress="50" />
 <!--            <FrameLayout-->
 <!--                android:id="@+id/small_watch_progress_container"-->
 <!--                android:layout_width="wrap_content"-->

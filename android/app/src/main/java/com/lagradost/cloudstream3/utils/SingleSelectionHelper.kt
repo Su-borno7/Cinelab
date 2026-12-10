@@ -2,11 +2,14 @@ package com.lagradost.cloudstream3.utils
 
 import android.app.Activity
 import android.app.Dialog
+import android.graphics.drawable.GradientDrawable
 import android.text.Spanned
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
+import android.widget.BaseAdapter
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
@@ -180,6 +183,105 @@ object SingleSelectionHelper {
                 dialog.dismissSafe(this)
             }
         }
+    }
+
+    /** One row in the source health sheet shown on the details page. */
+    data class SourceSheetItem(
+        val name: String,
+        val stats: String,
+        /** 0 = unknown, 1 = good, 2 = unstable, 3 = failing */
+        val health: Int,
+        val isBest: Boolean,
+    )
+
+    private class SourceSheetAdapter(
+        private val context: Activity,
+        private val items: List<SourceSheetItem>,
+        private val selectedIndex: Int,
+    ) : BaseAdapter() {
+        override fun getCount(): Int = items.size
+        override fun getItem(position: Int): Any = items[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val view = convertView
+                ?: LayoutInflater.from(context)
+                    .inflate(R.layout.source_health_choice, parent, false)
+            val item = items[position]
+
+            val dotColor = when (item.health) {
+                1 -> 0xFF30D158.toInt()   // green
+                2 -> 0xFFFFD60A.toInt()   // amber
+                3 -> 0xFFFF453A.toInt()   // red
+                else -> 0xFF8E8E93.toInt() // unknown grey
+            }
+            view.findViewById<View>(R.id.health_dot).background =
+                GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(dotColor)
+                }
+            view.findViewById<TextView>(R.id.source_name).text = item.name
+            view.findViewById<TextView>(R.id.source_meta).text = item.stats
+            view.findViewById<View>(R.id.best_source_label).isVisible = item.isBest
+            view.findViewById<View>(R.id.source_selected_check).isVisible =
+                position == selectedIndex
+            return view
+        }
+    }
+
+    /**
+     * Bottom sheet listing every source for a title with a per-source health dot,
+     * success stats and an accent "Best source" label on the top ranked entry.
+     * Used instead of the plain single-choice list on the details page.
+     */
+    fun Activity?.showSourceSheet(
+        items: List<SourceSheetItem>,
+        selectedIndex: Int,
+        name: String,
+        dismissCallback: () -> Unit,
+        callback: (Int) -> Unit,
+    ) {
+        if (this == null) return
+
+        val binding: BottomSelectionDialogBinding = BottomSelectionDialogBinding.inflate(
+            LayoutInflater.from(this)
+        )
+
+        val builder = BottomSheetDialog(this)
+        builder.setContentView(binding.root)
+
+        val listView = binding.listview1
+
+        if (isLayout(PHONE or EMULATOR)) {
+            binding.dragHandle.isVisible = true
+            listView.isNestedScrollingEnabled = true
+        }
+
+        binding.applyBttHolder.isGone = true
+        val params = listView.layoutParams as LinearLayout.LayoutParams
+        params.setMargins(listView.marginLeft, listView.marginTop, listView.marginRight, 0)
+        listView.layoutParams = params
+
+        binding.text1.text = name
+        binding.text1.isGone = name.isBlank()
+
+        listView.choiceMode = AbsListView.CHOICE_MODE_SINGLE
+        listView.adapter = SourceSheetAdapter(this, items, selectedIndex)
+        if (selectedIndex in items.indices) {
+            listView.setSelection(selectedIndex)
+        }
+
+        listView.setOnItemClickListener { _, view, which, _ ->
+            view?.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            callback.invoke(which)
+            builder.dismissSafe(this)
+        }
+
+        builder.setOnDismissListener {
+            dismissCallback.invoke()
+        }
+
+        builder.show()
     }
 
     private fun Activity?.showInputDialog(

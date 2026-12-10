@@ -382,7 +382,7 @@ object InAppUpdater {
                         }
                     }
 
-                    setNegativeButton(R.string.cancel) { _, _ -> }
+                    setNegativeButton(R.string.update_later) { _, _ -> }
 
                     if (checkAutoUpdate) {
                         setNeutralButton(R.string.skip_update) { _, _ ->

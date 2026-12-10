@@ -19,5 +19,11 @@ class HomeScrollTransformer : ViewPager2.PageTransformer {
             padding, 0,
             -padding, 0
         )
+
+        // Slight depth + fade so page changes feel smooth at 60fps; fully in
+        // view -> 100% alpha, half-off -> 30% alpha. Continuous, not time-based.
+        val abs = kotlin.math.abs(position).coerceIn(0f, 1f)
+        page.alpha = 1f - 0.7f * abs
+        page.scaleY = 1f - 0.04f * abs
     }
 }

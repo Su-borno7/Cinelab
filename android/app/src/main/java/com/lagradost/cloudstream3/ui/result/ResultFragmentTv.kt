@@ -56,6 +56,7 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.attachBackPres
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.detachBackPressedCallback
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showSourceSheet
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
@@ -252,11 +253,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
         val act = activity ?: return
         val currentIndex = storedData.sources.indexOfFirst { it.apiName == storedData.apiName }
             .coerceAtLeast(0)
-        act.showBottomDialog(
-            storedData.sources.map { it.apiName },
+        act.showSourceSheet(
+            buildSourceSheetItems(act, storedData),
             currentIndex,
             act.getString(R.string.result_sources_title),
-            showApply = false,
             {}) { index ->
             switchToSource(storedData, storedData.sources[index])
         }
@@ -478,6 +478,10 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                     sources = current.sources
                 )
 
+            }
+
+            resultChooseSource.setOnClickListener {
+                getStoredData()?.let(::showSourceSelector)
             }
 
             resultMetaSite.isFocusable = false
@@ -1037,7 +1041,7 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
                 resultLoading.isVisible = data is Resource.Loading
 
                 resultLoadingError.isVisible = data is Resource.Failure
-                //resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
+                resultChooseSource.isVisible = data is Resource.Failure && storedData.sources.isNotEmpty()
             }
         }
     }

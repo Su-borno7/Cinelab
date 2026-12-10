@@ -58,6 +58,7 @@ import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showOptionSelectStringRes
 import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin
 import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarView
+import com.lagradost.cloudstream3.utils.UIHelper.hapticTick
 import com.lagradost.cloudstream3.utils.UIHelper.populateChips
 import androidx.core.graphics.toColorInt
 import com.lagradost.cloudstream3.ui.setRecycledViewPool
@@ -405,6 +406,7 @@ class HomeParentItemAdapterPreview(
                     item.tags.isNullOrEmpty()
 
                 homePreviewInfoBtt.setOnClickListener { view ->
+                    view.hapticTick()
                     viewModel.click(
                         LoadClickCallback(0, view, position, item)
                     )
@@ -414,6 +416,7 @@ class HomeParentItemAdapterPreview(
                 //homePreviewImage.setImage(item.posterUrl, item.posterHeaders)
 
                 homePreviewPlay.setOnClickListener { view ->
+                    view.hapticTick()
                     viewModel.click(
                         LoadClickCallback(
                             START_ACTION_RESUME_LATEST,

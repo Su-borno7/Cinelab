@@ -86,10 +86,12 @@ import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialog
+import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showSourceSheet
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showBottomDialogInstant
 import com.lagradost.cloudstream3.utils.SingleSelectionHelper.showDialog
 import com.lagradost.cloudstream3.utils.UIHelper.clipboardHelper
 import com.lagradost.cloudstream3.utils.UIHelper.colorFromAttribute
+import com.lagradost.cloudstream3.utils.UIHelper.hapticTick
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
 import com.lagradost.cloudstream3.utils.UIHelper.hideKeyboard
@@ -406,11 +408,10 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
         val act = activity ?: return
         val currentIndex = storedData.sources.indexOfFirst { it.apiName == storedData.apiName }
             .coerceAtLeast(0)
-        act.showBottomDialog(
-            storedData.sources.map { it.apiName },
+        act.showSourceSheet(
+            buildSourceSheetItems(act, storedData),
             currentIndex,
             act.getString(R.string.result_sources_title),
-            showApply = false,
             {}) { index ->
             switchToSource(storedData, storedData.sources[index])
         }
@@ -578,6 +579,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     current.start,
                     sources = current.sources
                 )
+            }
+
+            resultChooseSource.setOnClickListener {
+                // error state also offers a source switch when the title was found in
+                // more than one repository
+                getStoredData()?.let(::showSourceSelector)
             }
 
             resultCastItems.setLinearListLayout(
@@ -849,10 +856,12 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                     resultResumeSeriesProgressText.isVisible = false
                 }
 
-                resultResumeSeriesButton.setOnClickListener {
+                resultResumeSeriesButton.setOnClickListener { view ->
+                    view.hapticTick()
                     resumeAction(storedData, resume)
                 }
-                resultNextSeriesButton.setOnClickListener {
+                resultNextSeriesButton.setOnClickListener { view ->
+                    view.hapticTick()
                     resumeAction(storedData, resume)
                 }
             }
@@ -953,7 +962,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
                 (data as? Resource.Success)?.value?.let { (text, ep) ->
                     resultPlayMovie.setText(text)
-                    resultPlayMovie.setOnClickListener {
+                    resultPlayMovie.setOnClickListener { view ->
+                        view.hapticTick()
                         viewModel.handleAction(
                             EpisodeClickEvent(ACTION_CLICK_DEFAULT, ep)
                         )
@@ -1139,6 +1149,7 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
                 resultLoadingError.isVisible = data is Resource.Failure
                 resultErrorText.isVisible = data is Resource.Failure
                 resultReloadConnectionOpenInBrowser.isVisible = data is Resource.Failure
+                resultChooseSource.isVisible = data is Resource.Failure && storedData.sources.isNotEmpty()
 
                 resultTitle.setOnLongClickListener {
                     clipboardHelper(

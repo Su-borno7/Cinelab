@@ -1134,6 +1134,19 @@
         <item name="indicatorSize">@dimen/home_poster_progress_size</item>
     </style>
 
+    <style name="HomeLinearProgress">
+        <item name="trackThickness">3dp</item>
+        <item name="indicatorColor">@color/colorAccent</item>
+        <item name="trackColor">@color/white_attr_20</item>
+        <item name="indicatorTrackGapSize">0dp</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">3dp</item>
+        <item name="android:layout_gravity">bottom</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginEnd">8dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
+
     <style name="EpisodePlayUnderlayProgress" parent="PlayUnderlayProgress">
         <item name="tint">@color/white</item>
         <item name="android:layout_width">40dp</item>

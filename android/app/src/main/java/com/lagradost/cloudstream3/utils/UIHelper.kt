@@ -88,6 +88,11 @@ import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.disableBackPre
 import com.lagradost.cloudstream3.utils.BackPressedCallbackHelper.enableBackPressedCallback
 
 object UIHelper {
+    /** Light tick used for primary call-to-actions and explicit source switches. */
+    fun View.hapticTick() {
+        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+
     val Int.toPx: Int get() = (this * Resources.getSystem().displayMetrics.density).toInt()
     val Float.toPx: Float get() = (this * Resources.getSystem().displayMetrics.density)
     val Int.toDp: Int get() = (this / Resources.getSystem().displayMetrics.density).toInt()
