@@ -69,6 +69,17 @@ val generateGitHash = tasks.register<GenerateGitHashTask>("generateGitHash") {
     outputDir.set(layout.buildDirectory.dir("generated/git"))
 }
 
+// conscrypt-android (implementation) ships only Android-ABI natives. Robolectric
+// detects Conscrypt on the classpath in AndroidTestEnvironment.setUpApplicationState
+// and installs it as a JCA provider, which throws UnsatisfiedLinkError on the host
+// JVM (no conscrypt_jni). Exclude it from unit-test classpaths; the device still
+// gets it at runtime.
+configurations.configureEach {
+    if (name.contains("UnitTest", ignoreCase = true)) {
+        exclude(group = "org.conscrypt", module = "conscrypt-android")
+    }
+}
+
 android {
     @Suppress("UnstableApiUsage")
     testOptions {
