@@ -73,6 +73,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
 import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl
 import com.lagradost.cloudstream3.ui.search.SearchUnifier
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.databinding.HomeHeroBannerBinding
@@ -1040,15 +1041,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     /**
-     * Deterministic watch-status/bookmark id for a search card, matching the details
-     * page's LoadResponse.getId(): prefer the provider-supplied id (URL-independent),
-     * fall back to a hash of the card url with the provider's mainUrl stripped.
+     * Watch-status/bookmark id for a search card, identical to the id the details
+     * page computes for the same card. The details fragment only receives url /
+     * apiName (ResultFragment.newInstance drops SearchResponse.id), so its id is
+     * always the URL hash from ResultViewModel2 — mirror it exactly rather than
+     * preferring card.id, which the details page never sees.
      */
     private fun heroWatchId(card: SearchResponse): Int {
-        return card.id ?: card.url
-            .replace(getApiFromNameNull(card.apiName)?.mainUrl ?: "", "")
-            .replace("/", "")
-            .hashCode()
+        return getLoadResponseIdFromUrl(card.url, card.apiName)
     }
 
     /** Toggle the hero item in the local watchlist (PLANTOWATCH bucket), mirroring the result-page bookmark button. */

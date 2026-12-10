@@ -226,73 +226,61 @@ object SearchUnifier {
             type == Character.COMBINING_SPACING_MARK.toInt()
     }
 
-    private val sizeTagRegex = Regex("^\\d+([.,]\\d+)?\\s?[gm]b$", RegexOption.IGNORE_CASE)
+    // Release "markers": everything from the first marker onward is release junk and
+    // is dropped wholesale ("Priyotoma (2023) Bengali Movie WEB-DL" -> "Priyotoma").
+    // Language identity words and genre words are deliberately NOT markers:
+    // "The English Patient" and "Bee Movie" are legitimate titles and must survive.
+    private val firstParenRegex = Regex("[(\\[{]")
+    private val firstSeparatorRegex = Regex("[|•·]")
+    // An actual hard release tag as a standalone token: quality / resolution /
+    // source / codec / dub format. Never part of a title.
+    private val hardReleaseTagRegex = Regex(
+        "(?:^|\\s)(?:480p|576p|720p|1080p|2160p|4k|8k|hdr|hdr10|dv|10bit|" +
+            "webdl|web-dl|webrip|bluray|brrip|bdrip|hdrip|dvdrip|dvd|tvrip|dvdscr|" +
+            "hdcam|hdcamrip|camrip|telesync|ts|" +
+            "x264|x265|h264|h265|hevc|xvid|aac|ac3|dts|dd5\\.1|5\\.1|7\\.1|" +
+            "dubbed|subbed|dual|multi|audio)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    // Paired size tag, e.g. "1.4GB", "700MB" (leading-separator anchored).
+    private val sizeTagRegex = Regex("(?:^|\\s)\\d+([.,]\\d+)?\\s?[gm]b\\b", RegexOption.IGNORE_CASE)
+    // A separator immediately followed by release junk ("Movie Name - Hindi Dubbed").
+    private val separatorThenJunkRegex = Regex(
+        "[-–—|/\\\\:]\\s*(?:hindi|english|tamil|telugu|malayalam|kannada|marathi|bengali|bangla|punjabi|gujarati|urdu|nepali|sinhala|spanish|french|korean|japanese|chinese|thai|vietnamese|indonesian|german|italian|dubbed|subbed|dual|multi|audio|" +
+            "webdl|web-dl|webrip|bluray|brrip|bdrip|hdrip|dvdrip|dvdscr|hdcam|camrip|uhd|720p|1080p|2160p)\\b",
+        RegexOption.IGNORE_CASE,
+    )
     private val leadingSeparators = charArrayOf(' ', '-', '–', '—', ':', ',', '.', '|', '/', '\\')
     private val tokenTrimChars = charArrayOf(' ', '.', '-', ':', ',', '(', ')', '[', ']', '{', '}', '\'', '"')
-
-    // Release-tag words providers append to titles; never part of the actual name.
-    // Stripped anywhere in the string (they never form a title on their own).
-    private val DISPLAY_STRIP_TOKENS = setOf(
-        // quality / resolution
-        "480p", "576p", "720p", "1080p", "2160p", "4k", "8k", "hdr", "hdr10", "dv", "10bit",
-        // source
-        "webdl", "web-dl", "webrip", "bluray", "brrip", "bdrip", "hdrip", "dvdrip", "dvd",
-        "hdcam", "hdcamrip", "camrip", "telesync", "ts", "tvrip", "dvdscr",
-        // codec / audio
-        "x264", "x265", "h264", "h265", "hevc", "xvid", "aac", "ac3", "dts", "dd5.1", "5.1", "7.1",
-        "audio",
-        // misc release tags
-        "original", "remastered", "extended", "unrated", "uncut", "uncutversion",
-        "dubbed", "subbed", "dual", "multi", "trailer", "teaser", "promo", "titlesong", "webseries",
-        // dub languages (release position only)
-        "bengali", "bangla", "hindi", "english", "tamil", "telugu", "malayalam", "kannada",
-        "punjabi", "gujarati", "marathi", "urdu", "nepali", "sinhala", "spanish", "french",
-        "korean", "japanese", "chinese", "thai", "vietnamese", "indonesian", "german", "italian",
-        // bare size units (paired sizes like "1.4GB" are caught by sizeTagRegex)
-        "gb", "mb",
-    )
-
-    // Genre words only stripped when they trail the title ("Priyotoma Bengali Movie" ->
-    // "Priyotoma"); a leading genre word can be part of a legitimate title.
-    private val TRAILING_STRIP_TOKENS = setOf(
-        "movie", "film", "series", "episode", "episodes",
-    )
 
     /**
      * Best-effort display title from a raw provider name. Display-only: never feed the
      * result into matching, dedup or ids.
      *
-     * Cuts at the first release separator ("|", "•", "·"), drops parenthesized/bracketed
-     * chunks ("(2023)", "[WEB-DL]") and strips language / quality / source / codec /
-     * size tags. Genre words are only dropped at the end of the title. Numeric titles
-     * ("1917", "2012", "Blade Runner 2049") are returned unchanged. Falls back to the
-     * original string when everything would be stripped, so odd titles are never
-     * blanked out.
+     * Cuts the title at the first release marker — an opening paren/bracket/brace, a
+     * pipe/bullet separator, a hard release tag ("1080p", "WEB-DL", "x264", "Dual
+     * Audio", a size tag like "1.4GB"), or a separator directly followed by release
+     * junk (" - Hindi Dubbed") — and drops everything from there on. Whatever precedes
+     * the cut is kept as-is: language words ("The English Patient") and genre words
+     * ("Bee Movie") are never stripped before the cut. Numeric titles ("1917", "2012",
+     * "Blade Runner 2049") are returned unchanged. Falls back to the original string
+     * when nothing remains, so odd titles are never blanked out.
      */
     fun cleanDisplayTitle(raw: String, fallbackToRaw: Boolean = true): String {
         if (raw.isBlank()) return raw
-        var title = raw
-        // Keep only the front segment before the first release separator
-        for (sep in listOf('|', '•', '·')) {
-            val idx = title.indexOf(sep)
-            if (idx > 0) title = title.substring(0, idx)
+        var cut = raw.length
+        fun cutAt(index: Int) {
+            if (index in 0 until cut) cut = index
         }
-        // Drop parenthesized / bracketed chunks wholesale
-        title = parenOrBracketRegex.replace(title, " ")
-        val stripped = title.split(spacesRegex)
+        firstParenRegex.find(raw)?.let { cutAt(it.range.first) }
+        firstSeparatorRegex.find(raw)?.let { cutAt(it.range.first) }
+        hardReleaseTagRegex.find(raw)?.let { cutAt(it.range.first) }
+        sizeTagRegex.find(raw)?.let { cutAt(it.range.first) }
+        separatorThenJunkRegex.find(raw)?.let { cutAt(it.range.first) }
+        val head = raw.substring(0, cut)
+        val kept = head.split(spacesRegex)
             .map { it.trim(*tokenTrimChars) }
             .filter { it.isNotEmpty() && it.any { ch -> ch.isLetterOrDigit() } }
-            .filter { token ->
-                token.lowercase(Locale.ROOT) !in DISPLAY_STRIP_TOKENS &&
-                    !sizeTagRegex.matches(token)
-            }
-            .toMutableList()
-        while (stripped.isNotEmpty() &&
-            stripped.last().lowercase(Locale.ROOT) in TRAILING_STRIP_TOKENS
-        ) {
-            stripped.removeAt(stripped.lastIndex)
-        }
-        val kept = stripped
             .joinToString(" ")
             .trim(*leadingSeparators)
             .trim()

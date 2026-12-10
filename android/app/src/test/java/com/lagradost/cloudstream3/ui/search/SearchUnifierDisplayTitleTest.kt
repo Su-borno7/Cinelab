@@ -44,6 +44,49 @@ class SearchUnifierCleanTitleTest {
     }
 
     @Test
+    fun `english in the middle of a title is not stripped`() {
+        assertEquals("The English Patient", SearchUnifier.cleanDisplayTitle("The English Patient"))
+        assertEquals(
+            "The English Patient",
+            SearchUnifier.cleanDisplayTitle("The English Patient (1996)"),
+        )
+    }
+
+    @Test
+    fun `trailing genre word alone is not stripped`() {
+        assertEquals("Bee Movie", SearchUnifier.cleanDisplayTitle("Bee Movie"))
+        assertEquals("Jurassic Park Film", SearchUnifier.cleanDisplayTitle("Jurassic Park Film"))
+    }
+
+    @Test
+    fun `original is not stripped from a title`() {
+        assertEquals("The Original", SearchUnifier.cleanDisplayTitle("The Original (2017)"))
+        assertEquals("Original Pirates", SearchUnifier.cleanDisplayTitle("Original Pirates"))
+    }
+
+    @Test
+    fun `separator directly followed by release junk cuts the title there`() {
+        assertEquals("Movie Name", SearchUnifier.cleanDisplayTitle("Movie Name - Hindi Dubbed"))
+        assertEquals("Movie Name", SearchUnifier.cleanDisplayTitle("Movie Name | Hindi"))
+    }
+
+    @Test
+    fun `hard release tag mid title cuts the title there`() {
+        // "Bengali" sits before the first hard tag, so it stays - language words
+        // are only dropped after the cut.
+        assertEquals("Priyotoma Bengali", SearchUnifier.cleanDisplayTitle("Priyotoma Bengali WEB-DL"))
+        assertEquals("Hello", SearchUnifier.cleanDisplayTitle("Hello 700MB"))
+    }
+
+    @Test
+    fun `language word before the cut is kept`() {
+        assertEquals(
+            "Priyotoma Bengali",
+            SearchUnifier.cleanDisplayTitle("Priyotoma Bengali (2023)"),
+        )
+    }
+
+    @Test
     fun `language and trailing genre word are stripped`() {
         assertEquals("3 Idiots", SearchUnifier.cleanDisplayTitle("3 Idiots (2009) Hindi Movie"))
     }

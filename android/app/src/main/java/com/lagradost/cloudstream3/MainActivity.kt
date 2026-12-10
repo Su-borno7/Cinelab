@@ -2128,10 +2128,13 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     suspend fun checkGithubConnectivity(): Boolean {
-        // Probe a stable, public URL that this project does not own. Judge only the
-        // transport result: ANY HTTP response at all (including 403/404) means GitHub
-        // answered, so we are connected. Only timeouts, DNS or connection exceptions
-        // mean unreachable. Runs off the main thread; never blocks startup.
+        // Probe the host the extension/plugin downloads actually go to. Using
+        // github.com here misjudges networks where github.com resolves but
+        // raw.githubusercontent.com does not (or vice versa). Judge only the
+        // transport result: ANY HTTP response at all (including 403/404) means
+        // raw.githubusercontent.com answered, so we are connected. Only timeouts,
+        // DNS or connection exceptions mean unreachable. Runs off the main thread;
+        // never blocks startup.
         return withContext(Dispatchers.IO) {
             try {
                 val client = OkHttpClient.Builder()
@@ -2140,7 +2143,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
                     .callTimeout(5, TimeUnit.SECONDS)
                     .build()
                 val request = Request.Builder()
-                    .url("https://github.com/")
+                    .url("https://raw.githubusercontent.com/recloudstream/extensions/master/repo.json")
                     .head()
                     .build()
                 client.newCall(request).execute().use { true }

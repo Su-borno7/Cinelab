@@ -107,7 +107,7 @@
                     android:nextFocusLeft="@id/main_search"
                     android:nextFocusRight="@id/main_search"
                     android:nextFocusUp="@id/navigation_search"
-                    android:nextFocusDown="@id/tvtypes_chips_scroll"
+                    android:nextFocusDown="@id/search_result_filters"
                     android:tag = "@string/tv_no_focus_tag"
                     android:src="@drawable/ic_baseline_tune_24"
                     app:tint="?attr/textColor" />
@@ -120,6 +120,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
+            android:visibility="gone"
             android:layout_marginStart="2dp"
             android:layout_marginEnd="2dp"
             android:paddingStart="6dp"
@@ -197,9 +198,6 @@
             </HorizontalScrollView>
         </LinearLayout>
 
-        <include
-            android:id="@+id/tvtypes_chips_scroll"
-            layout="@layout/tvtypes_chips_scroll" />
     </LinearLayout>
 
 
@@ -228,7 +226,7 @@
         android:background="?attr/primaryBlackBackground"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/navigation_search"
-        android:nextFocusUp="@id/tvtypes_chips"
+        android:nextFocusUp="@id/search_result_filters"
         android:visibility="gone"
         tools:listitem="@layout/homepage_parent" />
 
@@ -240,7 +238,7 @@
         android:background="?attr/primaryBlackBackground"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/navigation_search"
-        android:nextFocusUp="@id/tvtypes_chips"
+        android:nextFocusUp="@id/search_result_filters"
         android:tag = "@string/tv_no_focus_tag"
         android:visibility="visible"
         tools:listitem="@layout/search_history_item" />
@@ -337,7 +335,7 @@
         android:elevation="8dp"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/navigation_search"
-        android:nextFocusUp="@id/tvtypes_chips"
+        android:nextFocusUp="@id/search_result_filters"
         android:visibility="gone"
         tools:listitem="@layout/search_suggestion_item" />
 

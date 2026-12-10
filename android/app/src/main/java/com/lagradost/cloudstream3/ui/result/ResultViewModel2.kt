@@ -377,7 +377,14 @@ fun LoadResponse.getId(): Int {
         ?: getLoadResponseIdFromUrl(uniqueUrl, apiName)
 }
 
-private fun getLoadResponseIdFromUrl(url: String, apiName: String): Int {
+/**
+ * The id the details page will actually use for a result that was opened from a
+ * search/home card: ResultFragment only carries url/apiName/name (never the
+ * SearchResponse.id), so the details side always lands on this deterministic URL
+ * hash. Shared with the home hero so tapping "My List" there toggles the same
+ * entry the details page shows.
+ */
+internal fun getLoadResponseIdFromUrl(url: String, apiName: String): Int {
     return url.replace(getApiFromNameNull(apiName)?.mainUrl ?: "", "").replace("/", "")
         .hashCode()
 }

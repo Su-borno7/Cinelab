@@ -386,6 +386,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         clearResultFilters(reapply = false)
         binding?.searchEmptyState?.isGone = true
         binding?.searchRecentRow?.isGone = true
+        // The result-filters row only makes sense once there is something to filter
+        binding?.searchResultFilters?.isVisible = query.isNotBlank()
         binding?.apply {
             searchMasterRecycler.alpha = 1f
             searchAutofitResults.alpha = 1f
@@ -679,6 +681,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchHistoryRecycler.isVisible = showHistory
                     searchMasterRecycler.isVisible = !showHistory && useMasterRow
                     searchAutofitResults.isVisible = !showHistory && !useMasterRow
+                    // Only surface the result-filters row once a search has actually
+                    // been submitted; it is meaningless before that
+                    searchResultFilters.isVisible = !showHistory && !lastSubmittedQuery.isNullOrBlank()
                     searchMasterRecycler.alpha = if (stale) 0.35f else 1f
                     searchAutofitResults.alpha = if (stale) 0.35f else 1f
                     searchRecentRow.isVisible = showHistory && latestTrending.isNotEmpty()
@@ -705,9 +710,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                             updateEmptyState(filtered.size)
                         }
                     }
-                    // NOTE: providers may still be streaming in; only [searchFinished]
-                    // flips the loading chrome off and may show the empty state
+                    // Providers stream in over time; show the (possibly partial)
+                    // results as soon as anything arrives instead of waiting for
+                    // the last provider to settle. The "zero results" empty state
+                    // stays gated on [searchFinished] via updateEmptyState.
                     binding.searchShimmer.isGone = true
+                    if (!lastSubmittedQuery.isNullOrBlank()) {
+                        binding.searchMasterRecycler.isVisible = useMasterRowStored
+                        binding.searchAutofitResults.isVisible = !useMasterRowStored
+                    }
                 }
 
                 is Resource.Failure -> {
