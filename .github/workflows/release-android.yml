@@ -63,6 +63,22 @@ jobs:
           ./gradlew :app:assembleStableDebug :app:lintStableDebug --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-debug.log"
 
 
+      # Lint is informational (abortOnError = false); surface the report summary as warnings.
+      - name: Summarize lint results
+        if: always()
+        run: |
+          emit() { printf '::warning::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
+          XML=$(ls "$GITHUB_WORKSPACE"/android/app/build/reports/lint-results-*.xml 2>/dev/null | head -1)
+          if [ -n "$XML" ]; then
+            ERR=$(grep -o 'severity="Error"' "$XML" | wc -l | tr -d ' ')
+            echo "lint errors: $ERR"
+            grep -o -E '<issue [^>]*severity="Error"[^>]*>' "$XML" | sed -E 's/.*id="([^"]+)".*message="([^"]*)".*/lint error: \1 - \2/' | head -9 | while IFS= read -r line; do emit "$line"; done
+            grep -o -E '<location [^>]*>' "$XML" | sed -E 's/.*file="([^"]+)".*line="([0-9]+)".*/lint at \1:\2/' | head -9 | while IFS= read -r line; do emit "$line"; done
+          else
+            echo "lint xml report not found"
+          fi
+          exit 0
+
       # The sandbox cannot read GitHub logs; surface debug build/lint diagnostics as annotations.
       - name: Annotate debug failures from log
         if: failure()
