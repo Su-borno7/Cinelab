@@ -25,19 +25,21 @@ import org.robolectric.annotation.Config
 class LayoutInflateTest {
 
     private fun inflate(layoutRes: Int): View {
-        val context = ContextThemeWrapper(
-            RuntimeEnvironment.getApplication(),
-            R.style.AppTheme,
-        )
-        return try {
-            LayoutInflater.from(context).inflate(layoutRes, null)
+        try {
+            val context = ContextThemeWrapper(
+                RuntimeEnvironment.getApplication(),
+                R.style.AppTheme,
+            )
+            return LayoutInflater.from(context).inflate(layoutRes, null)
         } catch (t: Throwable) {
             // CI can only surface ~380 chars of the failure message via annotations,
-            // so pack the most useful frames into the assertion.
+            // so pack the most useful frames into the assertion. The conscrypt_jni
+            // UnsatisfiedLinkError is thrown outside LayoutInflater (before it sees the
+            // layout at all) — find the sandbox frame that loads it.
             val frames = t.stackTrace.take(6).joinToString("|") {
-                "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
+                "${it.className.substringAfter('.').substringAfter('.')}.${it.methodName}:${it.lineNumber}"
             }
-            throw AssertionError(t.javaClass.simpleName + ": " + frames)
+            throw AssertionError("${t.javaClass.simpleName}: $frames")
         }
     }
 
