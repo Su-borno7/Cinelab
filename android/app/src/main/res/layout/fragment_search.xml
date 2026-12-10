@@ -133,21 +133,29 @@
             <com.google.android.material.chip.Chip
                 android:id="@+id/chip_filter_movies"
                 style="@style/ChipFilled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="@string/movies" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chip_filter_series"
                 style="@style/ChipFilled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="@string/tv_series" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chip_filter_anime"
                 style="@style/ChipFilled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:text="@string/anime" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chip_filter_year"
                 style="@style/ChipFilled"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:checkable="false"
                 android:text="@string/year" />
         </com.google.android.material.chip.ChipGroup>
@@ -326,6 +334,16 @@
                 android:layout_marginTop="16dp"
                 android:text="@string/search_retry"
                 app:icon="@drawable/ic_baseline_autorenew_24" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/search_empty_clear_filters"
+                style="@style/WhiteButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/search_empty_clear_filters"
+                android:visibility="gone"
+                app:icon="@drawable/filter_alt_24px" />
         </LinearLayout>
     </LinearLayout>
 

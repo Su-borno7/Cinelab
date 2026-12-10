@@ -360,20 +360,30 @@ object SearchUnifier {
         quality = response.quality?.name,
     )
 
+    private const val WHOLE_WORD_MATCH = 1f
+    private const val WORD_PREFIX_MATCH = 0.5f
+    private const val WORD_SUBSTRING_MATCH = 0.2f
+    private const val TYPO_MATCH = 0.65f
+
     /**
-     * Fuzzy token match with typo tolerance: exact match, substring containment
-     * (e.g. "interstell" in "interstellar"), or a high Levenshtein similarity for
-     * tokens of at least four characters (e.g. "intersteller" ~ "interstellar").
+     * Scores how well [queryToken] matches a single title token, typo tolerant:
+     *  - exact match: 1.0
+     *  - title token starts with the query token ("interstell" in "interstellar"): 0.5
+     *  - mid-word substring ("iron" in "environment"): 0.2
+     *  - high Levenshtein similarity ("intersteller" ~ "interstellar"): 0.65
+     * Substring hits deliberately weigh far less than whole-word matches so a
+     * partial hit never contributes a full token's worth of relevance.
      */
-    private fun tokenFuzzyMatch(queryToken: String, titleToken: String): Boolean {
-        if (queryToken == titleToken) return true
-        if (queryToken.length >= 4 && titleToken.contains(queryToken)) return true
+    private fun tokenScore(queryToken: String, titleToken: String): Float {
+        if (queryToken == titleToken) return WHOLE_WORD_MATCH
+        if (queryToken.length >= 4 && titleToken.startsWith(queryToken)) return WORD_PREFIX_MATCH
+        if (queryToken.length >= 4 && titleToken.contains(queryToken)) return WORD_SUBSTRING_MATCH
         if (queryToken.length >= 4 && titleToken.length >= 4 &&
             Levenshtein.partialRatio(queryToken, titleToken) >= 78
         ) {
-            return true
+            return TYPO_MATCH
         }
-        return false
+        return 0f
     }
 
     /**
@@ -383,9 +393,9 @@ object SearchUnifier {
      *  - exact normalized match: 1000
      *  - normalized query is a word-bounded prefix of the title: 850
      *  - normalized query appears as a substring of the title: 700
-     *  - otherwise: fraction of query tokens present as (nearly) whole title
-     *    tokens scaled to 600, minus a small penalty for longer titles.
-     *    Token comparison is typo tolerant (fuzzy).
+     *  - otherwise: weighted fraction of query tokens covered by the title
+     *    (whole-word = 1.0, prefix = 0.5, typo = 0.65, substring = 0.2),
+     *    scaled to 600, minus a small penalty for longer titles.
      */
     fun relevanceScore(query: String, title: String): Int {
         val nq = normalizeTitle(query)
@@ -397,10 +407,11 @@ object SearchUnifier {
         val qTokens = nq.split(' ').filter { it.isNotEmpty() }
         if (qTokens.isEmpty()) return 0
         val tTokens = nt.split(' ').filter { it.isNotEmpty() }.toSet()
-        // Score each query token individually so one fuzzy miss doesn't zero the rest
+        // Score each query token individually so one fuzzy miss doesn't zero the rest;
+        // each token contributes the weight of its best title-token match
         var coverage = 0f
         for (qt in qTokens) {
-            if (tTokens.any { tokenFuzzyMatch(qt, it) }) coverage += 1f
+            coverage += tTokens.maxOfOrNull { tokenScore(qt, it) } ?: 0f
         }
         if (coverage == 0f) return 0
         coverage /= qTokens.size

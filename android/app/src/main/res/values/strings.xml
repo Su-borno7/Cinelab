@@ -44,6 +44,8 @@
     <string name="search_empty_title">Nothing found</string>
     <string name="search_empty_description">Try another spelling — or switch languages; the right title is hiding in there.</string>
     <string name="search_retry">Retry</string>
+    <string name="search_empty_clear_filters">Clear filters</string>
+    <string name="search_empty_filter_description">Your filters are hiding these results — nothing matched with them on.</string>
     <string name="year">Year</string>
     <string name="year_any">Any year</string>
     <string name="no_years_toast">Search first to filter by year</string>

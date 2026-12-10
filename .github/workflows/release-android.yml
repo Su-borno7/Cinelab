@@ -21,6 +21,8 @@ jobs:
     name: Build & publish APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -53,6 +55,33 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:testStableDebugUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-test.log"
+
+      - name: Assemble debug APK and run lint
+        working-directory: android
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleStableDebug :app:lintStableDebug --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-debug.log"
+
+
+      # The sandbox cannot read GitHub logs; surface debug build/lint diagnostics as annotations.
+      - name: Annotate debug failures from log
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/android-debug.log"
+          emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
+          if [ -f "$LOG" ]; then
+            L=$(grep -n 'What went wrong' "$LOG" | head -1 | cut -d: -f1)
+            if [ -n "$L" ]; then
+              A=$((L > 1 ? L - 1 : 1))
+              sed -n "${A},$((L + 10))p" "$LOG" | while IFS= read -r line || [ -n "$line" ]; do [ -n "$line" ] && emit "$line"; done
+            else
+              tail -10 "$LOG" | while IFS= read -r line; do [ -n "$line" ] && emit "$line"; done
+            fi
+            grep -n -i -E '(lint|error)' "$LOG" | grep -v 'What went wrong' | head -9 | while IFS= read -r line; do emit "$line"; done
+          else
+            emit "debug log missing: $LOG"
+          fi
+          exit 0
 
       # Test failures cannot be read from logs via the API from our dev sandbox;
       # surface the diagnostics as workflow annotations instead.

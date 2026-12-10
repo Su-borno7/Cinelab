@@ -14,7 +14,8 @@ object BanglishTransliterator {
     /** Prefix shown on suggestion rows that come from transliteration. */
     const val BANGLISH_PREFIX = "🔤 "
 
-    // Ordered longest-first so greedy token matching prefers "natok" over "nato".
+    // Exact-match lookups per whitespace-separated token (insertion order is not
+    // load-bearing); each key is looked up as-is.
     private val TOKEN_MAP = linkedMapOf(
         // genres / formats
         "natok" to "নাটক",
@@ -34,13 +35,11 @@ object BanglishTransliterator {
         "gan" to "গান",
         "gaan" to "গান",
         "album" to "অ্যালবাম",
-        "natoker" to "নাটকের",
         "sohor" to "শহর",
         "khela" to "খেলা",
         "kobita" to "কবিতা",
         "kobir" to "কবি",
         "dola" to "দোলা",
-        "jolik" to "জলিক",
         "durnibar" to "দুর্নিবার",
         "kobigon" to "কবিগান",
         "palagan" to "পালাগান",
@@ -89,7 +88,6 @@ object BanglishTransliterator {
         "chele" to "ছেলে",
         "baba" to "বাবা",
         "ma" to "মা",
-        "meye" to "মেয়ে",
         "smritir" to "স্মৃতির",
         "shopno" to "স্বপ্ন",
         "shopner" to "স্বপ্নের",
@@ -110,7 +108,6 @@ object BanglishTransliterator {
         "biye" to "বিয়ে",
         "shotru" to "শত্রু",
         "porichiti" to "পরিচিতি",
-        "nibam" to "নিভাম",
         "sriti" to "স্মৃতি",
         "smriti" to "স্মৃতি",
         "kalo" to "কালো",
@@ -123,11 +120,9 @@ object BanglishTransliterator {
         "ekta" to "একটা",
         "dosh" to "দশ",
         "shoto" to "শত",
-        "odin" to "একদিন",
         "shoja" to "সজা",
         "shojo" to "সাজা",
         "protiyo" to "প্রতিযোগী",
-        "obruto" to "অভ্রুতো",
         "bongobondhu" to "বঙ্গবন্ধু",
         "deshi" to "দেশি",
         "bideshi" to "বিদেশি",
@@ -135,7 +130,6 @@ object BanglishTransliterator {
         "karon" to "কারণ",
         "chhinno" to "ছিন্ন",
         "chhinner" to "ছিন্নের",
-        "durnibar" to "দুর্নিবার",
         "proyojon" to "প্রয়োজন",
         "proyojoniyo" to "প্রয়োজনীয়",
         "torun" to "তরুণ",
@@ -163,9 +157,17 @@ object BanglishTransliterator {
         if (normalized.any { it.code >= 0x0900 && it.code <= 0x0DFF }) return null
 
         var matched = 0
+        var considered = 0
         val out = StringBuilder()
         val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
         for ((i, token) in tokens.withIndex()) {
+            // Pure numbers are neutral: they count toward neither matched nor considered
+            if (token.all { it.isDigit() }) {
+                out.append(token)
+                if (i != tokens.lastIndex) out.append(' ')
+                continue
+            }
+            considered += 1
             val mapped = TOKEN_MAP[token]
             if (mapped != null) {
                 matched += 1
@@ -176,6 +178,11 @@ object BanglishTransliterator {
             if (i != tokens.lastIndex) out.append(' ')
         }
         if (matched == 0) return null
+        // Only offer the Bangla variant when it covers most of what the user typed;
+        // a query like "ek tha tiger" (1 of 3 tokens) must not become "এক tha tiger".
+        // Single-token queries need that token to map exactly.
+        val accepted = if (considered == 1) matched == 1 else matched * 2 > considered
+        if (!accepted) return null
         return out.toString()
     }
 

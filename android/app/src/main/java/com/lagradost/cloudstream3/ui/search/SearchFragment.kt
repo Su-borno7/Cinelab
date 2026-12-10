@@ -158,8 +158,15 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val binding = binding ?: return
         val hasQuery = !lastSubmittedQuery.isNullOrBlank()
         val showEmpty = hasQuery && size == 0
+        val filtersActive = isFilterActive()
         binding.searchEmptyState.isVisible = showEmpty
         binding.searchShimmer.isGone = true
+        binding.searchEmptyDescription.text = if (filtersActive && showEmpty) {
+            getString(R.string.search_empty_filter_description)
+        } else {
+            getString(R.string.search_empty_description)
+        }
+        binding.searchEmptyClearFilters.isVisible = showEmpty && filtersActive
         if (showEmpty) {
             binding.searchMasterRecycler.isVisible = false
             binding.searchAutofitResults.isVisible = false
@@ -168,6 +175,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             binding.searchAutofitResults.isVisible = !useMasterRowStored
         }
     }
+
+    private fun isFilterActive(): Boolean =
+        selectedTypeFilters.isNotEmpty() || selectedYear != null
 
     private fun reapplyFilters() {
         val binding = binding ?: return
@@ -185,11 +195,33 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 )
             }
             masterAdapterRef?.submitList(newItems)
-            updateEmptyState(filtered.size)
+            if (providersFinished) updateEmptyState(filtered.size)
+            maybeAutoLoadMore(filtered.size)
         } else {
             val filtered = applyTypeAndYearFilters(latestAutofitResults)
             (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(filtered)
-            updateEmptyState(filtered.size)
+            if (providersFinished) updateEmptyState(filtered.size)
+            maybeAutoLoadMore(filtered.size)
+        }
+    }
+
+    /**
+     * When filters hide almost everything, the screen cannot scroll far enough to
+     * trigger "load more". Auto-pull the next page(s) so the filtered grid refills.
+     * Capped per query so an endless filter can't hammer the providers.
+     */
+    private fun maybeAutoLoadMore(filteredSize: Int) {
+        if (!isFilterActive() || filteredSize >= 6) return
+        if (!providersFinished || !unifiedHasNext) return
+        if (autoLoadCount >= 3 || autoLoadInFlight) return
+        autoLoadInFlight = true
+        ioSafe {
+            try {
+                searchViewModel.expandUnified()
+                autoLoadCount += 1
+            } finally {
+                autoLoadInFlight = false
+            }
         }
     }
 
@@ -250,9 +282,18 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun wireResultFilterChips(binding: FragmentSearchBinding) {
         fun onTypeChanged() {
+            if (resettingFilters) return
             selectedTypeFilters.clear()
             if (binding.chipFilterMovies.isChecked) selectedTypeFilters += TvType.Movie
-            if (binding.chipFilterSeries.isChecked) selectedTypeFilters += TvType.TvSeries
+            if (binding.chipFilterSeries.isChecked) {
+                // Series means "scripted long-form" — include K-dramas, cartoons and docs
+                selectedTypeFilters += listOf(
+                    TvType.TvSeries,
+                    TvType.AsianDrama,
+                    TvType.Cartoon,
+                    TvType.Documentary,
+                )
+            }
             if (binding.chipFilterAnime.isChecked) {
                 selectedTypeFilters += TvType.Anime
                 selectedTypeFilters += TvType.OVA
@@ -264,9 +305,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding.chipFilterSeries.setOnCheckedChangeListener { _, _ -> onTypeChanged() }
         binding.chipFilterAnime.setOnCheckedChangeListener { _, _ -> onTypeChanged() }
         binding.chipFilterYear.setOnClickListener { showYearPickerDialog() }
+        binding.searchEmptyClearFilters.setOnClickListener { clearResultFilters() }
         binding.searchEmptyRetry.setOnClickListener {
             lastSubmittedQuery?.let { q -> search(q) }
         }
+    }
+
+    /** Clears chips/filters without re-submitting anything (used for a fresh search). */
+    private fun clearResultFilters(reapply: Boolean = true) {
+        resettingFilters = true
+        selectedTypeFilters.clear()
+        selectedYear = null
+        binding?.apply {
+            chipFilterMovies.isChecked = false
+            chipFilterSeries.isChecked = false
+            chipFilterAnime.isChecked = false
+            chipFilterYear.text = getString(R.string.year)
+        }
+        resettingFilters = false
+        if (reapply) reapplyFilters()
     }
 
     private fun showYearPickerDialog() {
@@ -314,7 +371,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var unifiedHasNext: Boolean = false
 
     private var lastSubmittedQuery: String? = null
-    private var isSearching: Boolean = false
+    private var providersFinished: Boolean = true
+    private var resettingFilters: Boolean = false
+    private var autoLoadCount: Int = 0
+    private var autoLoadInFlight: Boolean = false
     private var useMasterRowStored: Boolean = false
     private val selectedTypeFilters = mutableSetOf<TvType>()
     private var selectedYear: Int? = null
@@ -332,7 +392,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     fun search(query: String?) {
         if (query == null) return
         lastSubmittedQuery = query
-        isSearching = true
+        providersFinished = false
+        autoLoadCount = 0
+        autoLoadInFlight = false
+        clearResultFilters(reapply = false)
         binding?.searchEmptyState?.isGone = true
         binding?.searchRecentRow?.isGone = true
         searchViewModel.clearSuggestions()
@@ -629,6 +692,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 binding.searchShimmer.isGone = true
                 binding.searchEmptyState.isGone = true
                 if (showHistory) {
+                    lastSubmittedQuery = null
                     searchViewModel.clearSearch()
                     searchViewModel.updateHistory()
                     searchViewModel.clearSuggestions()
@@ -662,26 +726,25 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(filtered)
                         if (useMasterRowStored) {
                             // unified grid drives its own update below
-                        } else {
+                        } else if (providersFinished) {
                             updateEmptyState(filtered.size)
                         }
                     }
-                    isSearching = false
-                    searchExitIcon?.alpha = 1f
-                    binding.searchLoadingBar.alpha = 0f
+                    // NOTE: providers may still be streaming in; only [searchFinished]
+                    // flips the loading chrome off and may show the empty state
                     binding.searchShimmer.isGone = true
                 }
 
                 is Resource.Failure -> {
                     // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
-                    isSearching = false
+                    providersFinished = true
                     searchExitIcon?.alpha = 1f
                     binding.searchLoadingBar.alpha = 0f
                     binding.searchShimmer.isGone = true
                 }
 
                 is Resource.Loading -> {
-                    isSearching = true
+                    providersFinished = false
                     searchExitIcon?.alpha = 0f
                     binding.searchLoadingBar.alpha = 0f
                     binding.apply {
@@ -697,6 +760,22 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             }
         }
 
+        // Fires exactly once per search, after every provider call settled.
+        // Only here is "zero results" allowed to look final to the user.
+        observe(searchViewModel.searchFinished) {
+            providersFinished = true
+            searchExitIcon?.alpha = 1f
+            binding.searchLoadingBar.alpha = 0f
+            binding.searchShimmer.isGone = true
+            val size = if (useMasterRowStored) {
+                applyTypeAndYearFilters(latestUnifiedResults).size
+            } else {
+                applyTypeAndYearFilters(latestAutofitResults).size
+            }
+            updateEmptyState(size)
+            maybeAutoLoadMore(size)
+        }
+
         val listLock = ReentrantLock()
         // Every title appears only once, in the first (unified) results grid.
         // The per-repository grids have been replaced by this single merged row.
@@ -710,7 +789,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         ?: unified.list
                     latestUnifiedCurrentPage = unified.currentPage
                     val unifiedFiltered = applyTypeAndYearFilters(latestUnifiedResults)
-                    if (!isSearching) {
+                    if (providersFinished) {
                         updateEmptyState(unifiedFiltered.size)
                     }
 
@@ -730,6 +809,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     }
 
                     submitList(newItems)
+                    maybeAutoLoadMore(unifiedFiltered.size)
                     //notifyDataSetChanged()
                 }
             } catch (e: Exception) {

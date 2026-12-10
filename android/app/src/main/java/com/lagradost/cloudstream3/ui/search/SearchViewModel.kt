@@ -49,6 +49,16 @@ class SearchViewModel : ViewModel() {
     /** Deduplicated, merged results across all repositories (each title only once). */
     val unifiedSearch: LiveData<ExpandableSearchList> get() = _unifiedSearch
 
+    private var finishedCounter = 0
+    private val _searchFinished: MutableLiveData<Int> = MutableLiveData(0)
+    /**
+     * Bumped exactly once per search generation, after every provider call in
+     * that generation has settled (or when the search is cancelled/cleared).
+     * Observers use this — not [searchResponse] posts — to decide that "zero
+     * results" is final and the empty state may be shown.
+     */
+    val searchFinished: LiveData<Int> get() = _searchFinished
+
     private val _currentSearch: MutableLiveData<Map<String, ExpandableSearchList>> =
         MutableLiveData()
     val currentSearch: LiveData<Map<String, ExpandableSearchList>> get() = _currentSearch
@@ -70,6 +80,11 @@ class SearchViewModel : ViewModel() {
      */
     private val expandableSearchesLock = Any()
 
+    private fun postSearchFinished() {
+        finishedCounter += 1
+        _searchFinished.postValue(finishedCounter)
+    }
+
     fun clearSearch() {
         val empty = ExpandableSearchList(emptyList(), 0, false)
         _searchResponse.postValue(Resource.Success(empty))
@@ -78,6 +93,7 @@ class SearchViewModel : ViewModel() {
         synchronized(expandableSearchesLock) {
             expandableSearches.clear()
         }
+        postSearchFinished()
     }
 
     var lastQuery: String? = null
@@ -386,6 +402,7 @@ class SearchViewModel : ViewModel() {
                 }
                 // immediate final flush; supersedes any pending debounced refresh
                 postUnified()
+                postSearchFinished()
             }
         }
 }

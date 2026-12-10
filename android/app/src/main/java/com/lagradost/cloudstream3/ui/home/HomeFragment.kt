@@ -75,7 +75,9 @@ import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.search.SearchUnifier
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.databinding.HomeHeroBannerBinding
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -1005,9 +1007,13 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         }*/
     }
 
-    /** Deterministic watch-status/bookmark id for a search card, matching the details page's LoadResponse.getId(). */
+    /**
+     * Deterministic watch-status/bookmark id for a search card, matching the details
+     * page's LoadResponse.getId(): prefer the provider-supplied id (URL-independent),
+     * fall back to a hash of the card url with the provider's mainUrl stripped.
+     */
     private fun heroWatchId(card: SearchResponse): Int {
-        return card.url
+        return card.id ?: card.url
             .replace(getApiFromNameNull(card.apiName)?.mainUrl ?: "", "")
             .replace("/", "")
             .hashCode()
@@ -1138,16 +1144,27 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         heroRotateJob?.cancel()
         if (heroItems.size <= 1) return
         heroRotateJob = viewLifecycleOwner.lifecycleScope.launch {
-            while (isActive) {
-                delay(6_500)
-                showHeroSlide((heroIndex + 1) % heroItems.size)
+            // Pause the carousel while the app is paused/stopped; resume on STARTED
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (isActive) {
+                    delay(6_500)
+                    showHeroSlide((heroIndex + 1) % heroItems.size)
+                }
             }
         }
     }
 
     private fun bindHero(items: List<SearchResponse>) {
         val hero = homeHeroBinding ?: return
-        heroItems = items.filter { !it.posterUrl.isNullOrBlank() }.distinctBy { it.url }.take(6)
+        // Only show poster-backed, deduplicated items. NSFW-typed items are
+        // excluded unless the user enabled NSFW in the home preference.
+        val includeNsfw = DataStoreHelper.homePreference.contains(TvType.NSFW)
+        heroItems = items.asSequence()
+            .filter { !it.posterUrl.isNullOrBlank() }
+            .filter { includeNsfw || it.type != TvType.NSFW }
+            .distinctBy { it.url }
+            .take(6)
+            .toList()
         if (heroItems.isEmpty() || isLayout(TV)) {
             unbindHero()
             return
@@ -1155,7 +1172,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         hero.homeHero.isVisible = true
         // Reserve room for the hero so the first row renders below it; with clipToPadding
         // rows clip at the padding edge and disappear under the hero as they scroll away
-        binding?.homeMasterRecycler?.setPadding(0, hero.homeHero.height.takeIf { it > 0 } ?: (330 * resources.displayMetrics.density).toInt(), 0, 0)
+        // hero_banner_height is a fixed dimen; reserve it directly so we never
+        // guess (and then correct) the measured height at runtime
+        binding?.homeMasterRecycler?.setPadding(0, resources.getDimensionPixelSize(R.dimen.hero_banner_height), 0, 0)
         showHeroSlide(0)
         restartHeroRotation()
     }

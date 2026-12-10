@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.ui.search
 
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.mvvm.logError
 import com.lagradost.nicehttp.NiceResponse
@@ -14,7 +15,8 @@ import kotlinx.serialization.Serializable
 object SearchSuggestionApi {
     private const val TMDB_API_URL = "https://api.themoviedb.org/3/search/multi"
     private const val TMDB_TRENDING_URL = "https://api.themoviedb.org/3/trending/all/week"
-    private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
+    // Provided from the build environment: TMDB_API_KEY env var, local.properties "tmdb.key", or a CI secret.
+    private val TMDB_API_KEY = BuildConfig.TMDB_API_KEY
     
     @Serializable
     data class TmdbSearchResult(
@@ -38,7 +40,7 @@ object SearchSuggestionApi {
      * @return List of suggestion strings, empty list on failure
      */
     suspend fun getSuggestions(query: String): List<String> {
-        if (query.isBlank() || query.length < 2) return emptyList()
+        if (query.isBlank() || query.length < 2 || TMDB_API_KEY.isBlank()) return emptyList()
         
         return try {
             val response = app.get(
@@ -58,11 +60,24 @@ object SearchSuggestionApi {
         }
     }
     
+    @Volatile
+    private var trendingCache: List<String>? = null
+
+    @Volatile
+    private var trendingCachedAt: Long = 0L
+
+    private const val TRENDING_TTL_MS = 12L * 60 * 60 * 1000
+
     /**
      * Fetches this week's trending movies/TV shows — used to seed "Trending" chips
-     * on the search screen when the query box is empty.
+     * on the search screen when the query box is empty. Memoized in-memory for 12h
+     * so re-opening the search screen doesn't fire another API call every time.
      */
     suspend fun getTrending(): List<String> {
+        if (TMDB_API_KEY.isBlank()) return emptyList()
+        trendingCache?.let { cached ->
+            if (System.currentTimeMillis() - trendingCachedAt < TRENDING_TTL_MS) return cached
+        }
         return try {
             val response = app.get(
                 TMDB_TRENDING_URL,
@@ -73,11 +88,16 @@ object SearchSuggestionApi {
                 cacheTime = 24 * 60  // 1 day
             )
             val parsed = response.parsed<TmdbSearchResult>()
-            parsed.results
+            val trending = parsed.results
                 ?.mapNotNull { it.title ?: it.name }
                 ?.distinct()
                 ?.take(8)
                 ?: emptyList()
+            if (trending.isNotEmpty()) {
+                trendingCache = trending
+                trendingCachedAt = System.currentTimeMillis()
+            }
+            trending
         } catch (e: Exception) {
             logError(e)
             emptyList()
