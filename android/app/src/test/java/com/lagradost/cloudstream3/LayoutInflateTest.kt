@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3
 import android.view.LayoutInflater
 import android.view.View
 import androidx.appcompat.view.ContextThemeWrapper
+import com.lagradost.cloudstream3.databinding.FragmentSearchBinding
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,6 +15,10 @@ import org.robolectric.annotation.Config
  * Inflates the key screens so a missing `layout_*` attribute (the class of bug that
  * crashed Search at startup) fails the unit-test step instead of crashing users.
  * The app theme is applied so `?attr/…` references resolve.
+ *
+ * The search fragment picks its layout per device class (phone vs TV) but binds
+ * both with the same generated `FragmentSearchBinding`, so both layouts must define
+ * the full id set — `tv binds phone binding` guards that contract.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -30,6 +35,25 @@ class LayoutInflateTest {
     @Test
     fun `fragment_search inflates`() {
         assertNotNull(inflate(R.layout.fragment_search))
+    }
+
+    @Test
+    fun `fragment_search_tv inflates`() {
+        assertNotNull(inflate(R.layout.fragment_search_tv))
+    }
+
+    @Test
+    fun `fragment_search_tv satisfies FragmentSearchBinding`() {
+        // Bind throws NPE for any id defined in fragment_search.xml that the
+        // TV layout does not provide — this is what breaks the leanback search.
+        val root = inflate(R.layout.fragment_search_tv)
+        FragmentSearchBinding.bind(root)
+    }
+
+    @Test
+    fun `fragment_search satisfies FragmentSearchBinding`() {
+        val root = inflate(R.layout.fragment_search)
+        FragmentSearchBinding.bind(root)
     }
 
     @Test
