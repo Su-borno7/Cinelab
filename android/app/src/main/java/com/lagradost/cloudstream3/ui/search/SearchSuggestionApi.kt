@@ -13,6 +13,7 @@ import kotlinx.serialization.Serializable
  */
 object SearchSuggestionApi {
     private const val TMDB_API_URL = "https://api.themoviedb.org/3/search/multi"
+    private const val TMDB_TRENDING_URL = "https://api.themoviedb.org/3/trending/all/week"
     private const val TMDB_API_KEY = "e6333b32409e02a4a6eba6fb7ff866bb"
     
     @Serializable
@@ -57,6 +58,32 @@ object SearchSuggestionApi {
         }
     }
     
+    /**
+     * Fetches this week's trending movies/TV shows — used to seed "Trending" chips
+     * on the search screen when the query box is empty.
+     */
+    suspend fun getTrending(): List<String> {
+        return try {
+            val response = app.get(
+                TMDB_TRENDING_URL,
+                params = mapOf(
+                    "api_key" to TMDB_API_KEY,
+                    "language" to "en-US"
+                ),
+                cacheTime = 24 * 60  // 1 day
+            )
+            val parsed = response.parsed<TmdbSearchResult>()
+            parsed.results
+                ?.mapNotNull { it.title ?: it.name }
+                ?.distinct()
+                ?.take(8)
+                ?: emptyList()
+        } catch (e: Exception) {
+            logError(e)
+            emptyList()
+        }
+    }
+
     /**
      * Parses the TMDB search response and extracts movie/TV show titles.
      * Filters to only include movies, TV shows, and anime.

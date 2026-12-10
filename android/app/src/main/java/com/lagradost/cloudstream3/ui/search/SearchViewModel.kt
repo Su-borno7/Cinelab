@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
+import com.lagradost.cloudstream3.utils.BanglishTransliterator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -127,7 +128,11 @@ class SearchViewModel : ViewModel() {
         
         suggestionJob = ioSafe {
             delay(300) // Debounce
-            val suggestions = SearchSuggestionApi.getSuggestions(query)
+            val suggestions = SearchSuggestionApi.getSuggestions(query).toMutableList()
+            // Offer the Bangla-script variant of romanized Bengali queries (Banglish)
+            BanglishTransliterator.transliterate(query)?.let { bangla ->
+                suggestions.add(0, BanglishTransliterator.suggestionLabel(bangla))
+            }
             _searchSuggestions.postValue(suggestions)
         }
     }

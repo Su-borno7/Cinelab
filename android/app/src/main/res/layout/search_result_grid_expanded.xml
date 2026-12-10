@@ -130,4 +130,42 @@
         android:textSize="13sp"
         tools:text="The Perfect Run\nThe Perfect Run" />
 
+    <LinearLayout
+        android:id="@+id/text_meta_row"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingBottom="2dp"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/text_year"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:textColor="@color/grayTextColor"
+            android:textSize="11sp"
+            tools:text="2021" />
+
+        <TextView
+            android:id="@+id/text_sources"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/hero_chip_bg"
+            android:gravity="center"
+            android:paddingStart="6dp"
+            android:paddingTop="1dp"
+            android:paddingEnd="6dp"
+            android:paddingBottom="1dp"
+            android:textColor="@color/white"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            tools:text="3 sources" />
+    </LinearLayout>
+
 </LinearLayout>

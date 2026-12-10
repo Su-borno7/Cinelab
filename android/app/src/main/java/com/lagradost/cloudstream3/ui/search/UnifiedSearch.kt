@@ -11,6 +11,7 @@ import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.TvType
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import com.lagradost.cloudstream3.utils.Levenshtein
 import java.text.Normalizer
 import java.util.Locale
 
@@ -360,14 +361,31 @@ object SearchUnifier {
     )
 
     /**
+     * Fuzzy token match with typo tolerance: exact match, substring containment
+     * (e.g. "interstell" in "interstellar"), or a high Levenshtein similarity for
+     * tokens of at least four characters (e.g. "intersteller" ~ "interstellar").
+     */
+    private fun tokenFuzzyMatch(queryToken: String, titleToken: String): Boolean {
+        if (queryToken == titleToken) return true
+        if (queryToken.length >= 4 && titleToken.contains(queryToken)) return true
+        if (queryToken.length >= 4 && titleToken.length >= 4 &&
+            Levenshtein.partialRatio(queryToken, titleToken) >= 78
+        ) {
+            return true
+        }
+        return false
+    }
+
+    /**
      * Scores how well [title] matches [query]; higher wins. Comparisons run on
      * normalized strings so Bengali/Japanese/Arabic queries match the same way
      * Latin ones do:
      *  - exact normalized match: 1000
      *  - normalized query is a word-bounded prefix of the title: 850
      *  - normalized query appears as a substring of the title: 700
-     *  - otherwise: fraction of query tokens present as whole title tokens
-     *    scaled to 600, minus a small penalty for longer titles.
+     *  - otherwise: fraction of query tokens present as (nearly) whole title
+     *    tokens scaled to 600, minus a small penalty for longer titles.
+     *    Token comparison is typo tolerant (fuzzy).
      */
     fun relevanceScore(query: String, title: String): Int {
         val nq = normalizeTitle(query)
@@ -379,9 +397,13 @@ object SearchUnifier {
         val qTokens = nq.split(' ').filter { it.isNotEmpty() }
         if (qTokens.isEmpty()) return 0
         val tTokens = nt.split(' ').filter { it.isNotEmpty() }.toSet()
-        val matched = qTokens.count { it in tTokens }
-        if (matched == 0) return 0
-        val coverage = matched.toFloat() / qTokens.size
+        // Score each query token individually so one fuzzy miss doesn't zero the rest
+        var coverage = 0f
+        for (qt in qTokens) {
+            if (tTokens.any { tokenFuzzyMatch(qt, it) }) coverage += 1f
+        }
+        if (coverage == 0f) return 0
+        coverage /= qTokens.size
         val lengthPenalty = (tTokens.size - qTokens.size).coerceAtLeast(0)
         return (coverage * 600 - lengthPenalty).toInt().coerceAtLeast(1)
     }

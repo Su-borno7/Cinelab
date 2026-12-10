@@ -73,6 +73,10 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
 import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.Coroutines.main
+import com.lagradost.cloudstream3.utils.BanglishTransliterator
+import android.widget.LinearLayout
+import androidx.core.view.isGone
+import androidx.core.content.ContextCompat
 import com.lagradost.cloudstream3.utils.DataStoreHelper
 import com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount
 import com.lagradost.cloudstream3.utils.SubtitleHelper
@@ -141,6 +145,151 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         return super.onCreateView(inflater, container, savedInstanceState)
     }
 
+    private fun applyTypeAndYearFilters(list: List<SearchResponse>): List<SearchResponse> {
+        if (selectedTypeFilters.isEmpty() && selectedYear == null) return list
+        return list.filter { item ->
+            val typeOk = selectedTypeFilters.isEmpty() || item.type in selectedTypeFilters
+            val yearOk = selectedYear == null || SearchUnifier.yearOf(item) == selectedYear
+            typeOk && yearOk
+        }
+    }
+
+    private fun updateEmptyState(size: Int) {
+        val binding = binding ?: return
+        val hasQuery = !lastSubmittedQuery.isNullOrBlank()
+        val showEmpty = hasQuery && size == 0
+        binding.searchEmptyState.isVisible = showEmpty
+        binding.searchShimmer.isGone = true
+        if (showEmpty) {
+            binding.searchMasterRecycler.isVisible = false
+            binding.searchAutofitResults.isVisible = false
+        } else if (hasQuery) {
+            binding.searchMasterRecycler.isVisible = useMasterRowStored
+            binding.searchAutofitResults.isVisible = !useMasterRowStored
+        }
+    }
+
+    private fun reapplyFilters() {
+        val binding = binding ?: return
+        if (useMasterRowStored) {
+            val filtered = applyTypeAndYearFilters(latestUnifiedResults)
+            val newItems = if (filtered.isEmpty()) {
+                emptyList()
+            } else {
+                listOf(
+                    HomeViewModel.ExpandableHomepageList(
+                        HomePageList(UNIFIED_ROW_NAME, filtered),
+                        latestUnifiedCurrentPage,
+                        unifiedHasNext
+                    )
+                )
+            }
+            masterAdapterRef?.submitList(newItems)
+            updateEmptyState(filtered.size)
+        } else {
+            val filtered = applyTypeAndYearFilters(latestAutofitResults)
+            (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(filtered)
+            updateEmptyState(filtered.size)
+        }
+    }
+
+    private fun addQueryChip(parent: LinearLayout, label: String, onClick: (String) -> Unit) {
+        val ctx = parent.context
+        val density = ctx.resources.displayMetrics.density
+        val text = android.widget.TextView(ctx).apply {
+            this.text = label
+            textSize = 13f
+            maxLines = 1
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = (240 * density).toInt()
+            setTextColor(ContextCompat.getColor(ctx, R.color.white))
+            setBackgroundResource(R.drawable.hero_chip_bg)
+            val padH = (12 * density).toInt()
+            val padV = (6 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+            setOnClickListener { onClick(label) }
+        }
+        val lp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        )
+        lp.marginEnd = (6 * density).toInt()
+        parent.addView(text, lp)
+    }
+
+    private fun submitQueryChip(query: String) {
+        binding?.mainSearch?.setQuery(query, true)
+    }
+
+    private fun refreshRecentChipRow(list: List<SearchHistoryItem>) {
+        val binding = binding ?: return
+        val container = binding.searchRecentChips
+        container.removeAllViews()
+        val recents = list.asSequence()
+            .map { it.searchText }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(8)
+            .toList()
+        for (name in recents) addQueryChip(container, name) { submitQueryChip(it) }
+        val show = recents.isNotEmpty() && binding.mainSearch.query.isNullOrBlank()
+        binding.searchRecentRow.isVisible = show
+        binding.searchRecentLabel.isVisible = recents.isNotEmpty()
+    }
+
+    private fun refreshTrendingChipRow(trending: List<String>) {
+        val binding = binding ?: return
+        val container = binding.searchTrendingChips
+        container.removeAllViews()
+        for (name in trending.take(8)) addQueryChip(container, name) { submitQueryChip(it) }
+        val show = trending.isNotEmpty()
+        binding.searchTrendingLabel.isVisible = show
+        binding.searchTrendingScroll.isVisible = show
+    }
+
+    private fun wireResultFilterChips(binding: FragmentSearchBinding) {
+        fun onTypeChanged() {
+            selectedTypeFilters.clear()
+            if (binding.chipFilterMovies.isChecked) selectedTypeFilters += TvType.Movie
+            if (binding.chipFilterSeries.isChecked) selectedTypeFilters += TvType.TvSeries
+            if (binding.chipFilterAnime.isChecked) {
+                selectedTypeFilters += TvType.Anime
+                selectedTypeFilters += TvType.OVA
+                selectedTypeFilters += TvType.AnimeMovie
+            }
+            reapplyFilters()
+        }
+        binding.chipFilterMovies.setOnCheckedChangeListener { _, _ -> onTypeChanged() }
+        binding.chipFilterSeries.setOnCheckedChangeListener { _, _ -> onTypeChanged() }
+        binding.chipFilterAnime.setOnCheckedChangeListener { _, _ -> onTypeChanged() }
+        binding.chipFilterYear.setOnClickListener { showYearPickerDialog() }
+        binding.searchEmptyRetry.setOnClickListener {
+            lastSubmittedQuery?.let { q -> search(q) }
+        }
+    }
+
+    private fun showYearPickerDialog() {
+        val years = (latestUnifiedResults + latestAutofitResults)
+            .mapNotNull { SearchUnifier.yearOf(it) }
+            .distinct()
+            .sortedDescending()
+            .take(20)
+        if (years.isEmpty()) {
+            showToast(R.string.no_years_toast)
+            return
+        }
+        val items = arrayOf(getString(R.string.year_any)) + years.map { it.toString() }
+        AlertDialog.Builder(requireContext())
+            .setTitle(getString(R.string.year))
+            .setItems(items) { _, which ->
+                selectedYear = years.getOrNull(which - 1)
+                binding?.chipFilterYear?.text = selectedYear?.toString() ?: getString(R.string.year)
+                reapplyFilters()
+            }
+            .show()
+    }
+
     override fun onDestroyView() {
         hideKeyboard()
         bottomSheetDialog?.ownHide()
@@ -164,6 +313,17 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private var unifiedHasNext: Boolean = false
 
+    private var lastSubmittedQuery: String? = null
+    private var isSearching: Boolean = false
+    private var useMasterRowStored: Boolean = false
+    private val selectedTypeFilters = mutableSetOf<TvType>()
+    private var selectedYear: Int? = null
+    private var latestAutofitResults: List<SearchResponse> = emptyList()
+    private var latestUnifiedResults: List<SearchResponse> = emptyList()
+    private var latestUnifiedCurrentPage: Int = 0
+    private var masterAdapterRef: ParentItemAdapter? = null
+    private var trendingFetched: Boolean = false
+
     /**
      * Will filter all providers by preferred media and selectedSearchTypes.
      * If that results in no available providers then only filter
@@ -171,6 +331,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
      **/
     fun search(query: String?) {
         if (query == null) return
+        lastSubmittedQuery = query
+        isSearching = true
+        binding?.searchEmptyState?.isGone = true
+        binding?.searchRecentRow?.isGone = true
         searchViewModel.clearSuggestions()
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
@@ -427,6 +591,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         val settingsManager = context?.let { PreferenceManager.getDefaultSharedPreferences(it) }
         val isAdvancedSearch = settingsManager?.getBoolean("advanced_search", true) ?: true
         val useMasterRow = isAdvancedSearch && !isLayout(PHONE)
+        useMasterRowStored = useMasterRow
         val isSearchSuggestionsEnabled = settingsManager?.getBoolean("search_suggestions_enabled", true) ?: true
 
         selectedSearchTypes = DataStoreHelper.searchPreferenceTags.toMutableList()
@@ -461,6 +626,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             override fun onQueryTextChange(newText: String): Boolean {
                 //searchViewModel.quickSearch(newText)
                 val showHistory = newText.isBlank()
+                binding.searchShimmer.isGone = true
+                binding.searchEmptyState.isGone = true
                 if (showHistory) {
                     searchViewModel.clearSearch()
                     searchViewModel.updateHistory()
@@ -475,6 +642,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     searchHistoryRecycler.isVisible = showHistory
                     searchMasterRecycler.isVisible = !showHistory && useMasterRow
                     searchAutofitResults.isVisible = !showHistory && !useMasterRow
+                    searchRecentRow.isVisible = showHistory && searchRecentChips.childCount > 0
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
                 }
@@ -488,23 +656,43 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 is Resource.Success -> {
                     it.value.let { data ->
                         unifiedHasNext = data.hasNext
-                        (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(
+                        latestAutofitResults =
                             context?.filterSearchResultByFilmQuality(data.list) ?: data.list
-                        )
+                        val filtered = applyTypeAndYearFilters(latestAutofitResults)
+                        (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(filtered)
+                        if (useMasterRowStored) {
+                            // unified grid drives its own update below
+                        } else {
+                            updateEmptyState(filtered.size)
+                        }
                     }
+                    isSearching = false
                     searchExitIcon?.alpha = 1f
                     binding.searchLoadingBar.alpha = 0f
+                    binding.searchShimmer.isGone = true
                 }
 
                 is Resource.Failure -> {
                     // Toast.makeText(activity, "Server error", Toast.LENGTH_LONG).show()
+                    isSearching = false
                     searchExitIcon?.alpha = 1f
                     binding.searchLoadingBar.alpha = 0f
+                    binding.searchShimmer.isGone = true
                 }
 
                 is Resource.Loading -> {
+                    isSearching = true
                     searchExitIcon?.alpha = 0f
-                    binding.searchLoadingBar.alpha = 1f
+                    binding.searchLoadingBar.alpha = 0f
+                    binding.apply {
+                        searchShimmer.isVisible = true
+                        searchHistoryRecycler.isVisible = false
+                        searchMasterRecycler.isVisible = false
+                        searchAutofitResults.isVisible = false
+                        searchEmptyState.isVisible = false
+                        searchRecentRow.isVisible = false
+                        searchSuggestionsRecycler.isVisible = false
+                    }
                 }
             }
         }
@@ -518,8 +706,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 listLock.lock()
 
                 (binding.searchMasterRecycler.adapter as? ParentItemAdapter)?.apply {
-                    val unifiedFiltered = context?.filterSearchResultByFilmQuality(unified.list)
+                    latestUnifiedResults = context?.filterSearchResultByFilmQuality(unified.list)
                         ?: unified.list
+                    latestUnifiedCurrentPage = unified.currentPage
+                    val unifiedFiltered = applyTypeAndYearFilters(latestUnifiedResults)
+                    if (!isSearching) {
+                        updateEmptyState(unifiedFiltered.size)
+                    }
 
                     val newItems = if (unifiedFiltered.isEmpty()) {
                         emptyList()
@@ -571,6 +764,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     else searchViewModel.expandAndReturn(name)
                 }
             })
+
+        masterAdapterRef = masterAdapter
+
+        wireResultFilterChips(binding)
 
         val historyAdapter = SearchHistoryAdaptor { click ->
             val searchItem = click.item
@@ -634,12 +831,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             when (callback.clickAction) {
                 SEARCH_SUGGESTION_CLICK -> {
                     // Search directly
-                    binding.mainSearch.setQuery(callback.suggestion, true)
+                    binding.mainSearch.setQuery(BanglishTransliterator.unwrap(callback.suggestion), true)
                     searchViewModel.clearSuggestions()
                 }
                 SEARCH_SUGGESTION_FILL -> {
                     // Fill the search box without searching
-                    binding.mainSearch.setQuery(callback.suggestion, false)
+                    binding.mainSearch.setQuery(BanglishTransliterator.unwrap(callback.suggestion), false)
                 }
                 SEARCH_SUGGESTION_CLEAR -> {
                     // Clear suggestions (from footer button)
@@ -690,6 +887,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (list.isNotEmpty()) {
                 binding.searchHistoryRecycler.scrollToPosition(0)
             }
+            refreshRecentChipRow(list)
         }
 
         // Observe search suggestions
@@ -712,6 +910,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     // Detach back button callback when no suggestions
                     activity?.detachBackPressedCallback("SearchFragment")
                 }
+            }
+        }
+
+        if (!trendingFetched) {
+            trendingFetched = true
+            ioSafe {
+                val trending = SearchSuggestionApi.getTrending()
+                main { refreshTrendingChipRow(trending) }
             }
         }
 

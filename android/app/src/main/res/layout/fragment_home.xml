@@ -237,4 +237,7 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:visibility="gone" />
+
+    <!-- Hero banner paints above the master recycler; first rows reserve space via paddingTop -->
+    <include layout="@layout/home_hero_banner" />
 </FrameLayout>

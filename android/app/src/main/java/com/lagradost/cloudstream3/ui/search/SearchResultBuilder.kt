@@ -19,6 +19,7 @@ import com.lagradost.cloudstream3.SearchQuality
 import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.isMovieType
 import com.lagradost.cloudstream3.syncproviders.SyncAPI
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.getNameFull
@@ -62,6 +63,9 @@ object SearchResultBuilder {
 
         val textQuality: TextView? = itemView.findViewById(R.id.text_quality)
         val shadow: View? = itemView.findViewById(R.id.title_shadow)
+        val metaRow: View? = itemView.findViewById(R.id.text_meta_row)
+        val textYear: TextView? = itemView.findViewById(R.id.text_year)
+        val textSources: TextView? = itemView.findViewById(R.id.text_sources)
 
         val bg: CardView = itemView.findViewById(R.id.background_card)
 
@@ -73,6 +77,9 @@ object SearchResultBuilder {
 
         bar?.isVisible = false
         playImg?.isVisible = false
+        metaRow?.isVisible = false
+        textYear?.isVisible = true
+        textSources?.isVisible = false
         textIsDub?.isVisible = false
         textIsSub?.isVisible = false
         textFlag?.isVisible = false
@@ -129,10 +136,27 @@ object SearchResultBuilder {
             textQuality?.isVisible = false
         }
 
+        val year = SearchUnifier.yearOf(card)
+        val unifiedSources = (card as? UnifiedSearchResponse)?.sources
+        val showMeta = year != null || (unifiedSources?.size ?: 0) >= 2
+        if (showMeta) {
+            metaRow?.isVisible = true
+            textYear?.apply {
+                text = year?.toString().orEmpty()
+                isVisible = year != null
+            }
+            textSources?.apply {
+                val n = unifiedSources?.size ?: 0
+                text = itemView.context.resources.getString(R.string.sources_count_format, n)
+                isVisible = n >= 2
+            }
+        }
+
         cardText?.text = card.name
         cardText?.isVisible = showTitle
         cardView.isVisible = true
         if (!card.posterUrl.isNullOrEmpty()) {
+            // Global ImageLoader crossfades in at 200ms — posters fade in on load
             cardView.loadImage(card.posterUrl, card.posterHeaders) {
                 error { getImageFromDrawable(itemView.context, R.drawable.default_cover) }
             }

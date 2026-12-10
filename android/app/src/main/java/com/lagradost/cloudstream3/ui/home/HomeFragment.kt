@@ -69,6 +69,16 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.getApiProviderLangSettin
 import com.lagradost.cloudstream3.utils.AppContextUtils.isNetworkAvailable
 import com.lagradost.cloudstream3.utils.AppContextUtils.isRecyclerScrollable
 import com.lagradost.cloudstream3.utils.AppContextUtils.loadSearchResult
+import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
+import com.lagradost.cloudstream3.ui.WatchType
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
+import com.lagradost.cloudstream3.APIHolder.unixTimeMS
+import com.lagradost.cloudstream3.databinding.HomeHeroBannerBinding
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import com.lagradost.cloudstream3.utils.AppContextUtils.openBrowser
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownHide
 import com.lagradost.cloudstream3.utils.AppContextUtils.ownShow
@@ -93,6 +103,12 @@ private const val TAG = "HomeFragment"
 class HomeFragment : BaseFragment<FragmentHomeBinding>(
     BindingCreator.Bind(FragmentHomeBinding::bind)
 ) {
+    /** Hero banner state — lives for the fragment view's lifetime. */
+    private var homeHeroBinding: HomeHeroBannerBinding? = null
+    private var heroItems: List<SearchResponse> = emptyList()
+    private var heroIndex = 0
+    private var heroRotateJob: Job? = null
+
     companion object {
         // Used for configuration changed events to fix any popups that are not attached to a fragment
         val configEvent = EmptyEvent()
@@ -614,6 +630,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     }
 
     override fun onDestroyView() {
+        unbindHero()
+        homeHeroBinding = null
         (activity as? ComponentActivity)?.detachBackPressedCallback("HomeFragment_BackPress")
         bottomSheetDialog?.ownHide()
         super.onDestroyView()
@@ -674,6 +692,10 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
 
     @SuppressLint("SetTextI18n")
     override fun onBindingCreated(binding: FragmentHomeBinding) {
+        homeHeroBinding = HomeHeroBannerBinding.bind(binding.root.findViewById(R.id.home_hero))
+        if (isLayout(TV)) {
+            homeHeroBinding?.homeHero?.visibility = View.GONE
+        }
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)
@@ -849,6 +871,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         })
 
                         saveHomepageToTV(d)
+                        bindHero(d.values.flatMap { it.list.list })
 
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = false
@@ -891,6 +914,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = true
                         homeMasterRecycler.isInvisible = true
+                        unbindHero()
 
                         // Based on the upstream project's PR #1438
                         val hasNoNetworkConnection = context?.isNetworkAvailable() == false
@@ -920,6 +944,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                     }
 
                     is Resource.Loading -> {
+                        unbindHero()
                         homeLoadingShimmer.startShimmer()
                         homeLoading.isVisible = true
                         homeLoadingError.isVisible = false
@@ -977,6 +1002,169 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 break
             }
         }*/
+    }
+
+    /** Deterministic watch-status/bookmark id for a search card, matching the details page's LoadResponse.getId(). */
+    private fun heroWatchId(card: SearchResponse): Int {
+        return card.url
+            .replace(getApiFromNameNull(card.apiName)?.mainUrl ?: "", "")
+            .replace("/", "")
+            .hashCode()
+    }
+
+    /** Toggle the hero item in the local watchlist (PLANTOWATCH bucket), mirroring the result-page bookmark button. */
+    private fun toggleHeroWatchList(item: SearchResponse): Boolean {
+        val id = heroWatchId(item)
+        val existing = DataStoreHelper.getBookmarkedData(id)
+        if (existing != null && DataStoreHelper.getResultWatchState(id) != WatchType.NONE) {
+            // setResultWatchState(NONE) clears the watch-state key and the bookmark together
+            DataStoreHelper.setResultWatchState(id, WatchType.NONE.internalId)
+            MainActivity.bookmarksUpdatedEvent(true)
+            MainActivity.reloadLibraryEvent(true)
+            return false
+        }
+        DataStoreHelper.setResultWatchState(id, WatchType.PLANTOWATCH.internalId)
+        DataStoreHelper.setBookmarkedData(
+            id,
+            DataStoreHelper.BookmarkedData(
+                existing?.bookmarkedTime ?: unixTimeMS,
+                id,
+                unixTimeMS,
+                item.name,
+                item.url,
+                item.apiName,
+                item.type,
+                item.posterUrl,
+                SearchUnifier.yearOf(item),
+                null,
+                posterHeaders = item.posterHeaders,
+                score = item.score,
+            )
+        )
+        MainActivity.bookmarksUpdatedEvent(true)
+        MainActivity.reloadLibraryEvent(true)
+        return true
+    }
+
+    private fun heroIsWatchListed(item: SearchResponse): Boolean {
+        val id = heroWatchId(item)
+        return DataStoreHelper.getBookmarkedData(id) != null && DataStoreHelper.getResultWatchState(id) != WatchType.NONE
+    }
+
+    private fun heroTypeStringRes(type: TvType?): Int? = when (type) {
+        TvType.Movie -> R.string.movies_singular
+        TvType.TvSeries -> R.string.tv_series_singular
+        TvType.Anime -> R.string.anime_singular
+        TvType.OVA -> R.string.ova_singular
+        TvType.AnimeMovie -> R.string.movies_singular
+        TvType.Cartoon -> R.string.cartoons_singular
+        TvType.Documentary -> R.string.documentaries_singular
+        TvType.AsianDrama -> R.string.asian_drama_singular
+        TvType.Live -> R.string.live_singular
+        TvType.Music -> R.string.music_singular
+        TvType.AudioBook -> R.string.audio_book_singular
+        TvType.Podcast -> R.string.podcast_singular
+        TvType.Video -> R.string.video_singular
+        TvType.CustomMedia -> R.string.custom_media_singular
+        TvType.Torrent -> R.string.torrent_singular
+        TvType.Others -> R.string.other_singular
+        TvType.NSFW -> R.string.nsfw_singular
+        else -> null
+    }
+
+    private fun updateHeroDots() {
+        val dots = homeHeroBinding?.homeHeroDots ?: return
+        dots.removeAllViews()
+        val density = dots.context.resources.displayMetrics.density
+        val dotSize = (7 * density).toInt()
+        val dotMargin = (3 * density).toInt()
+        for (i in heroItems.indices) {
+            val dot = View(dots.context)
+            dot.background = dots.context.getDrawable(R.drawable.hero_dot)
+            dot.alpha = if (i == heroIndex) 1f else 0.3f
+            val lp = android.widget.LinearLayout.LayoutParams(dotSize, dotSize)
+            lp.marginStart = dotMargin
+            dot.layoutParams = lp
+            dot.setOnClickListener {
+                showHeroSlide(i)
+                restartHeroRotation()
+            }
+            dots.addView(dot)
+        }
+    }
+
+    private fun showHeroSlide(index: Int) {
+        val hero = homeHeroBinding ?: return
+        val item = heroItems.getOrNull(index) ?: return
+        heroIndex = index
+        // Fade-through transition, short and quick
+        hero.homeHeroContent.animate().alpha(0f).setDuration(120).withEndAction {
+            hero.homeHeroPoster.loadImage(item.posterUrl, item.posterHeaders)
+            hero.homeHeroTitle.text = item.name
+            heroTypeStringRes(item.type)?.let { res ->
+                hero.homeHeroChipType.setText(res)
+                hero.homeHeroChipType.isVisible = true
+            } ?: run {
+                hero.homeHeroChipType.isVisible = false
+            }
+            val year = SearchUnifier.yearOf(item)
+            hero.homeHeroChipYear.text = year?.toString() ?: ""
+            hero.homeHeroChipYear.isVisible = year != null
+            val rating = item.score?.toStringNull(0.1, 10, 1)
+            hero.homeHeroChipRating.text = rating?.let { "★ $it" } ?: ""
+            hero.homeHeroChipRating.isVisible = rating != null
+            hero.homeHeroMyList.setIconResource(
+                if (heroIsWatchListed(item)) R.drawable.ic_baseline_bookmark_24 else R.drawable.ic_baseline_bookmark_border_24
+            )
+            hero.homeHeroPlay.setOnClickListener { activity?.loadSearchResult(item) }
+            hero.homeHeroMyList.setOnClickListener {
+                val listed = toggleHeroWatchList(item)
+                hero.homeHeroMyList.setIconResource(
+                    if (listed) R.drawable.ic_baseline_bookmark_24 else R.drawable.ic_baseline_bookmark_border_24
+                )
+                context?.let { ctx ->
+                    showToast(
+                        if (listed) ctx.getString(R.string.my_list_added) else ctx.getString(R.string.my_list_removed)
+                    )
+                }
+            }
+            updateHeroDots()
+            hero.homeHeroContent.animate().alpha(1f).setDuration(140).start()
+        }.start()
+    }
+
+    private fun restartHeroRotation() {
+        heroRotateJob?.cancel()
+        if (heroItems.size <= 1) return
+        heroRotateJob = viewLifecycleOwner.lifecycleScope.launch {
+            while (isActive) {
+                delay(6_500)
+                showHeroSlide((heroIndex + 1) % heroItems.size)
+            }
+        }
+    }
+
+    private fun bindHero(items: List<SearchResponse>) {
+        val hero = homeHeroBinding ?: return
+        heroItems = items.filter { !it.posterUrl.isNullOrBlank() }.distinctBy { it.url }.take(6)
+        if (heroItems.isEmpty() || isLayout(TV)) {
+            unbindHero()
+            return
+        }
+        hero.homeHero.isVisible = true
+        // Reserve room for the hero so the first row renders below it; with clipToPadding
+        // rows clip at the padding edge and disappear under the hero as they scroll away
+        binding?.homeMasterRecycler?.setPadding(0, hero.homeHero.height.takeIf { it > 0 } ?: (330 * resources.displayMetrics.density).toInt(), 0, 0)
+        showHeroSlide(0)
+        restartHeroRotation()
+    }
+
+    private fun unbindHero() {
+        heroRotateJob?.cancel()
+        heroRotateJob = null
+        heroItems = emptyList()
+        homeHeroBinding?.homeHero?.isGone = true
+        binding?.homeMasterRecycler?.setPadding(0, 0, 0, 0)
     }
 
     private fun updateTvRailFocus() {
