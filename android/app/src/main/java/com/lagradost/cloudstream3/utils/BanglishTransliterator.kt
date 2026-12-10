@@ -142,6 +142,11 @@ object BanglishTransliterator {
         "lathi" to "লাঠি",
     )
 
+    // Exact romanizations that are also common English / Hindi words. They may
+    // contribute to a multi-token majority, but must never trigger a suggestion
+    // on their own ("ma" is the English word, not মা, on its own).
+    private val COMMON_SHORT_TOKENS = setOf("ma", "ek", "gan", "nil", "lal")
+
 
     /**
      * Transliterates a free-text [query] into Bangla script where known.
@@ -159,7 +164,7 @@ object BanglishTransliterator {
         var matched = 0
         var considered = 0
         val out = StringBuilder()
-        val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val tokens = normalized.split(Regex("\s+")).filter { it.isNotEmpty() }
         for ((i, token) in tokens.withIndex()) {
             // Pure numbers are neutral: they count toward neither matched nor considered
             if (token.all { it.isDigit() }) {
@@ -180,8 +185,13 @@ object BanglishTransliterator {
         if (matched == 0) return null
         // Only offer the Bangla variant when it covers most of what the user typed;
         // a query like "ek tha tiger" (1 of 3 tokens) must not become "এক tha tiger".
-        // Single-token queries need that token to map exactly.
-        val accepted = if (considered == 1) matched == 1 else matched * 2 > considered
+        // A single-token query needs that token to map exactly — and a short token
+        // that is also a common English/Hindi word never triggers on its own.
+        val accepted = if (considered == 1) {
+            matched == 1 && tokens.none { it in COMMON_SHORT_TOKENS }
+        } else {
+            matched * 2 > considered
+        }
         if (!accepted) return null
         return out.toString()
     }

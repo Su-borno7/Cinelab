@@ -294,7 +294,7 @@ fun LoadResponse.toResultData(repo: APIRepository): ResultData {
         posterImage = posterUrl ?: backgroundPosterUrl,
         posterHeaders = posterHeaders,
         posterBackgroundImage = backgroundPosterUrl ?: posterUrl,
-        titleText = txt(name),
+        titleText = txt(SearchUnifier.cleanDisplayTitle(name)),
         url = url,
         tags = tags ?: emptyList(),
         comingSoon = comingSoon,

@@ -153,7 +153,7 @@ object SearchResultBuilder {
             }
         }
 
-        cardText?.text = card.name
+        cardText?.text = SearchUnifier.cleanDisplayTitle(card.name)
         cardText?.isVisible = showTitle
         cardView.isVisible = true
         if (!card.posterUrl.isNullOrEmpty()) {

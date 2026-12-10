@@ -1356,7 +1356,8 @@ open class ResultFragmentPhone : BaseFragment<FragmentResultSwipeBinding>(
 
         observe(viewModel.watchStatus) { watchType ->
             binding.resultBookmarkFab.apply {
-                setText(watchType.stringRes)
+                // The unlabeled state is "not in any list" — invite adding instead of showing "None"
+                setText(if (watchType == WatchType.NONE) R.string.my_list else watchType.stringRes)
                 if (watchType == WatchType.NONE) {
                     context?.colorFromAttribute(R.attr.white)
                 } else {

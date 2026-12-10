@@ -1139,7 +1139,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Fade-through transition, short and quick
         hero.homeHeroContent.animate().alpha(0f).setDuration(120).withEndAction {
             hero.homeHeroPoster.loadImage(item.posterUrl, item.posterHeaders)
-            hero.homeHeroTitle.text = SearchUnifier.cleanReleaseTitle(item.name)
+            hero.homeHeroTitle.text = SearchUnifier.cleanDisplayTitle(item.name)
             if (heroTypeIsReliable(item)) {
                 heroTypeStringRes(item.type)?.let { res ->
                     hero.homeHeroChipType.setText(res)
@@ -1208,12 +1208,20 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             val votes = typeVotes.getOrPut(key) { HashMap() }
             votes[type] = (votes[type] ?: 0) + 1
         }
-        heroItems = items.asSequence()
+        val newHeroItems = items.asSequence()
             .filter { !it.posterUrl.isNullOrBlank() }
             .filter { includeNsfw || it.type != TvType.NSFW }
             .distinctBy { it.url }
             .take(6)
             .toList()
+        // A Resource.Success fires on every refresh, not only when content changes;
+        // keep the current slide when the list is identical
+        val listUnchanged = heroItems.isNotEmpty() &&
+            newHeroItems.size == heroItems.size &&
+            newHeroItems.zip(heroItems).all { (a, b) ->
+                a.url == b.url && a.name == b.name && a.posterUrl == b.posterUrl && a.type == b.type
+            }
+        heroItems = newHeroItems
         heroTypeReliableUrls = heroItems.filter { e ->
             val type = e.type ?: return@filter false
             val votes = typeVotes[SearchUnifier.normalizeTitle(e.name)] ?: return@filter false
@@ -1228,13 +1236,35 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         hero.homeHero.isVisible = true
         // Tell the preview header to stay hidden while the hero owns the top slot
         homeViewModel.setPreviewSuppressed(true)
-        // Reserve room for the hero so the first row renders below it; with clipToPadding
-        // rows clip at the padding edge and disappear under the hero as they scroll away
-        // hero_banner_height is a fixed dimen; reserve it directly so we never
-        // guess (and then correct) the measured height at runtime
-        binding?.homeMasterRecycler?.setPadding(0, resources.getDimensionPixelSize(R.dimen.hero_banner_height), 0, 0)
+        applyHeroTopPadding()
+        if (listUnchanged) {
+            // Rebind the current slide but never yank the user back to the first one
+            showHeroSlide(heroIndex.coerceIn(0, heroItems.lastIndex))
+            return
+        }
         showHeroSlide(0)
         restartHeroRotation()
+    }
+
+    /**
+     * Reserve room for the hero so the first row renders below it; with clipToPadding
+     * rows clip at the padding edge and disappear under the hero as they scroll away.
+     * Re-apply the padding with the hero's real height once it is laid out (large
+     * font sizes can push the measured height past the fixed dimen).
+     */
+    private fun applyHeroTopPadding() {
+        val hero = homeHeroBinding ?: return
+        binding?.homeMasterRecycler?.setPadding(
+            0,
+            resources.getDimensionPixelSize(R.dimen.hero_banner_height),
+            0,
+            0,
+        )
+        hero.homeHero.doOnLayout { view ->
+            if (view.height > 0) {
+                binding?.homeMasterRecycler?.setPadding(0, view.height, 0, 0)
+            }
+        }
     }
 
     private fun unbindHero() {

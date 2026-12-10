@@ -26,6 +26,45 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # full history + tags for the versionCode comparison
+
+      # Fail fast when the tag disagrees with the app's declared version,
+      # otherwise the update prompt fires forever for an update that never lands.
+      - name: Verify tag matches app version
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ! "$TAG" =~ ^android-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+            echo "::error::Release tags must look like android-vX.Y.Z (got '$TAG')"
+            exit 1
+          fi
+          VERSION="${BASH_REMATCH[1]}"
+          TOML="android/gradle/libs.versions.toml"
+          TOML_VERSION=$(grep -E '^versionName\s*=' "$TOML" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          TOML_CODE=$(grep -E '^versionCode\s*=' "$TOML" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "Tag version: $VERSION; versionName: $TOML_VERSION; versionCode: $TOML_CODE"
+          if [ "$VERSION" != "$TOML_VERSION" ]; then
+            echo "::error::Tag $TAG does not match versionName '$TOML_VERSION' in $TOML. Bump versionName and versionCode in $TOML, commit, then tag android-v$TOML_VERSION."
+            exit 1
+          fi
+          PREV_TAG=$(git for-each-ref --sort=-creatordate --format='%(refname:short)' 'refs/tags/android-v*' | grep -vx "$TAG" | head -1 || true)
+          if [ -z "$PREV_TAG" ]; then
+            echo "No previous android-v* tag found; skipping versionCode comparison."
+            exit 0
+          fi
+          PREV_CODE=$(git show "$PREV_TAG:android/gradle/libs.versions.toml" 2>/dev/null | grep -E '^versionCode\s*=' | head -1 | sed -E 's/.*"([^"]+)".*/\1/' || true)
+          if [ -z "$PREV_CODE" ]; then
+            echo "::warning::Could not read versionCode from $PREV_TAG; skipping versionCode comparison."
+            exit 0
+          fi
+          if [ "$TOML_CODE" -le "$PREV_CODE" ]; then
+            echo "::error::versionCode $TOML_CODE is not greater than $PREV_CODE from tag $PREV_TAG. Bump versionCode in $TOML and commit before tagging."
+            exit 1
+          fi
+          echo "versionCode $TOML_CODE > $PREV_CODE ($PREV_TAG) -- OK"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -63,20 +102,60 @@ jobs:
           ./gradlew :app:assembleStableDebug :app:lintStableDebug --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-debug.log"
 
 
-      # Lint is informational (abortOnError = false); surface the report summary as warnings.
-      - name: Summarize lint results
+      # Lint is informational for the pre-existing backlog (abortOnError = false),
+      # but a NEW error must not slip in unnoticed. The count is published as a
+      # `lint-error-count` notice annotation and compared against the previous
+      # completed run of this workflow on this branch; a higher count fails the
+      # job. The gate arms after the first instrumented run (before that it is
+      # warn-only and cannot block).
+      - name: Lint gate (fail on increase vs previous run)
         if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           emit() { printf '::warning::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
           XML=$(ls "$GITHUB_WORKSPACE"/android/app/build/reports/lint-results-*.xml 2>/dev/null | head -1)
-          if [ -n "$XML" ]; then
-            ERR=$(grep -o 'severity="Error"' "$XML" | wc -l | tr -d ' ')
-            echo "lint errors: $ERR"
-            grep -o -E '<issue [^>]*severity="Error"[^>]*>' "$XML" | sed -E 's/.*id="([^"]+)".*message="([^"]*)".*/lint error: \1 - \2/' | head -9 | while IFS= read -r line; do emit "$line"; done
-            grep -o -E '<location [^>]*>' "$XML" | sed -E 's/.*file="([^"]+)".*line="([0-9]+)".*/lint at \1:\2/' | head -9 | while IFS= read -r line; do emit "$line"; done
-          else
-            echo "lint xml report not found"
+          if [ -z "$XML" ]; then
+            XML=$(find "$GITHUB_WORKSPACE/android" -path '*/build/reports/lint-results*.xml' -not -name '*.txt' 2>/dev/null | head -1)
           fi
+          if [ -z "$XML" ]; then
+            emit "lint XML report not found; lint gate skipped"
+            exit 0
+          fi
+          ERR=$(grep -o 'severity="Error"' "$XML" | wc -l | tr -d ' ')
+          echo "lint errors: $ERR"
+          echo "| lint errors (this run) | $ERR |" >> "$GITHUB_STEP_SUMMARY"
+          grep -o -E '<issue [^>]*severity="Error"[^>]*>' "$XML" | sed -E 's/.*id="([^"]+)".*message="([^"]*)".*/lint error: \1 - \2/' | head -9 | while IFS= read -r line; do emit "$line"; done
+          grep -o -E '<location [^>]*>' "$XML" | sed -E 's/.*file="([^"]+)".*line="([0-9]+)".*/lint at \1:\2/' | head -9 | while IFS= read -r line; do emit "$line"; done
+          # Publish the count so the NEXT run can compare against it
+          printf '::notice title=lint-error-count::%s\n' "$ERR"
+          case "$GITHUB_REF" in
+            refs/heads/*) ;;
+            *) echo "::notice::not a branch push ($GITHUB_REF); lint cross-run gate skipped"; exit 0 ;;
+          esac
+          PREV_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$GITHUB_WORKFLOW_ID/runs?status=completed&per_page=20" --method GET -f branch="$BRANCH" --jq "[.workflow_runs[] | select((.id|tostring) != \"$GITHUB_RUN_ID\")][0].id // empty")
+          if [ -z "$PREV_ID" ]; then
+            echo "::notice::no previous completed run on $BRANCH; lint cross-run gate arms next run"
+            exit 0
+          fi
+          JOB_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PREV_ID/jobs" --jq '.jobs[0].id // empty')
+          if [ -z "$JOB_ID" ]; then
+            echo "::notice::previous run $PREV_ID has no jobs; lint cross-run gate skipped"
+            exit 0
+          fi
+          PREV_COUNT=$(gh api "repos/$GITHUB_REPOSITORY/check-runs/$JOB_ID/annotations?per_page=50" --jq '[.[] | select(.title == "lint-error-count") | .message | capture("(?<n>[0-9]+)") | (.n | tonumber)][0] // empty')
+          if [ -z "$PREV_COUNT" ]; then
+            echo "::notice::previous run $PREV_ID published no lint-error-count; lint cross-run gate arms next run"
+            exit 0
+          fi
+          if [ "$ERR" -gt "$PREV_COUNT" ]; then
+            echo "::error::lint errors increased vs previous run on $BRANCH: $PREV_COUNT -> $ERR"
+            echo "| lint gate | ❌ increased $PREV_COUNT → $ERR |" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "::notice::lint errors vs previous run on $BRANCH: $PREV_COUNT -> $ERR"
+          echo "| lint gate | ✅ $PREV_COUNT → $ERR |" >> "$GITHUB_STEP_SUMMARY"
           exit 0
 
       # The sandbox cannot read GitHub logs; surface debug build/lint diagnostics as annotations.

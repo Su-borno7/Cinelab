@@ -112,10 +112,6 @@
             </FrameLayout>
         </LinearLayout>
 
-        <include
-            android:id="@+id/tvtypes_chips_scroll"
-            layout="@layout/tvtypes_chips_scroll" />
-
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/search_result_filters"
             style="@style/ChipParent"
@@ -160,6 +156,7 @@
                 android:text="@string/year" />
         </com.google.android.material.chip.ChipGroup>
 
+
         <LinearLayout
             android:id="@+id/search_recent_row"
             android:layout_width="match_parent"
@@ -169,30 +166,6 @@
             android:paddingStart="10dp"
             android:paddingEnd="10dp"
             android:visibility="gone">
-
-            <TextView
-                android:id="@+id/search_recent_label"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingStart="2dp"
-                android:text="@string/recent_searches"
-                android:textColor="@color/grayTextColor"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:fadingEdge="horizontal"
-                android:requiresFadingEdge="horizontal">
-
-                <LinearLayout
-                    android:id="@+id/search_recent_chips"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal"
-                    android:paddingEnd="16dp" />
-            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/search_trending_label"
@@ -251,7 +224,7 @@
         android:descendantFocusability="afterDescendants"
 
         android:nextFocusLeft="@id/nav_rail_view"
-        android:nextFocusUp="@id/tvtypes_chips"
+        android:nextFocusUp="@id/search_result_filters"
         android:visibility="gone"
         tools:listitem="@layout/homepage_parent" />
 
@@ -262,7 +235,7 @@
         android:background="?attr/primaryBlackBackground"
         android:descendantFocusability="afterDescendants"
         android:nextFocusLeft="@id/nav_rail_view"
-        android:nextFocusUp="@id/tvtypes_chips"
+        android:nextFocusUp="@id/search_result_filters"
         android:visibility="visible"
         tools:listitem="@layout/search_history_item" />
 

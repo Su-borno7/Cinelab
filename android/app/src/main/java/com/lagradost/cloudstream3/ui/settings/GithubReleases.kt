@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.ui.settings
 
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.lagradost.cloudstream3.app
+import com.lagradost.cloudstream3.utils.HttpEtagCache
+import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream4.viewmodels.GithubFile
 import com.lagradost.cloudstream4.viewmodels.GithubRepository
 import kotlinx.serialization.SerialName
@@ -61,18 +63,20 @@ object GithubReleases : GithubRepository {
     /**
      * GitHub answers rate limiting (and other failures) with a JSON *object* while the
      * callers expect arrays/single objects; parse safely and surface a short, human message.
+     * The HTTP status is included so the Settings → Updates error dialog can show it.
      */
-    private fun githubFailure(body: String?): Exception {
+    private fun githubFailure(body: String?, code: Int? = null): Exception {
         val rateLimited = body != null && (
             body.contains("rate limit", ignoreCase = true) ||
                 body.contains("rate_limit", ignoreCase = true) ||
                 body.contains("API rate limit", ignoreCase = true)
             )
+        val statusSuffix = code?.let { " (HTTP $it)" }.orEmpty()
         return Exception(
             if (rateLimited) {
-                "GitHub’s update limit was reached for this network (shared IPs run out of free requests). Try again in a bit, or download the APK from github.com/Su-borno7/Cinelab/releases."
+                "GitHub’s update limit was reached for this network (shared IPs run out of free requests)$statusSuffix. Try again in a bit, or download the APK from github.com/Su-borno7/Cinelab/releases."
             } else {
-                "Couldn’t read GitHub’s response while checking for updates. Check your connection and try again."
+                "GitHub returned an unreadable response$statusSuffix while checking for updates. Check your connection and try again."
             }
         )
     }
@@ -88,7 +92,7 @@ object GithubReleases : GithubRepository {
             headers = defaultHeaders
         )
         return response.parsedSafe<GithubTag>()?.githubObject?.sha
-            ?: throw githubFailure(response.text)
+            ?: throw githubFailure(response.text, response.code)
     }
 
     @Throws
@@ -104,15 +108,20 @@ object GithubReleases : GithubRepository {
             // https://docs.github.com/en/rest/releases/releases?apiVersion=2026-03-10#get-a-release-by-tag-name
             val url = "https://api.github.com/repos/$userName/$repository/releases/tags/$prereleaseTag"
             val response = app.get(url = url, headers = defaultHeaders)
-            response.parsedSafe<GithubRelease>() ?: throw githubFailure(response.text)
+            response.parsedSafe<GithubRelease>() ?: throw githubFailure(response.text, response.code)
         } else {
             // Do not use /releases/latest here: it returns the most recent non-prerelease
             // release repo-wide, which may be a desktop-only release with no APK attached.
             // Instead pick the newest non-prerelease release that actually carries an
             // asset of the requested content type, by semver.
+            // ETag-cached so repeat checks don't burn the 60 req/h unauthenticated budget.
             val url = "https://api.github.com/repos/$userName/$repository/releases?per_page=30"
-            val response = app.get(url = url, headers = defaultHeaders)
-            val releases = response.parsedSafe<Array<GithubRelease>>() ?: throw githubFailure(response.text)
+            val cached = HttpEtagCache.get(url, defaultHeaders)
+            val releases = try {
+                parseJson<Array<GithubRelease>>(cached.body)
+            } catch (_: Exception) {
+                null
+            } ?: throw githubFailure(cached.body, cached.code)
             releases
                 .filter { release -> !release.prerelease }
                 .mapNotNull { release ->

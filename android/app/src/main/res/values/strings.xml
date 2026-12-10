@@ -39,7 +39,6 @@
     <string name="my_list">My List</string>
     <string name="my_list_added">Added to My List</string>
     <string name="my_list_removed">Removed from My List</string>
-    <string name="recent_searches">Recent searches</string>
     <string name="trending_searches">Trending</string>
     <string name="search_empty_title">Nothing found</string>
     <string name="search_empty_description">Try another spelling — or switch languages; the right title is hiding in there.</string>

@@ -449,7 +449,7 @@ https://developer.android.com/design/ui/tv/samples/jet-fit
                     <TextView
                         android:id="@+id/result_bookmark_text"
                         style="@style/ResultMarqueeButtonText"
-                        android:text="@string/type_none" />
+                        android:text="@string/my_list" />
 
                 </LinearLayout>
 

@@ -53,7 +53,6 @@ import com.lagradost.cloudstream3.ui.home.HomeFragment
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.bindChips
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.currentSpan
 import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.loadHomepageList
-import com.lagradost.cloudstream3.ui.home.HomeFragment.Companion.updateChips
 import com.lagradost.cloudstream3.ui.home.HomeViewModel
 import com.lagradost.cloudstream3.ui.home.ParentItemAdapter
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
@@ -156,6 +155,8 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun updateEmptyState(size: Int) {
         val binding = binding ?: return
+        binding.searchMasterRecycler.alpha = 1f
+        binding.searchAutofitResults.alpha = 1f
         val hasQuery = !lastSubmittedQuery.isNullOrBlank()
         val showEmpty = hasQuery && size == 0
         val filtersActive = isFilterActive()
@@ -254,30 +255,16 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         binding?.mainSearch?.setQuery(query, true)
     }
 
-    private fun refreshRecentChipRow(list: List<SearchHistoryItem>) {
-        val binding = binding ?: return
-        val container = binding.searchRecentChips
-        container.removeAllViews()
-        val recents = list.asSequence()
-            .map { it.searchText }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .take(8)
-            .toList()
-        for (name in recents) addQueryChip(container, name) { submitQueryChip(it) }
-        val show = recents.isNotEmpty() && binding.mainSearch.query.isNullOrBlank()
-        binding.searchRecentRow.isVisible = show
-        binding.searchRecentLabel.isVisible = recents.isNotEmpty()
-    }
-
     private fun refreshTrendingChipRow(trending: List<String>) {
         val binding = binding ?: return
+        latestTrending = trending
         val container = binding.searchTrendingChips
         container.removeAllViews()
         for (name in trending.take(8)) addQueryChip(container, name) { submitQueryChip(it) }
-        val show = trending.isNotEmpty()
+        val show = trending.isNotEmpty() && binding.mainSearch.query.isNullOrBlank()
         binding.searchTrendingLabel.isVisible = show
         binding.searchTrendingScroll.isVisible = show
+        binding.searchRecentRow.isVisible = show
     }
 
     private fun wireResultFilterChips(binding: FragmentSearchBinding) {
@@ -381,6 +368,7 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
     private var latestAutofitResults: List<SearchResponse> = emptyList()
     private var latestUnifiedResults: List<SearchResponse> = emptyList()
     private var latestUnifiedCurrentPage: Int = 0
+    private var latestTrending: List<String> = emptyList()
     private var masterAdapterRef: ParentItemAdapter? = null
     private var trendingFetched: Boolean = false
 
@@ -398,6 +386,10 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         clearResultFilters(reapply = false)
         binding?.searchEmptyState?.isGone = true
         binding?.searchRecentRow?.isGone = true
+        binding?.apply {
+            searchMasterRecycler.alpha = 1f
+            searchAutofitResults.alpha = 1f
+        }
         searchViewModel.clearSuggestions()
         // don't resume state from prev search
         (binding?.searchMasterRecycler?.adapter as? BaseAdapter<*, *>)?.clearState()
@@ -433,20 +425,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
     private fun reloadRepos(success: Boolean = false) = main {
         searchViewModel.reloadRepos()
-        context?.filterProviderByPreferredMedia()?.let { validAPIs ->
-            bindChips(
-                binding?.tvtypesChipsScroll?.tvtypesChips,
-                selectedSearchTypes,
-                validAPIs.flatMap { api -> api.supportedTypes }.distinct()
-            ) { list ->
-                if (selectedSearchTypes.toSet() != list.toSet()) {
-                    DataStoreHelper.searchPreferenceTags = list
-                    selectedSearchTypes.clear()
-                    selectedSearchTypes.addAll(list)
-                    search(binding?.mainSearch?.query?.toString())
-                }
-            }
-        }
     }
 
     override fun fixLayout(view: View) {
@@ -609,15 +587,9 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     ) { list ->
                         updateList(list)
 
-                        // refresh selected chips in main chips
                         if (selectedSearchTypes.toSet() != list.toSet()) {
                             selectedSearchTypes.clear()
                             selectedSearchTypes.addAll(list)
-                            updateChips(
-                                binding.tvtypesChipsScroll.tvtypesChips,
-                                selectedSearchTypes
-                            )
-
                         }
                     }
 
@@ -702,11 +674,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                         searchViewModel.fetchSuggestions(newText)
                     }
                 }
+                val stale = newText.isNotBlank() && newText != lastSubmittedQuery
                 binding.apply {
                     searchHistoryRecycler.isVisible = showHistory
                     searchMasterRecycler.isVisible = !showHistory && useMasterRow
                     searchAutofitResults.isVisible = !showHistory && !useMasterRow
-                    searchRecentRow.isVisible = showHistory && searchRecentChips.childCount > 0
+                    searchMasterRecycler.alpha = if (stale) 0.35f else 1f
+                    searchAutofitResults.alpha = if (stale) 0.35f else 1f
+                    searchRecentRow.isVisible = showHistory && latestTrending.isNotEmpty()
                     // Hide suggestions when showing history or showing search results
                     searchSuggestionsRecycler.isVisible = !showHistory && isSearchSuggestionsEnabled
                 }
@@ -855,11 +830,12 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                 SEARCH_HISTORY_OPEN -> {
                     if (searchItem == null) return@SearchHistoryAdaptor
                     searchViewModel.clearSearch()
-                    if (searchItem.type.isNotEmpty())
-                        updateChips(
-                            binding.tvtypesChipsScroll.tvtypesChips,
-                            searchItem.type.toMutableList()
-                        )
+                    if (searchItem.type.isNotEmpty()) {
+                        val types = searchItem.type.toMutableList()
+                        DataStoreHelper.searchPreferenceTags = types
+                        selectedSearchTypes.clear()
+                        selectedSearchTypes.addAll(types)
+                    }
                     binding.mainSearch.setQuery(searchItem.searchText, true)
                 }
 
@@ -967,7 +943,6 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             if (list.isNotEmpty()) {
                 binding.searchHistoryRecycler.scrollToPosition(0)
             }
-            refreshRecentChipRow(list)
         }
 
         // Observe search suggestions
@@ -979,14 +954,14 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
             // On non-phone layouts, redirect focus and handle back button
             if (!isLayout(PHONE)) {
                 if (hasSuggestions) {
-                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = R.id.search_suggestions_recycler
+                    binding.searchResultFilters.nextFocusDownId = R.id.search_suggestions_recycler
                     // Attach back button callback to clear suggestions
                     activity?.attachBackPressedCallback("SearchFragment") {
                         searchViewModel.clearSuggestions()
                     }
                 } else {
                     // Reset to default focus target (history)
-                    binding.tvtypesChipsScroll.tvtypesChips.root.nextFocusDownId = R.id.search_history_recycler
+                    binding.searchResultFilters.nextFocusDownId = R.id.search_history_recycler
                     // Detach back button callback when no suggestions
                     activity?.detachBackPressedCallback("SearchFragment")
                 }

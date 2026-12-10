@@ -61,7 +61,7 @@ class HomeScrollAdapter(
             is HomeScrollViewBinding -> {
                 binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders)
                 val cleanedTags = item.tags
-                    ?.mapNotNull { SearchUnifier.cleanReleaseTitle(it, fallbackToRaw = false).takeIf { t -> t.isNotBlank() } }
+                    ?.mapNotNull { SearchUnifier.cleanDisplayTitle(it, fallbackToRaw = false).takeIf { t -> t.isNotBlank() } }
                     ?.distinct()
                     ?: emptyList()
                 binding.homeScrollPreviewTags.apply {
@@ -69,7 +69,7 @@ class HomeScrollAdapter(
                     isGone = cleanedTags.isEmpty()
                     maxLines = 2
                 }
-                binding.homeScrollPreviewTitle.text = SearchUnifier.cleanReleaseTitle(item.name).html()
+                binding.homeScrollPreviewTitle.text = SearchUnifier.cleanDisplayTitle(item.name).html()
 
                 bindLogo(
                     url = item.logoUrl,

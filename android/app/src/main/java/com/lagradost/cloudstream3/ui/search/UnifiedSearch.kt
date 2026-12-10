@@ -226,11 +226,13 @@ object SearchUnifier {
             type == Character.COMBINING_SPACING_MARK.toInt()
     }
 
-    private val standaloneYearRegex = Regex("^(19|20)\\d{2}$")
+    private val sizeTagRegex = Regex("^\\d+([.,]\\d+)?\\s?[gm]b$", RegexOption.IGNORE_CASE)
     private val leadingSeparators = charArrayOf(' ', '-', '–', '—', ':', ',', '.', '|', '/', '\\')
+    private val tokenTrimChars = charArrayOf(' ', '.', '-', ':', ',', '(', ')', '[', ']', '{', '}', '\'', '"')
 
-    // Release-tag words providers append to titles; never part of the actual name
-    private val RELEASE_TOKENS = setOf(
+    // Release-tag words providers append to titles; never part of the actual name.
+    // Stripped anywhere in the string (they never form a title on their own).
+    private val DISPLAY_STRIP_TOKENS = setOf(
         // quality / resolution
         "480p", "576p", "720p", "1080p", "2160p", "4k", "8k", "hdr", "hdr10", "dv", "10bit",
         // source
@@ -238,27 +240,36 @@ object SearchUnifier {
         "hdcam", "hdcamrip", "camrip", "telesync", "ts", "tvrip", "dvdscr",
         // codec / audio
         "x264", "x265", "h264", "h265", "hevc", "xvid", "aac", "ac3", "dts", "dd5.1", "5.1", "7.1",
+        "audio",
         // misc release tags
-        "original", "remastered", "extended", "unrated", "uncut", "uncutversion", "uncutversion",
+        "original", "remastered", "extended", "unrated", "uncut", "uncutversion",
         "dubbed", "subbed", "dual", "multi", "trailer", "teaser", "promo", "titlesong", "webseries",
         // dub languages (release position only)
         "bengali", "bangla", "hindi", "english", "tamil", "telugu", "malayalam", "kannada",
         "punjabi", "gujarati", "marathi", "urdu", "nepali", "sinhala", "spanish", "french",
         "korean", "japanese", "chinese", "thai", "vietnamese", "indonesian", "german", "italian",
-        // release position genre words commonly appended
-        "movie", "film", "series", "episodes", "episode",
-        // size tags
+        // bare size units (paired sizes like "1.4GB" are caught by sizeTagRegex)
         "gb", "mb",
     )
 
+    // Genre words only stripped when they trail the title ("Priyotoma Bengali Movie" ->
+    // "Priyotoma"); a leading genre word can be part of a legitimate title.
+    private val TRAILING_STRIP_TOKENS = setOf(
+        "movie", "film", "series", "episode", "episodes",
+    )
+
     /**
-     * Best-effort display title from a raw provider name: cuts at the first
-     * release separator ("|", "•", "·"), drops parenthesized/bracketed chunks
-     * ("(2023)", "[WEB-DL]") and strips standalone year / language / quality /
-     * source / size tokens. Falls back to the original string when everything
-     * is stripped, so short odd titles are never blanked out.
+     * Best-effort display title from a raw provider name. Display-only: never feed the
+     * result into matching, dedup or ids.
+     *
+     * Cuts at the first release separator ("|", "•", "·"), drops parenthesized/bracketed
+     * chunks ("(2023)", "[WEB-DL]") and strips language / quality / source / codec /
+     * size tags. Genre words are only dropped at the end of the title. Numeric titles
+     * ("1917", "2012", "Blade Runner 2049") are returned unchanged. Falls back to the
+     * original string when everything would be stripped, so odd titles are never
+     * blanked out.
      */
-    fun cleanReleaseTitle(raw: String, fallbackToRaw: Boolean = true): String {
+    fun cleanDisplayTitle(raw: String, fallbackToRaw: Boolean = true): String {
         if (raw.isBlank()) return raw
         var title = raw
         // Keep only the front segment before the first release separator
@@ -268,11 +279,20 @@ object SearchUnifier {
         }
         // Drop parenthesized / bracketed chunks wholesale
         title = parenOrBracketRegex.replace(title, " ")
-        val kept = title.split(spacesRegex)
+        val stripped = title.split(spacesRegex)
+            .map { it.trim(*tokenTrimChars) }
+            .filter { it.isNotEmpty() && it.any { ch -> ch.isLetterOrDigit() } }
             .filter { token ->
-                val t = token.trim(' ', '.', '-', ':', ',', '(', ')', '[', ']').lowercase(Locale.ROOT)
-                t.isNotEmpty() && !standaloneYearRegex.matches(t) && t !in RELEASE_TOKENS
+                token.lowercase(Locale.ROOT) !in DISPLAY_STRIP_TOKENS &&
+                    !sizeTagRegex.matches(token)
             }
+            .toMutableList()
+        while (stripped.isNotEmpty() &&
+            stripped.last().lowercase(Locale.ROOT) in TRAILING_STRIP_TOKENS
+        ) {
+            stripped.removeAt(stripped.lastIndex)
+        }
+        val kept = stripped
             .joinToString(" ")
             .trim(*leadingSeparators)
             .trim()

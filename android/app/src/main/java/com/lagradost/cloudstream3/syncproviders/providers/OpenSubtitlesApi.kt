@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.syncproviders.providers
 
 import android.util.Log
 import com.fasterxml.jackson.annotation.JsonProperty
+import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.APIHolder.unixTimeMS
 import com.lagradost.cloudstream3.ErrorLoadingException
@@ -42,7 +43,8 @@ class OpenSubtitlesApi : SubtitleAPI() {
         const val TAG = "OPENSUBS"
         const val COOLDOWN_DURATION: Long = 1000L * 30L // CoolDown if 429 error code in ms
         var currentCoolDown: Long = 0L
-        const val userAgent = "Cinelab v1.0.24"
+        // User agent is built from the app version so it never goes stale.
+        val userAgent = "Cinelab v${BuildConfig.VERSION_NAME}"
         val headers = mapOf("user-agent" to userAgent, "Api-Key" to API_KEY)
     }
 

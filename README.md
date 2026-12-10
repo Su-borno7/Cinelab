@@ -119,12 +119,54 @@ The output APK is signed with the public keystore committed at
 `android/keystore/cinelab-release.keystore` (see its README). GitHub Actions builds the
 APK on every push touching `android/` (`.github/workflows/build-android.yml`).
 
+### Releasing a new Android version
+
+The app version lives in exactly one place: `android/gradle/libs.versions.toml`
+(`versionName` and `versionCode`). The OpenSubtitles user agent and the in-app
+version display both derive from it, so there is no other version string to keep in sync.
+
+To cut a release:
+
+1. Bump `versionName` and `versionCode` in `android/gradle/libs.versions.toml`
+   (`versionCode` must always increase).
+2. Commit the bump.
+3. Tag the commit and push the tag:
+
+   ```bash
+   git tag android-vX.Y.Z   # X.Y.Z must equal versionName, e.g. android-v1.0.27
+   git push origin android-vX.Y.Z
+   ```
+
+`.github/workflows/release-android.yml` refuses to build a tag whose `X.Y.Z` does not
+match `versionName`, or whose `versionCode` is not higher than the previous
+`android-v*` tag — the job fails with an explicit error message before any build runs,
+so a bad tag can never produce an update that prompts forever without shipping.
+
+### Share relay (csshare deep links)
+
+Chat apps only linkify `https://` URLs, so shared items point at
+`https://su-borno7.github.io/Cinelab/share/?to=<url-encoded csshare:…>`. The page
+hand-offs to the `csshare:` scheme the app registers — and only to that scheme
+(anything else shows "invalid or expired" and gets no redirect). It is published from
+`website/share/` by `.github/workflows/deploy-pages.yml` (runs on pushes touching
+`website/**` and on demand via **Run workflow** / `gh workflow run deploy-pages.yml`).
+
+Test links:
+
+- Valid (hands off to the app):
+  `https://su-borno7.github.io/Cinelab/share/?to=csshare%3AdGVzdA%3D%3D%3F0`
+- Rejected (renders the error, no redirect):
+  `https://su-borno7.github.io/Cinelab/share/?to=https%3A%2F%2Fexample.com`
+
+Use the deployed page only — the desktop build does not register the `csshare:` scheme.
+
 ## CI
 
 | Workflow | Purpose |
 |----------|---------|
 | `Build Bridge (Cinelab)` | Builds the JVM bridge from upstream sources, runs a smoke test (`/health`, `/providers`) and uploads the distribution. |
-| `Build Android (Cinelab)` | Assembles the stable release APK. |
+| `Build Android (Cinelab)` | Assembles the stable release APK; runs the unit tests first. Its lint job publishes the error count as a `lint-error-count` notice and fails if it increased vs the previous run on the branch. |
+| `Deploy website (GitHub Pages)` | Publishes `website/` (including the `csshare:` share relay) to Pages; `workflow_dispatch` for manual redeploys. |
 | `Release Desktop (Cinelab)` | Tag-triggered (`desktop-v*`) desktop package + GitHub release. |
 
 Build failures surface as workflow **annotations** (the `Annotate failures from log` step

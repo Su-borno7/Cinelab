@@ -193,6 +193,12 @@ import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.Charset
 import kotlin.math.abs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlin.math.absoluteValue
 import kotlin.reflect.full.createInstance
 import kotlin.system.exitProcess
@@ -206,6 +212,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         private const val PLUGIN_UPDATE_CHECK_LAST_KEY = "plugin_update_check_last_key"
         private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
         private const val APP_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+        private const val JSDELIVR_PROBE_FAIL_COUNT_KEY = "jsdelivr_probe_fail_count_key"
 
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -1343,20 +1350,33 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
             }
         }
 
-        // Automatically enable jsdelivr if cant connect to raw.githubusercontent.com
+        // Probe GitHub connectivity and, only after two consecutive failures
+        // (e.g. two launches), automatically enable the jsDelivr proxy so
+        // extension/plugin downloads keep working behind strict networks.
+        // A single failed probe never changes the setting, the user can undo
+        // the switch from the snackbar or from Settings, and the check never
+        // blocks startup.
         if (this.getKey<Boolean>(getString(R.string.jsdelivr_proxy_key)) == null && isNetworkAvailable()) {
             main {
-                if (checkGithubConnectivity()) {
+                val reachable = checkGithubConnectivity()
+                val previousFailures = settingsManager.getInt(JSDELIVR_PROBE_FAIL_COUNT_KEY, 0)
+                val failures = if (reachable) 0 else previousFailures + 1
+                settingsManager.edit { putInt(JSDELIVR_PROBE_FAIL_COUNT_KEY, failures) }
+                if (reachable) {
                     this.setKey(getString(R.string.jsdelivr_proxy_key), false)
-                } else {
+                } else if (failures >= 2) {
                     this.setKey(getString(R.string.jsdelivr_proxy_key), true)
                     showSnackbar(
                         this@MainActivity,
                         R.string.jsdelivr_enabled,
                         Snackbar.LENGTH_LONG,
                         R.string.revert
-                    ) { setKey(getString(R.string.jsdelivr_proxy_key), false) }
+                    ) {
+                        setKey(getString(R.string.jsdelivr_proxy_key), false)
+                        settingsManager.edit { putInt(JSDELIVR_PROBE_FAIL_COUNT_KEY, 0) }
+                    }
                 }
+                // A single failure: remember it and decide on a later launch.
             }
         }
 
@@ -2108,15 +2128,26 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
     }
 
     suspend fun checkGithubConnectivity(): Boolean {
-        // Probe raw.githubusercontent.com using a small Cinelab-owned raw file.
-        // Require the expected marker text so a 404 body can't pass as "connected".
-        return try {
-            app.get(
-                "https://raw.githubusercontent.com/Su-borno7/Cinelab/main/LICENSE",
-                timeout = 5
-            ).text.contains("GNU GENERAL PUBLIC LICENSE")
-        } catch (t: Throwable) {
-            false
+        // Probe a stable, public URL that this project does not own. Judge only the
+        // transport result: ANY HTTP response at all (including 403/404) means GitHub
+        // answered, so we are connected. Only timeouts, DNS or connection exceptions
+        // mean unreachable. Runs off the main thread; never blocks startup.
+        return withContext(Dispatchers.IO) {
+            try {
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(5, TimeUnit.SECONDS)
+                    .readTimeout(5, TimeUnit.SECONDS)
+                    .callTimeout(5, TimeUnit.SECONDS)
+                    .build()
+                val request = Request.Builder()
+                    .url("https://github.com/")
+                    .head()
+                    .build()
+                client.newCall(request).execute().use { true }
+            } catch (t: IOException) {
+                // timeout, unknown host, failed DNS, no route to host, ...
+                false
+            }
         }
     }
 }

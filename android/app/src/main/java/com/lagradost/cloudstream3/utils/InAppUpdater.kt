@@ -25,6 +25,7 @@ import com.lagradost.cloudstream3.utils.AppContextUtils.setDefaultFocus
 import com.lagradost.cloudstream3.utils.AppUtils.parseJson
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 import com.lagradost.cloudstream3.utils.GitInfo.currentCommitHash
+import com.lagradost.cloudstream3.utils.HttpEtagCache
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -116,9 +117,19 @@ object InAppUpdater {
     private suspend fun Activity.getReleaseUpdate(): Update {
         val url = "https://api.github.com/repos/$GITHUB_USER_NAME/$GITHUB_REPO/releases"
         val headers = mapOf("Accept" to "application/vnd.github.v3+json")
-        val response = parseJson<Array<GithubRelease>>(
-            app.get(url, headers = headers).text
-        ).toList()
+        val cached = HttpEtagCache.get(url, headers, this)
+        if (cached.code !in 200..299 && cached.code != 304) {
+            Log.e(LOG_TAG, "GitHub releases check returned HTTP ${cached.code}")
+        }
+        val releasesArray = try {
+            parseJson<Array<GithubRelease>>(cached.body).toList()
+        } catch (e: Exception) {
+            // Rate limiting (HTTP 403/429) answers with a JSON *object*, not an array;
+            // log and fail the check so the auto-update throttle is not advanced
+            Log.e(LOG_TAG, "Releases response was not a JSON array (HTTP ${cached.code}): ${e.message}")
+            throw IllegalStateException("GitHub releases check failed (HTTP ${cached.code})")
+        }
+        val response = releasesArray
 
         val versionRegex = Regex("""(\d+)\.(\d+)\.(\d+)""")
         val versionRegexLocal = versionRegex
@@ -179,9 +190,18 @@ object InAppUpdater {
             "https://api.github.com/repos/$GITHUB_USER_NAME/$GITHUB_REPO/git/ref/tags/pre-release"
         val releaseUrl = "https://api.github.com/repos/$GITHUB_USER_NAME/$GITHUB_REPO/releases"
         val headers = mapOf("Accept" to "application/vnd.github.v3+json")
-        val response = parseJson<Array<GithubRelease>>(
-            app.get(releaseUrl, headers = headers).text
-        ).toList()
+        val cached = HttpEtagCache.get(releaseUrl, headers, this)
+        if (cached.code !in 200..299 && cached.code != 304) {
+            Log.e(LOG_TAG, "GitHub releases check returned HTTP ${cached.code}")
+        }
+        val response = try {
+            parseJson<Array<GithubRelease>>(cached.body).toList()
+        } catch (e: Exception) {
+            // Rate limiting (HTTP 403/429) answers with a JSON *object*, not an array;
+            // log and fail the check so the auto-update throttle is not advanced
+            Log.e(LOG_TAG, "Releases response was not a JSON array (HTTP ${cached.code}): ${e.message}")
+            throw IllegalStateException("GitHub releases check failed (HTTP ${cached.code})")
+        }
 
         val found = response.lastOrNull { rel ->
             rel.prerelease || rel.tagName == "pre-release"

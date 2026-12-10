@@ -651,7 +651,9 @@ class ResultFragmentTv : BaseFragment<FragmentResultTvBinding>(
 
         observe(viewModel.watchStatus) { watchType ->
             binding.apply {
-                resultBookmarkText.setText(watchType.stringRes)
+                resultBookmarkText.setText(
+                    if (watchType == WatchType.NONE) R.string.my_list else watchType.stringRes
+                )
 
                 resultBookmarkButton.apply {
                     val drawable = if (watchType.stringRes == R.string.type_none) {
