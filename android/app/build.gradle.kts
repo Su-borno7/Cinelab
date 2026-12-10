@@ -73,6 +73,10 @@ android {
     @Suppress("UnstableApiUsage")
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // Robolectric needs the merged resources/manifest on the test classpath;
+        // without this it runs in legacy mode where binary resources (and the
+        // jniLibs it points at) do not exist.
+        unitTests.isIncludeAndroidResources = true
     }
 
     // Looks like google likes to add metadata only they can read https://gitlab.com/IzzyOnDroid/repo/-/work_items/491
