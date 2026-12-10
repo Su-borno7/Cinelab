@@ -179,8 +179,8 @@ jobs:
           set -euo pipefail
           # Publish ONLY the signed stable-release APK. Never fall back to a
           # glob search: the find | head -n1 pattern that used to be here could
-          # (and did) pick the assembleStableDebug APK and ship the debug app
-          # as "the latest update" for the actual app.
+          # pick the assembleStableDebug APK and ship the debug app as
+          # "the latest update" for the actual app.
           SRC="android/app/build/outputs/apk/stable/release/app-stable-release.apk"
           if [ ! -f "$SRC" ]; then
             echo "::error::stable release APK not found at $SRC"
