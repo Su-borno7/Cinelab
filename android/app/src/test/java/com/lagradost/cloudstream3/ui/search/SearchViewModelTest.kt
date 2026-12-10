@@ -3,6 +3,7 @@ package com.lagradost.cloudstream3.ui.search
 import android.os.Looper
 import androidx.lifecycle.Observer
 import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.StubApplication
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponseList
 import com.lagradost.cloudstream3.TvType
@@ -34,7 +35,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * this to avoid flashing "Nothing found" for slow providers.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = StubApplication::class)
 class SearchViewModelTest {
 
     private class FakeApi(

@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * the full id set — `tv binds phone binding` guards that contract.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28])
+@Config(sdk = [28], application = StubApplication::class)
 class LayoutInflateTest {
 
     private fun inflate(layoutRes: Int): View {
