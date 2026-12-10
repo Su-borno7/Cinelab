@@ -38,6 +38,7 @@ import com.lagradost.cloudstream3.ui.WatchType
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountEditDialog
 import com.lagradost.cloudstream3.ui.account.AccountHelper.showAccountSelectLinear
 import com.lagradost.cloudstream3.ui.account.AccountViewModel
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
 import com.lagradost.cloudstream3.ui.result.FOCUS_SELF
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.result.ResultViewModel2
@@ -386,7 +387,7 @@ class HomeParentItemAdapterPreview(
                     homePreviewCast.isVisible = false
                 }
 
-                homePreviewText.text = item.name.html()
+                homePreviewText.text = SearchUnifier.cleanDisplayTitle(item.name).html()
                 populateChips(
                     homePreviewTags,
                     item.tags?.take(6) ?: emptyList(),

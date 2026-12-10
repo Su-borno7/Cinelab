@@ -216,13 +216,22 @@ jobs:
       - name: Locate APK
         id: apk
         run: |
-          APK=$(find android/app/build/outputs/apk -name '*.apk' | head -n1)
-          echo "apk=$APK" >> "$GITHUB_OUTPUT"
-          ls -la "$APK"
+          set -euo pipefail
+          # This workflow's purpose is to validate the DEBUG build, so the
+          # artifact must be the stable debug APK — never an implicit pick
+          # among all variants (that shipped the wrong APK before).
+          SRC="android/app/build/outputs/apk/stable/debug/app-stable-debug.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::stable debug APK not found at $SRC"
+            find android/app/build/outputs/apk -name '*.apk' -print || true
+            exit 1
+          fi
+          echo "apk=$SRC" >> "$GITHUB_OUTPUT"
+          ls -la "$SRC"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: cinelab-android-apk
+          name: cinelab-android-debug-apk
           path: ${{ steps.apk.outputs.apk }}
           if-no-files-found: error

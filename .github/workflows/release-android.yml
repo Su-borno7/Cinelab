@@ -6,6 +6,10 @@ name: Release Android (Cinelab)
 # Trigger:  git tag android-v1.0.0 && git push origin android-v1.0.0
 # or run manually via workflow_dispatch (produces the APK as a workflow
 # artifact only; releases are created from tags).
+#
+# The debug build is NOT assembled here (that duplicates build-android.yml and
+# used to double the release time). Only the signed stable-release APK is
+# published as the actual app's update.
 
 on:
   push:
@@ -95,33 +99,6 @@ jobs:
           set -o pipefail
           ./gradlew :app:testStableDebugUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-test.log"
 
-      - name: Assemble debug APK and run lint
-        working-directory: android
-        run: |
-          set -o pipefail
-          ./gradlew :app:assembleStableDebug :app:lintStableDebug --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-debug.log"
-
-
-      # The sandbox cannot read GitHub logs; surface debug build/lint diagnostics as annotations.
-      - name: Annotate debug failures from log
-        if: failure()
-        run: |
-          LOG="$RUNNER_TEMP/android-debug.log"
-          emit() { printf '::error::%s\n' "$(printf '%s' "$1" | sed 's/%/%25/g' | tr '\n' ' ' | cut -c1-450)"; }
-          if [ -f "$LOG" ]; then
-            L=$(grep -n 'What went wrong' "$LOG" | head -1 | cut -d: -f1)
-            if [ -n "$L" ]; then
-              A=$((L > 1 ? L - 1 : 1))
-              sed -n "${A},$((L + 10))p" "$LOG" | while IFS= read -r line || [ -n "$line" ]; do [ -n "$line" ] && emit "$line"; done
-            else
-              tail -10 "$LOG" | while IFS= read -r line; do [ -n "$line" ] && emit "$line"; done
-            fi
-            grep -n -i -E '(lint|error)' "$LOG" | grep -v 'What went wrong' | head -9 | while IFS= read -r line; do emit "$line"; done
-          else
-            emit "debug log missing: $LOG"
-          fi
-          exit 0
-
       # Test failures cannot be read from logs via the API from our dev sandbox;
       # surface the diagnostics as workflow annotations instead.
       - name: Annotate test failures from log
@@ -199,7 +176,28 @@ jobs:
         id: apk
         shell: bash
         run: |
-          SRC=$(find android/app/build/outputs/apk -name '*.apk' | head -n1)
+          set -euo pipefail
+          # Publish ONLY the signed stable-release APK. Never fall back to a
+          # glob search: the find | head -n1 pattern that used to be here could
+          # (and did) pick the assembleStableDebug APK and ship the debug app
+          # as "the latest update" for the actual app.
+          SRC="android/app/build/outputs/apk/stable/release/app-stable-release.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "::error::stable release APK not found at $SRC"
+            find android/app/build/outputs/apk -name '*.apk' -print || true
+            exit 1
+          fi
+          # Guard against shipping a debug build for any reason: the package
+          # suffix only exists in the debug manifest, and this runs before
+          # publish, so a mismatch fails the release instead of users.
+          python3 - "$SRC" <<'PY'
+          import sys
+          data = open(sys.argv[1], 'rb').read().replace(b'\x00', b'')
+          for needle in (b'cinelab.app.debug', b'cinelab.app.prerelease'):
+              if needle in data:
+                  sys.exit(f'ERROR: {needle.decode()} marker present in {sys.argv[1]} - aborting release')
+          print(f'APK manifest check OK: {sys.argv[1]}')
+          PY
           VERSION="${GITHUB_REF_NAME#android-v}"
           if [ "$VERSION" = "$GITHUB_REF_NAME" ]; then VERSION="dev"; fi
           DEST="$RUNNER_TEMP/Cinelab-${VERSION}-android.apk"
