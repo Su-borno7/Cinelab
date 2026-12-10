@@ -437,7 +437,14 @@ class HomeParentItemAdapterPreview(
                 val id = item.getId()
                 val watchType =
                     DataStoreHelper.getResultWatchState(id)
-                homePreviewBookmark.setText(watchType.stringRes)
+                // Never label the default empty state as "None" — offer adding instead
+                homePreviewBookmark.setText(
+                    if (watchType == WatchType.NONE) {
+                        homePreviewBookmark.context.getString(R.string.my_list)
+                    } else {
+                        homePreviewBookmark.context.getString(watchType.stringRes)
+                    }
+                )
                 homePreviewBookmark.setCompoundDrawablesWithIntrinsicBounds(
                     null,
                     ContextCompat.getDrawable(
@@ -657,6 +664,15 @@ class HomeParentItemAdapterPreview(
             }
         }
 
+        private var previewAvailable = false
+        private var heroSuppressesPreview = false
+
+        /** Preview visibility = (the provider has a preview) AND (the hero is not showing). */
+        private fun applyPreviewVisibility() {
+            previewViewpagerText.isVisible = previewAvailable && !heroSuppressesPreview
+            alternativeAccountPadding?.isVisible = !previewAvailable && !heroSuppressesPreview
+        }
+
         private fun updatePreview(preview: Resource<Pair<Boolean, List<LoadResponse>>>) {
             if (preview is Resource.Success) {
                 homeNonePadding.apply {
@@ -688,8 +704,8 @@ class HomeParentItemAdapterPreview(
                     }*/
 
                     previewViewpager.isVisible = true
-                    previewViewpagerText.isVisible = true
-                    alternativeAccountPadding?.isVisible = false
+                    previewAvailable = true
+                    applyPreviewVisibility()
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = true
                     }
@@ -703,7 +719,8 @@ class HomeParentItemAdapterPreview(
 
                 is Resource.Loading -> {
                     previewViewpager.isGone = true
-                    previewViewpagerText.isGone = true
+                    previewAvailable = false
+                    applyPreviewVisibility()
                     homePreviewShimmer?.isVisible = true
                     homePreviewShimmer?.startShimmer()
                 }
@@ -714,8 +731,8 @@ class HomeParentItemAdapterPreview(
                     previewAdapter.submitList(listOf())
                     previewViewpager.setCurrentItem(0, false)
                     previewViewpager.isVisible = false
-                    previewViewpagerText.isVisible = false
-                    alternativeAccountPadding?.isVisible = true
+                    previewAvailable = false
+                    applyPreviewVisibility()
                     (binding as? FragmentHomeHeadTvBinding)?.apply {
                         homePreviewInfoBtt.isVisible = false
                     }
@@ -793,6 +810,10 @@ class HomeParentItemAdapterPreview(
             previewViewpager.apply {
                 observe(viewModel.preview) {
                     updatePreview(it)
+                }
+                observe(viewModel.previewSuppressed) { suppressed ->
+                    heroSuppressesPreview = suppressed
+                    applyPreviewVisibility()
                 }
                 /*if (binding is FragmentHomeHeadTvBinding) {
                     observe(viewModel.apiName) { name ->

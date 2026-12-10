@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.ui.ViewHolderState
 import com.lagradost.cloudstream3.ui.result.ResultFragment.bindLogo
 import com.lagradost.cloudstream3.ui.settings.Globals.EMULATOR
 import com.lagradost.cloudstream3.ui.settings.Globals.TV
+import com.lagradost.cloudstream3.ui.search.SearchUnifier
 import com.lagradost.cloudstream3.ui.settings.Globals.isLayout
 import com.lagradost.cloudstream3.utils.AppContextUtils.html
 import com.lagradost.cloudstream3.utils.ImageLoader.loadImage
@@ -59,12 +60,16 @@ class HomeScrollAdapter(
         when (binding) {
             is HomeScrollViewBinding -> {
                 binding.homeScrollPreview.loadImage(posterUrl, item.posterHeaders)
+                val cleanedTags = item.tags
+                    ?.mapNotNull { SearchUnifier.cleanReleaseTitle(it, fallbackToRaw = false).takeIf { t -> t.isNotBlank() } }
+                    ?.distinct()
+                    ?: emptyList()
                 binding.homeScrollPreviewTags.apply {
-                    text = item.tags?.joinToString(" • ") ?: ""
-                    isGone = item.tags.isNullOrEmpty()
+                    text = cleanedTags.joinToString(" • ")
+                    isGone = cleanedTags.isEmpty()
                     maxLines = 2
                 }
-                binding.homeScrollPreviewTitle.text = item.name.html()
+                binding.homeScrollPreviewTitle.text = SearchUnifier.cleanReleaseTitle(item.name).html()
 
                 bindLogo(
                     url = item.logoUrl,

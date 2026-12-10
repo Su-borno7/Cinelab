@@ -151,6 +151,13 @@ class HomeViewModel : ViewModel() {
     val resumeWatching: LiveData<List<SearchResponse>> = _resumeWatching
     val preview: LiveData<Resource<Pair<Boolean, List<LoadResponse>>>> = _preview
 
+    private val _previewSuppressed = MutableLiveData(false)
+    /** True while the hero banner is on screen; the old preview header stays hidden. */
+    val previewSuppressed: LiveData<Boolean> get() = _previewSuppressed
+    fun setPreviewSuppressed(suppressed: Boolean) {
+        _previewSuppressed.postValue(suppressed)
+    }
+
     private fun loadResumeWatching() = viewModelScope.launchSafe {
         val resumeWatchingResult = getResumeWatching()
         if (isLayout(TV) && resumeWatchingResult != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

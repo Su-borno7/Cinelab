@@ -226,6 +226,59 @@ object SearchUnifier {
             type == Character.COMBINING_SPACING_MARK.toInt()
     }
 
+    private val standaloneYearRegex = Regex("^(19|20)\\d{2}$")
+    private val leadingSeparators = charArrayOf(' ', '-', '–', '—', ':', ',', '.', '|', '/', '\\')
+
+    // Release-tag words providers append to titles; never part of the actual name
+    private val RELEASE_TOKENS = setOf(
+        // quality / resolution
+        "480p", "576p", "720p", "1080p", "2160p", "4k", "8k", "hdr", "hdr10", "dv", "10bit",
+        // source
+        "webdl", "web-dl", "webrip", "bluray", "brrip", "bdrip", "hdrip", "dvdrip", "dvd",
+        "hdcam", "hdcamrip", "camrip", "telesync", "ts", "tvrip", "dvdscr",
+        // codec / audio
+        "x264", "x265", "h264", "h265", "hevc", "xvid", "aac", "ac3", "dts", "dd5.1", "5.1", "7.1",
+        // misc release tags
+        "original", "remastered", "extended", "unrated", "uncut", "uncutversion", "uncutversion",
+        "dubbed", "subbed", "dual", "multi", "trailer", "teaser", "promo", "titlesong", "webseries",
+        // dub languages (release position only)
+        "bengali", "bangla", "hindi", "english", "tamil", "telugu", "malayalam", "kannada",
+        "punjabi", "gujarati", "marathi", "urdu", "nepali", "sinhala", "spanish", "french",
+        "korean", "japanese", "chinese", "thai", "vietnamese", "indonesian", "german", "italian",
+        // release position genre words commonly appended
+        "movie", "film", "series", "episodes", "episode",
+        // size tags
+        "gb", "mb",
+    )
+
+    /**
+     * Best-effort display title from a raw provider name: cuts at the first
+     * release separator ("|", "•", "·"), drops parenthesized/bracketed chunks
+     * ("(2023)", "[WEB-DL]") and strips standalone year / language / quality /
+     * source / size tokens. Falls back to the original string when everything
+     * is stripped, so short odd titles are never blanked out.
+     */
+    fun cleanReleaseTitle(raw: String, fallbackToRaw: Boolean = true): String {
+        if (raw.isBlank()) return raw
+        var title = raw
+        // Keep only the front segment before the first release separator
+        for (sep in listOf('|', '•', '·')) {
+            val idx = title.indexOf(sep)
+            if (idx > 0) title = title.substring(0, idx)
+        }
+        // Drop parenthesized / bracketed chunks wholesale
+        title = parenOrBracketRegex.replace(title, " ")
+        val kept = title.split(spacesRegex)
+            .filter { token ->
+                val t = token.trim(' ', '.', '-', ':', ',', '(', ')', '[', ']').lowercase(Locale.ROOT)
+                t.isNotEmpty() && !standaloneYearRegex.matches(t) && t !in RELEASE_TOKENS
+            }
+            .joinToString(" ")
+            .trim(*leadingSeparators)
+            .trim()
+        return if (fallbackToRaw) kept.ifBlank { raw.trim() } else kept
+    }
+
     /**
      * Strips combining marks that belong to ASCII-base sequences (i.e. Latin diacritics:
      * "Amélie" -> "amelie") while leaving marks attached to non-ASCII bases (Bengali

@@ -25,6 +25,66 @@
         android:background="@drawable/bg_hero_gradient" />
 
     <LinearLayout
+        android:id="@+id/home_hero_topbar"
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <androidx.appcompat.widget.SearchView
+            android:id="@+id/home_hero_search"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:editTextColor="@color/white"
+            android:gravity="center_vertical"
+            android:iconifiedByDefault="true"
+            android:nextFocusRight="@id/home_hero_profile_padding"
+            android:padding="0dp"
+            android:textColor="@color/white"
+            android:textColorHint="@color/white"
+            app:closeIcon="@drawable/ic_baseline_close_24"
+            app:iconifiedByDefault="true"
+            app:queryBackground="@color/transparent"
+            app:queryHint="@string/search_hint"
+            app:searchIcon="@drawable/search_icon"
+            tools:ignore="RtlSymmetry" />
+
+        <LinearLayout
+            android:id="@+id/home_hero_profile_padding"
+            android:layout_width="50dp"
+            android:layout_height="50dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:foreground="@drawable/rounded_select_ripple"
+            android:gravity="center"
+            android:nextFocusLeft="@id/home_hero_search"
+            android:orientation="horizontal">
+
+            <androidx.cardview.widget.CardView
+                android:id="@+id/home_hero_profile_card"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
+                android:layout_gravity="center"
+                android:background="@color/transparent"
+                android:focusable="true"
+                android:foreground="@drawable/outline_big_15_gray"
+                app:cardCornerRadius="20dp">
+
+                <ImageView
+                    android:id="@+id/home_hero_profile_pic"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/account"
+                    android:scaleType="centerCrop"
+                    tools:src="@drawable/profile_bg_orange" />
+            </androidx.cardview.widget.CardView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/home_hero_content"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

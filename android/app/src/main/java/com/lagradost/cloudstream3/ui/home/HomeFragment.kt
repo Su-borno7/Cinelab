@@ -17,6 +17,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.widget.SearchView
 import androidx.core.net.toUri
 import androidx.core.view.doOnLayout
 import androidx.core.view.isGone
@@ -96,6 +97,7 @@ import com.lagradost.cloudstream3.utils.SubtitleHelper.getFlagFromIso
 import com.lagradost.cloudstream3.utils.TvChannelUtils
 import com.lagradost.cloudstream3.utils.UIHelper.dismissSafe
 import com.lagradost.cloudstream3.utils.UIHelper.fixSystemBarsPadding
+import com.lagradost.cloudstream3.utils.UIHelper.fixPaddingStatusbarMargin
 import com.lagradost.cloudstream3.utils.UIHelper.getSpanCount
 import com.lagradost.cloudstream3.utils.UIHelper.navigate
 import com.lagradost.cloudstream3.utils.UIHelper.popupMenuNoIconsAndNoStringRes
@@ -110,9 +112,20 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
     private var homeHeroBinding: HomeHeroBannerBinding? = null
     private var heroItems: List<SearchResponse> = emptyList()
     private var heroIndex = 0
+
+    /**
+     * Types are only shown on hero chips when at least [HERO_TYPE_VOTE_THRESHOLD]
+     * providers report the same type for that title; otherwise the provider tag
+     * (e.g. Banglaplex calling a series "Movie") is dropped instead of displayed.
+     */
+    private var heroTypeReliableUrls: Set<String> = emptySet()
+    private fun heroTypeIsReliable(item: SearchResponse): Boolean = item.url in heroTypeReliableUrls
     private var heroRotateJob: Job? = null
 
     companion object {
+        // Hero type chips need this many providers agreeing on a type before they are shown
+        private const val HERO_TYPE_VOTE_THRESHOLD = 2
+
         // Used for configuration changed events to fix any popups that are not attached to a fragment
         val configEvent = EmptyEvent()
         var currentSpan = 1
@@ -699,6 +712,24 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         if (isLayout(TV)) {
             homeHeroBinding?.homeHero?.visibility = View.GONE
         }
+        // The hero carries the search + profile row (the old preview's job), clear of the status bar
+        homeHeroBinding?.let { hero ->
+            fixPaddingStatusbarMargin(hero.homeHeroTopbar)
+            hero.homeHeroSearch.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+                override fun onQueryTextSubmit(query: String): Boolean {
+                    homeViewModel.queryTextSubmit(query)
+                    return true
+                }
+
+                override fun onQueryTextChange(newText: String): Boolean = true
+            })
+            hero.homeHeroProfilePadding.setOnClickListener {
+                activity?.showAccountSelectLinear()
+            }
+            observe(homeViewModel.currentAccount) { account ->
+                hero.homeHeroProfilePic.loadImage(account?.image)
+            }
+        }
         context?.let { HomeChildItemAdapter.updatePosterSize(it) }
         (activity as? ComponentActivity)?.attachBackPressedCallback("HomeFragment_BackPress") {
             handleTvBackPress(this)
@@ -867,6 +898,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                 when (data) {
                     is Resource.Success -> {
                         val d = data.value
+                        // Bind the hero first so the header knows to suppress the old preview on the first frame
+                        bindHero(d.values.flatMap { it.list.list })
                         (homeMasterRecycler.adapter as? ParentItemAdapter)?.submitList(d.values.map {
                             it.copy(
                                 list = it.list.copy(list = it.list.list.toMutableList())
@@ -874,7 +907,6 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
                         })
 
                         saveHomepageToTV(d)
-                        bindHero(d.values.flatMap { it.list.list })
 
                         homeLoading.isVisible = false
                         homeLoadingError.isVisible = false
@@ -1107,11 +1139,15 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Fade-through transition, short and quick
         hero.homeHeroContent.animate().alpha(0f).setDuration(120).withEndAction {
             hero.homeHeroPoster.loadImage(item.posterUrl, item.posterHeaders)
-            hero.homeHeroTitle.text = item.name
-            heroTypeStringRes(item.type)?.let { res ->
-                hero.homeHeroChipType.setText(res)
-                hero.homeHeroChipType.isVisible = true
-            } ?: run {
+            hero.homeHeroTitle.text = SearchUnifier.cleanReleaseTitle(item.name)
+            if (heroTypeIsReliable(item)) {
+                heroTypeStringRes(item.type)?.let { res ->
+                    hero.homeHeroChipType.setText(res)
+                    hero.homeHeroChipType.isVisible = true
+                } ?: run {
+                    hero.homeHeroChipType.isVisible = false
+                }
+            } else {
                 hero.homeHeroChipType.isVisible = false
             }
             val year = SearchUnifier.yearOf(item)
@@ -1159,17 +1195,39 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Only show poster-backed, deduplicated items. NSFW-typed items are
         // excluded unless the user enabled NSFW in the home preference.
         val includeNsfw = DataStoreHelper.homePreference.contains(TvType.NSFW)
+        // Vote on provider-reported types across all loaded rows so hero chips
+        // only appear when the tag is corroborated, not from a single provider
+        val typeVotes = HashMap<String, HashMap<TvType, Int>>()
+        val seenUrls = HashSet<String>()
+        for (entry in items) {
+            // Count each provider-reported item once; the same provider repeating the
+            // title in another row is not corroboration
+            if (!seenUrls.add(entry.url)) continue
+            val type = entry.type ?: continue
+            val key = SearchUnifier.normalizeTitle(entry.name)
+            val votes = typeVotes.getOrPut(key) { HashMap() }
+            votes[type] = (votes[type] ?: 0) + 1
+        }
         heroItems = items.asSequence()
             .filter { !it.posterUrl.isNullOrBlank() }
             .filter { includeNsfw || it.type != TvType.NSFW }
             .distinctBy { it.url }
             .take(6)
             .toList()
+        heroTypeReliableUrls = heroItems.filter { e ->
+            val type = e.type ?: return@filter false
+            val votes = typeVotes[SearchUnifier.normalizeTitle(e.name)] ?: return@filter false
+            val same = votes[type] ?: 0
+            val other = votes.entries.asSequence().filter { it.key != type }.sumOf { it.value }
+            same >= HERO_TYPE_VOTE_THRESHOLD && same > other
+        }.map { it.url }.toSet()
         if (heroItems.isEmpty() || isLayout(TV)) {
             unbindHero()
             return
         }
         hero.homeHero.isVisible = true
+        // Tell the preview header to stay hidden while the hero owns the top slot
+        homeViewModel.setPreviewSuppressed(true)
         // Reserve room for the hero so the first row renders below it; with clipToPadding
         // rows clip at the padding edge and disappear under the hero as they scroll away
         // hero_banner_height is a fixed dimen; reserve it directly so we never
@@ -1183,6 +1241,8 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         heroRotateJob?.cancel()
         heroRotateJob = null
         heroItems = emptyList()
+        heroTypeReliableUrls = emptySet()
+        homeViewModel.setPreviewSuppressed(false)
         homeHeroBinding?.homeHero?.isGone = true
         binding?.homeMasterRecycler?.setPadding(0, 0, 0, 0)
     }
