@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Play, Plus, Star } from "lucide-react";
+import { Plus, Star } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
 import { SectionHeading } from "./Features";
 import { posters, type Poster } from "../data/content";
@@ -37,13 +37,6 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
         {poster.rating.toFixed(1)}
       </span>
 
-      {/* hover play */}
-      <div className="absolute inset-0 flex items-center justify-center opacity-0 transition-all duration-500 group-hover:opacity-100">
-        <span className="flex h-14 w-14 scale-75 items-center justify-center rounded-full bg-white/95 text-ink-950 shadow-2xl shadow-black/50 backdrop-blur transition-transform duration-500 group-hover:scale-100">
-          <Play className="ml-1 h-6 w-6 fill-current" />
-        </span>
-      </div>
-
       <div className="absolute inset-x-0 bottom-0 p-4">
         <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#ff6b6b]">
           {poster.categoryLabel}
@@ -55,13 +48,6 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
           </span>
           <span>{poster.duration}</span>
         </div>
-        <button
-          type="button"
-          aria-label={`Add ${poster.title} to your watchlist`}
-          className="mt-3 flex w-full translate-y-1 items-center justify-center gap-1.5 rounded-full bg-white/10 py-2 text-xs font-semibold text-white opacity-0 backdrop-blur transition-all duration-500 hover:bg-white/20 group-hover:translate-y-0 group-hover:opacity-100"
-        >
-          <Plus className="h-3.5 w-3.5" /> My List
-        </button>
       </div>
     </article>
   );

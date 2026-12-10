@@ -51,7 +51,8 @@ const state = {
   searchDone: new Map(),  // provider internalName -> hasNext
   detailCurrent: null,    // { provider, url }
   libraryCache: [],
-  homeHero: null,         // { item, provider } — featured banner pick
+  homeHeroItems: [],      // featured items collected from provider home rows
+  homeHeroIndex: 0,
 };
 
 /* ═══════════ settings ═══════════ */
@@ -274,7 +275,8 @@ async function renderHome() {
   const empty = $('#home-empty');
   const offline = $('#home-offline');
   body.innerHTML = '';
-  state.homeHero = null;
+  state.homeHeroItems = [];
+  state.homeHeroIndex = 0;
   $('#home-hero').hidden = true;
   await refreshBridge();
   await renderContinueBlock($('#home-continue'));
@@ -343,7 +345,6 @@ function renderHomeSections(body, provider, lists) {
     for (const sub of rows) {
       const items = sub.items || [];
       if (!items.length) continue;
-      if (!state.homeHero && items[0]) state.homeHero = { item: items[0], provider };
       const row = el('div', 'section-row');
       const head = el('div', 'section-row-head');
       const title = el('div', 'section-row-title');
@@ -352,51 +353,150 @@ function renderHomeSections(body, provider, lists) {
       head.appendChild(title);
       row.appendChild(head);
       const strip = el('div', 'posters');
-      for (const item of items) strip.appendChild(posterCardNode(item, provider.internalName));
+      for (const item of items) {
+        const candidateKey = String(item.url || item.id || item.name || '');
+        const alreadyAdded = state.homeHeroItems.some(({ item: saved, provider: savedProvider }) => {
+          const savedKey = String(saved.url || saved.id || saved.name || '');
+          return savedKey && savedKey === candidateKey &&
+            savedProvider.internalName === provider.internalName;
+        });
+        if (candidateKey && !alreadyAdded && state.homeHeroItems.length < 8) {
+          state.homeHeroItems.push({ item, provider });
+        }
+        strip.appendChild(posterCardNode(item, provider.internalName));
+      }
       row.appendChild(strip);
       body.appendChild(row);
     }
   }
 }
 
-/* ═══════════ home hero — featured banner from the first available item ═══════════ */
+/* ═══════════ home hero — swipeable carousel of featured items ═══════════ */
 function renderHero() {
   const hero = $('#home-hero');
-  const pick = state.homeHero;
+  const picks = state.homeHeroItems || [];
+
   hero.innerHTML = '';
-  if (!pick) { hero.hidden = true; return; }
-  const { item, provider } = pick;
+  if (!picks.length) {
+    hero.hidden = true;
+    return;
+  }
 
-  const inner = el('div', 'hero-inner');
-  inner.appendChild(el('div', 'hero-kicker', 'Featured tonight'));
-  inner.appendChild(el('h2', 'hero-title', item.name || 'Untitled'));
-  const meta = el('div', 'hero-meta');
-  const metaBits = [provider.name];
-  if (item.type) metaBits.push(String(item.type));
-  if (item.year) metaBits.push(String(item.year));
-  metaBits.forEach((bit, i) => {
-    if (i > 0) meta.appendChild(el('span', 'hero-dot'));
-    meta.appendChild(el('span', null, bit));
-  });
-  inner.appendChild(meta);
-  const actions = el('div', 'hero-actions');
-  const play = el('button', 'btn btn-accent');
-  play.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M8.5 6.5v11l9-5.5z" fill="currentColor"/></svg> Play';
-  play.addEventListener('click', () => goDetail(provider.internalName, item));
-  const more = el('button', 'btn btn-ghost', 'Details');
-  more.addEventListener('click', () => goDetail(provider.internalName, item));
-  actions.append(play, more);
-  inner.appendChild(actions);
-  hero.appendChild(inner);
+  state.homeHeroIndex = Math.max(
+    0,
+    Math.min(state.homeHeroIndex, picks.length - 1),
+  );
 
-  const art = el('div', 'hero-art');
-  const img = document.createElement('img');
-  img.alt = '';
-  img.referrerPolicy = 'no-referrer';
-  img.onerror = () => art.remove();
-  posterUrl(item).then((src) => { if (src) img.src = src; else art.remove(); });
-  art.appendChild(img);
-  hero.appendChild(art);
+  const renderCurrent = () => {
+    const pick = picks[state.homeHeroIndex];
+    if (!pick) return;
+
+    hero.innerHTML = '';
+    const { item, provider } = pick;
+
+    const inner = el('div', 'hero-inner');
+    inner.appendChild(el('div', 'hero-kicker', 'Featured tonight'));
+    inner.appendChild(el('h2', 'hero-title', item.name || 'Untitled'));
+
+    const meta = el('div', 'hero-meta');
+    const metaBits = [provider.name];
+    if (item.type) metaBits.push(String(item.type));
+    if (item.year) metaBits.push(String(item.year));
+    metaBits.forEach((bit, i) => {
+      if (i > 0) meta.appendChild(el('span', 'hero-dot'));
+      meta.appendChild(el('span', null, bit));
+    });
+    inner.appendChild(meta);
+
+    const actions = el('div', 'hero-actions');
+    const play = el('button', 'btn btn-accent');
+    play.type = 'button';
+    play.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M8.5 6.5v11l9-5.5z" fill="currentColor"/></svg> Play';
+    play.addEventListener('click', () => goDetail(provider.internalName, item));
+    const more = el('button', 'btn btn-ghost', 'Details');
+    more.type = 'button';
+    more.addEventListener('click', () => goDetail(provider.internalName, item));
+    actions.append(play, more);
+    inner.appendChild(actions);
+    hero.appendChild(inner);
+
+    const art = el('div', 'hero-art');
+    const img = document.createElement('img');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => art.remove();
+    posterUrl(item).then((src) => {
+      // Ignore a late image response if the user has already changed slides.
+      if (src && picks[state.homeHeroIndex] === pick) img.src = src;
+      else if (!src) art.remove();
+    });
+    art.appendChild(img);
+    hero.appendChild(art);
+
+    if (picks.length > 1) {
+      const controls = el('div', 'hero-carousel-controls');
+      const previous = el('button', 'hero-carousel-arrow', '‹');
+      previous.type = 'button';
+      previous.setAttribute('aria-label', 'Previous featured title');
+      previous.addEventListener('click', () => changeHero(-1));
+
+      const dots = el('div', 'hero-carousel-dots');
+      picks.forEach((candidate, index) => {
+        const dot = el('button', 'hero-carousel-dot');
+        dot.type = 'button';
+        dot.classList.toggle('active', index === state.homeHeroIndex);
+        dot.setAttribute('aria-label', `Show featured title ${index + 1}`);
+        dot.setAttribute('aria-current', index === state.homeHeroIndex ? 'true' : 'false');
+        dot.addEventListener('click', () => {
+          state.homeHeroIndex = index;
+          renderHero();
+        });
+        dots.appendChild(dot);
+      });
+
+      const next = el('button', 'hero-carousel-arrow', '›');
+      next.type = 'button';
+      next.setAttribute('aria-label', 'Next featured title');
+      next.addEventListener('click', () => changeHero(1));
+
+      controls.append(previous, dots, next);
+      hero.appendChild(controls);
+    }
+  };
+
+  const changeHero = (direction) => {
+    state.homeHeroIndex =
+      (state.homeHeroIndex + direction + picks.length) % picks.length;
+    renderHero();
+  };
+
+  // Touch swipe: vertical gestures remain native page scrolling.
+  let startX = 0;
+  let startY = 0;
+  let trackingPointer = false;
+
+  hero.onpointerdown = (event) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    startX = event.clientX;
+    startY = event.clientY;
+    trackingPointer = true;
+  };
+
+  hero.onpointerup = (event) => {
+    if (!trackingPointer) return;
+    trackingPointer = false;
+    const dx = event.clientX - startX;
+    const dy = event.clientY - startY;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+      changeHero(dx < 0 ? 1 : -1);
+    }
+  };
+
+  hero.onpointercancel = () => {
+    trackingPointer = false;
+  };
+
+  renderCurrent();
   hero.hidden = false;
 }
 

@@ -136,8 +136,96 @@ input, select, textarea { font-family: inherit; }
 .tb-close:hover { background: #C7403C; color: #FFF6EA; }
 
 /* ═══════════ shell / content ═══════════ */
-.shell { display: flex; height: 100vh; padding-top: 54px; }
-.content { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; position: relative; background: transparent; }
+.shell {
+  display: flex;
+  height: 100vh;
+  min-height: 0;
+  padding-top: 54px;
+  overflow: hidden;
+}
+
+.content {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+  position: relative;
+  background: transparent;
+}
+
+/* The hero is ordinary home-page content, never a viewport overlay. */
+#home-hero {
+  position: relative;
+  inset: auto;
+  align-self: auto;
+  flex: none;
+  touch-action: pan-y;
+}
+
+.hero-carousel-controls {
+  position: absolute;
+  z-index: 4;
+  right: 18px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hero-carousel-arrow {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: rgba(20, 20, 20, .82);
+  color: var(--text);
+  font-size: 23px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.hero-carousel-arrow:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.hero-carousel-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-carousel-dot {
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--text-faint);
+  cursor: pointer;
+}
+
+.hero-carousel-dot.active {
+  width: 18px;
+  border-radius: 99px;
+  background: var(--accent);
+}
+
+.hero-carousel-arrow:focus-visible,
+.hero-carousel-dot:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  .hero-inner { padding: 22px 18px 58px; }
+  .hero-carousel-controls { right: 12px; bottom: 12px; }
+}
 .screen { padding: 26px 34px 64px; animation: screen-in .3s ease; }
 @keyframes screen-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 

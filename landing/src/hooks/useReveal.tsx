@@ -92,6 +92,7 @@ export function CountUp({
   const ref = useRef<HTMLSpanElement>(null);
   const [display, setDisplay] = useState("0");
   const started = useRef(false);
+  const frameId = useRef<number | null>(null);
 
   useEffect(() => {
     const el = ref.current;
@@ -120,9 +121,9 @@ export function CountUp({
                   maximumFractionDigits: decimals,
                 }),
               );
-              if (p < 1) requestAnimationFrame(tick);
+              if (p < 1) frameId.current = requestAnimationFrame(tick);
             };
-            requestAnimationFrame(tick);
+            frameId.current = requestAnimationFrame(tick);
             io.disconnect();
           }
         });
@@ -130,7 +131,13 @@ export function CountUp({
       { threshold: 0.4 },
     );
     io.observe(el);
-    return () => io.disconnect();
+    return () => {
+      io.disconnect();
+      if (frameId.current !== null) {
+        cancelAnimationFrame(frameId.current);
+        frameId.current = null;
+      }
+    };
   }, [value, decimals, duration]);
 
   return (
