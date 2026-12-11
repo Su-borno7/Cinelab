@@ -93,3 +93,28 @@ class SearchSuggestionsTest {
         assertTrue(SuggestionMerge.merge(null, emptyList(), emptyList()).isEmpty())
     }
 }
+
+class SearchSuggestionsRecentHistoryTest {
+
+    private fun historyOf(vararg pairs: Pair<String, Long>): List<SearchHistoryItem> =
+        pairs.map { (text, at) ->
+            SearchHistoryItem(searchedAt = at, searchText = text, type = emptyList(), key = text.hashCode().toString())
+        }
+
+    @Test
+    fun recentHistoryReturnsNewestFirstAndCapsAtFive() {
+        val history = historyOf("a" to 1L, "b" to 2L, "c" to 3L, "d" to 4L, "e" to 5L, "f" to 6L, "g" to 7L)
+        assertEquals(listOf("g", "f", "e", "d", "c"), SuggestionMerge.recentHistory(history))
+    }
+
+    @Test
+    fun recentHistoryDeduplicatesCaseInsensitivelyAndTrims() {
+        val history = historyOf("Black Clover" to 1L, "black clover" to 2L, "  solo leveling  " to 3L)
+        assertEquals(listOf("solo leveling", "black clover"), SuggestionMerge.recentHistory(history))
+    }
+
+    @Test
+    fun recentHistoryEmptyOnEmptyInput() {
+        assertTrue(SuggestionMerge.recentHistory(emptyList()).isEmpty())
+    }
+}

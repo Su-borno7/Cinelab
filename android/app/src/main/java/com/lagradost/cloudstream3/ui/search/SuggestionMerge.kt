@@ -41,6 +41,28 @@ object SuggestionMerge {
     }
 
     /**
+     * The most recent distinct history entries, newest first, capped at [limit].
+     * Used as the last-resort suggestion list so the suggestion row is not a black
+     * void just because nothing else matched (e.g. without a TMDB key).
+     */
+    fun recentHistory(
+        history: List<SearchHistoryItem>,
+        limit: Int = 5,
+    ): List<String> {
+        val seen = HashSet<String>()
+        val out = ArrayList<String>()
+        for (item in history.sortedByDescending { it.searchedAt }) {
+            val text = item.searchText.trim()
+            if (text.isEmpty()) continue
+            val lower = text.lowercase()
+            if (!seen.add(lower)) continue
+            out.add(text)
+            if (out.size >= limit) break
+        }
+        return out
+    }
+
+    /**
      * Merge the three suggestion sources into one list, preserving a stable
      * priority (banglish → local → remote), dropping blanks and case-insensitive
      * duplicates, and capping the total at [cap].

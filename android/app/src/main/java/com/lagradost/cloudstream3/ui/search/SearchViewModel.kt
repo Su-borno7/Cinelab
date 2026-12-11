@@ -152,14 +152,18 @@ class SearchViewModel : ViewModel() {
                 getKeys("$currentAccount/$SEARCH_HISTORY_KEY").orEmpty()
                     .mapNotNull { key -> getKey<SearchHistoryItem>(key) }
             }.getOrDefault(emptyList())
-            val banglish = BanglishTransliterator.transliterate(trimmed)
-                ?.let { BanglishTransliterator.suggestionLabel(it) }
+            val banglish = runCatching {
+                BanglishTransliterator.transliterate(trimmed)
+                    ?.let { BanglishTransliterator.suggestionLabel(it) }
+            }.getOrNull()
             val remote = SearchSuggestionApi.getSuggestions(trimmed)
+            // If nothing matches (no TMDB key, no history hit, no banglish token),
+            // still offer the user's recent searches rather than an empty row.
             val suggestions = SuggestionMerge.merge(
                 banglish = banglish,
                 local = SuggestionMerge.localSuggestions(local, trimmed),
                 remote = remote,
-            )
+            ).ifEmpty { SuggestionMerge.recentHistory(local) }
             _searchSuggestions.postValue(suggestions)
         }
     }
