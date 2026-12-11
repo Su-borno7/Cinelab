@@ -418,9 +418,11 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
 
             searchViewModel.searchAndCancel(
                 query = query,
-                providersActive = notFilteredBySelectedTypes.filter { (_, types) ->
-                    types?.any { selectedSearchTypes.contains(it) } == true
-                }.ifEmpty { notFilteredBySelectedTypes }.map { it.first }.toSet()
+                // Search every enabled provider that matches the user's preferred media.
+                // The Movies / Series / Anime chips only FILTER the merged results; they
+                // no longer decide which providers are asked, so "solo leveling" is found
+                // even when the saved provider types were Movies + TV Series only.
+                providersActive = notFilteredBySelectedTypes.map { it.first }.toSet()
             )
         }
     }
@@ -710,25 +712,32 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
         observe(searchViewModel.searchResponse) {
             when (it) {
                 is Resource.Success -> {
+                    var shownCount = 0
                     it.value.let { data ->
                         unifiedHasNext = data.hasNext
                         latestAutofitResults =
                             context?.filterSearchResultByFilmQuality(data.list) ?: data.list
                         val filtered = applyTypeAndYearFilters(latestAutofitResults)
                         (binding.searchAutofitResults.adapter as? SearchAdapter)?.submitList(filtered)
+                        shownCount = if (useMasterRowStored) {
+                            applyTypeAndYearFilters(latestUnifiedResults).size
+                        } else {
+                            filtered.size
+                        }
                         if (useMasterRowStored) {
                             // unified grid drives its own update below
                         } else if (providersFinished) {
                             updateEmptyState(filtered.size)
                         }
                     }
-                    // Providers stream in over time; show the (possibly partial)
-                    // results as soon as anything arrives instead of waiting for
-                    // the last provider to settle. The "zero results" empty state
-                    // stays gated on [searchFinished] via updateEmptyState.
-                    binding.searchShimmer.isGone = true
+                    // Keep the shimmer while nothing can be shown yet: a first provider that
+                    // returns zero hits must not leave an empty, shimmer-less screen.
+                    // The "zero results" empty state stays gated on [searchFinished] via updateEmptyState.
+                    if (shownCount > 0 || providersFinished) binding.searchShimmer.isGone = true
                     val submitted = lastSubmittedQuery
-                    if (submitted != null && binding.mainSearch.query?.toString() == submitted) {
+                    if (shownCount > 0 && submitted != null &&
+                        binding.mainSearch.query?.toString() == submitted
+                    ) {
                         binding.searchMasterRecycler.isVisible = useMasterRowStored
                         binding.searchAutofitResults.isVisible = !useMasterRowStored
                     }
@@ -790,6 +799,13 @@ class SearchFragment : BaseFragment<FragmentSearchBinding>(
                     val unifiedFiltered = applyTypeAndYearFilters(latestUnifiedResults)
                     if (providersFinished) {
                         updateEmptyState(unifiedFiltered.size)
+                    } else if (unifiedFiltered.isNotEmpty() &&
+                        lastSubmittedQuery != null &&
+                        binding.mainSearch.query?.toString() == lastSubmittedQuery
+                    ) {
+                        // Success can arrive before this list; reveal it as soon as it has rows
+                        binding.searchShimmer.isGone = true
+                        binding.searchMasterRecycler.isVisible = useMasterRowStored
                     }
 
                     val newItems = if (unifiedFiltered.isEmpty()) {

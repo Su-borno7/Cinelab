@@ -232,6 +232,19 @@ object SearchUnifier {
     // "The English Patient" and "Bee Movie" are legitimate titles and must survive.
     private val firstParenRegex = Regex("[(\\[{]")
     private val firstSeparatorRegex = Regex("[|•·]")
+    // Dub-format words: only markers when they sit inside a release tail, i.e. they are
+    // followed by another marker token or sit at the very end of the string. "The Multi Man"
+    // keeps "Multi"; "Mirzapur Dual Audio Hindi" cuts at "Dual".
+    private val dubFormatTail =
+        "480p|576p|720p|1080p|2160p|4k|8k|hdr|hdr10|dv|10bit|" +
+            "webdl|web-dl|webrip|bluray|brrip|bdrip|hdrip|dvdrip|dvd|tvrip|dvdscr|" +
+            "hdcam|hdcamrip|camrip|telesync|ts|" +
+            "x264|x265|h264|h265|hevc|xvid|aac|ac3|dts|dd5\\.1|5\\.1|7\\.1|" +
+            "dubbed|subbed|uhd|dual|multi|audio"
+    private val dubFormatTagRegex = Regex(
+        "(?:^|\\s)(?:dual|multi|audio)\\b(?=(?:\\s+(?:$dubFormatTail)\\b)|\\s*$)",
+        RegexOption.IGNORE_CASE,
+    )
     // An actual hard release tag as a standalone token: quality / resolution /
     // source / codec / dub format. Never part of a title.
     private val hardReleaseTagRegex = Regex(
@@ -239,7 +252,7 @@ object SearchUnifier {
             "webdl|web-dl|webrip|bluray|brrip|bdrip|hdrip|dvdrip|dvd|tvrip|dvdscr|" +
             "hdcam|hdcamrip|camrip|telesync|ts|" +
             "x264|x265|h264|h265|hevc|xvid|aac|ac3|dts|dd5\\.1|5\\.1|7\\.1|" +
-            "dubbed|subbed|dual|multi|audio)\\b",
+            "dubbed|subbed)\\b",
         RegexOption.IGNORE_CASE,
     )
     // Paired size tag, e.g. "1.4GB", "700MB" (leading-separator anchored).
@@ -275,6 +288,7 @@ object SearchUnifier {
         firstParenRegex.find(raw)?.let { cutAt(it.range.first) }
         firstSeparatorRegex.find(raw)?.let { cutAt(it.range.first) }
         hardReleaseTagRegex.find(raw)?.let { cutAt(it.range.first) }
+        dubFormatTagRegex.find(raw)?.let { cutAt(it.range.first) }
         sizeTagRegex.find(raw)?.let { cutAt(it.range.first) }
         separatorThenJunkRegex.find(raw)?.let { cutAt(it.range.first) }
         val head = raw.substring(0, cut)

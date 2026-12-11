@@ -149,6 +149,20 @@ class SearchUnifierCleanTitleTest {
     }
 
     @Test
+    fun `dual audio tail without parentheses is cut`() {
+        assertEquals(
+            "Mirzapur",
+            SearchUnifier.cleanDisplayTitle("Mirzapur Dual Audio Hindi 2018"),
+        )
+    }
+
+    @Test
+    fun `multi and audio in the middle of a title are kept`() {
+        assertEquals("The Multi Man", SearchUnifier.cleanDisplayTitle("The Multi Man"))
+        assertEquals("Audio Wave", SearchUnifier.cleanDisplayTitle("Audio Wave"))
+    }
+
+    @Test
     fun `leading genre word is kept`() {
         assertEquals("Movie Night", SearchUnifier.cleanDisplayTitle("Movie Night"))
     }

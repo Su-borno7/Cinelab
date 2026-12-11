@@ -7,8 +7,10 @@ import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewConfiguration
 import android.widget.AbsListView
 import android.widget.ArrayAdapter
 import android.widget.ImageView
@@ -26,6 +28,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.activityViewModels
 import androidx.preference.PreferenceManager
 import androidx.recyclerview.widget.RecyclerView
+import kotlin.math.abs
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getActivity
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -755,6 +758,9 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             )
             homeMasterRecycler.setRecycledViewPool(ParentItemAdapter.sharedPool)
             homeMasterRecycler.adapter = homeMasterAdapter
+            // Hero banner scrolls away with the list and can be swiped left/right
+            homeMasterRecycler.addOnScrollListener(heroScrollListener)
+            installHeroSwipe(homeMasterRecycler)
 
             homeApiFab.isVisible = isLayout(PHONE)
 
@@ -1184,6 +1190,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
                     delay(6_500)
+                    if (heroScrolledAway()) continue
                     showHeroSlide((heroIndex + 1) % heroItems.size)
                 }
             }
@@ -1237,6 +1244,7 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         // Tell the preview header to stay hidden while the hero owns the top slot
         homeViewModel.setPreviewSuppressed(true)
         applyHeroTopPadding()
+        binding?.homeMasterRecycler?.post { syncHeroScroll() }
         if (listUnchanged) {
             // Rebind the current slide but never yank the user back to the first one
             showHeroSlide(heroIndex.coerceIn(0, heroItems.lastIndex))
@@ -1254,17 +1262,118 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
      */
     private fun applyHeroTopPadding() {
         val hero = homeHeroBinding ?: return
-        binding?.homeMasterRecycler?.setPadding(
-            0,
-            resources.getDimensionPixelSize(R.dimen.hero_banner_height),
-            0,
-            0,
-        )
+        binding?.homeMasterRecycler?.apply {
+            // Without this rows are clipped at the padding edge, so they would vanish
+            // under the hero instead of scrolling up through it
+            clipToPadding = false
+            setPadding(0, resources.getDimensionPixelSize(R.dimen.hero_banner_height), 0, 0)
+        }
         hero.homeHero.doOnLayout { view ->
             if (view.height > 0) {
                 binding?.homeMasterRecycler?.setPadding(0, view.height, 0, 0)
             }
+            syncHeroScroll()
         }
+    }
+
+    private val heroScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            syncHeroScroll()
+        }
+    }
+
+    /** True once the hero has been scrolled completely out of view. */
+    private fun heroScrolledAway(): Boolean {
+        val hero = homeHeroBinding?.homeHero ?: return false
+        return hero.height > 0 && hero.translationY <= -hero.height.toFloat()
+    }
+
+    /**
+     * The hero is an overlay (a sibling above the recycler), so it has to be moved by hand:
+     * its offset follows the first row. Row 0 not attached means we scrolled past it.
+     */
+    private fun syncHeroScroll() {
+        val hero = homeHeroBinding?.homeHero ?: return
+        if (!hero.isVisible) return
+        val rv = binding?.homeMasterRecycler ?: return
+        val h = hero.height
+        if (h <= 0) return
+        val first = rv.findViewHolderForAdapterPosition(0)?.itemView
+        val ty = if (first == null) {
+            -h.toFloat()
+        } else {
+            (first.top - rv.paddingTop).toFloat().coerceIn(-h.toFloat(), 0f)
+        }
+        hero.translationY = ty
+    }
+
+    /**
+     * Horizontal swipe on the hero changes slide. The hero does not consume touches
+     * itself (only its buttons do), so touches on its empty area reach the recycler;
+     * an item-touch listener there claims clearly horizontal drags that started on the
+     * hero and leaves vertical drags to the list.
+     */
+    private fun installHeroSwipe(rv: RecyclerView) {
+        val slop = ViewConfiguration.get(rv.context).scaledTouchSlop
+        val minSwipe = 48f * rv.resources.displayMetrics.density
+        var downX = 0f
+        var downY = 0f
+        var tracking = false
+        var swiping = false
+
+        fun startedOnHero(e: MotionEvent): Boolean {
+            val hero = homeHeroBinding?.homeHero ?: return false
+            return hero.isVisible && heroItems.size > 1 &&
+                e.y < hero.height + hero.translationY
+        }
+
+        fun reset() {
+            tracking = false
+            swiping = false
+        }
+
+        rv.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = e.x
+                        downY = e.y
+                        swiping = false
+                        tracking = startedOnHero(e)
+                    }
+                    MotionEvent.ACTION_MOVE -> if (tracking && !swiping) {
+                        val dx = e.x - downX
+                        val dy = e.y - downY
+                        if (abs(dx) > slop && abs(dx) > abs(dy) * 1.2f) {
+                            swiping = true
+                            rv.parent?.requestDisallowInterceptTouchEvent(true)
+                        } else if (abs(dy) > slop) {
+                            tracking = false // vertical: let the list scroll
+                        }
+                    }
+                    MotionEvent.ACTION_CANCEL -> reset()
+                }
+                return swiping
+            }
+
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_UP -> {
+                        val dx = e.x - downX
+                        if (swiping && abs(dx) >= minSwipe && heroItems.size > 1) {
+                            val step = if (dx < 0) 1 else -1 // swipe left = next slide
+                            val next = (heroIndex + step + heroItems.size) % heroItems.size
+                            showHeroSlide(next)
+                            restartHeroRotation()
+                        }
+                        reset()
+                    }
+                    MotionEvent.ACTION_CANCEL -> reset()
+                }
+            }
+
+            override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {}
+        })
     }
 
     private fun unbindHero() {
@@ -1273,8 +1382,14 @@ class HomeFragment : BaseFragment<FragmentHomeBinding>(
         heroItems = emptyList()
         heroTypeReliableUrls = emptySet()
         homeViewModel.setPreviewSuppressed(false)
-        homeHeroBinding?.homeHero?.isGone = true
-        binding?.homeMasterRecycler?.setPadding(0, 0, 0, 0)
+        homeHeroBinding?.homeHero?.apply {
+            isGone = true
+            translationY = 0f
+        }
+        binding?.homeMasterRecycler?.apply {
+            clipToPadding = true
+            setPadding(0, 0, 0, 0)
+        }
     }
 
     private fun updateTvRailFocus() {
