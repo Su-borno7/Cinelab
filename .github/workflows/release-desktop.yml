@@ -217,6 +217,8 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ github.token }}
+          # Baked into the installer as resources/tmdb.key (see desktop/scripts/write-tmdb-key.js)
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
       - name: Annotate packaging failure
         if: failure()

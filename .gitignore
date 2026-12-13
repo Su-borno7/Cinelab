@@ -37,3 +37,6 @@ Thumbs.db
 
 # APK staged by the Pages deploy workflow (never committed)
 website/download/
+
+# Never commit the baked TMDB key (CI writes it before packaging)
+desktop/resources/tmdb.key

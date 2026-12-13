@@ -21,12 +21,30 @@
 const KEY_RE = /^[A-Za-z0-9._-]{16,256}$/; // v3 keys are 32 hex chars; v4 tokens are JWTs
 const TTL_MS = 6 * 60 * 60 * 1000;
 const TIMEOUT_MS = 8000;
+const fs = require('fs');
+const path = require('path');
+
 const DESKTOP_UA =
   'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
 
 const TMDB_KEY_URL =
   process.env.CINELAB_TMDB_KEY_URL ||
   'https://raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key';
+
+/** The key baked into release installers by CI (resources/tmdb.key), or null. */
+let baked; // undefined = not evaluated yet; null = no baked key
+function bakedKey() {
+  if (baked !== undefined) return baked;
+  baked = null;
+  try {
+    const resPath = process.resourcesPath; // unset under plain node (tests) and in dev runs
+    if (resPath) {
+      const key = isUsableKey(fs.readFileSync(path.join(resPath, 'tmdb.key'), 'utf8'));
+      if (key) baked = key;
+    }
+  } catch { /* no baked key — fall through */ }
+  return baked;
+}
 
 let cache = null; // { key, fetchedAt }
 let inflight = null;
@@ -75,8 +93,10 @@ async function githubKey({ forceRefresh = false } = {}) {
   return inflight;
 }
 
-/** The effective key: repository first, manual setting as fallback. */
+/** The effective key: baked-in release key first, repository fetch, then the manual setting. */
 async function resolveKey(state) {
+  const baked = bakedKey();
+  if (baked) return baked;
   const github = await githubKey();
   if (github) return github;
   const manual = String((state && state.getSettings && state.getSettings().tmdbApiKey) || '').trim();
@@ -87,16 +107,18 @@ async function hasKey(state) {
   return !!(await resolveKey(state));
 }
 
-/** Test hook — drop the in-memory cache. */
+/** Test hook — drop the in-memory caches. */
 function invalidateCache() {
   cache = null;
   inflight = null;
+  baked = undefined;
 }
 
 module.exports = {
   resolveKey,
   hasKey,
   githubKey,
+  bakedKey,
   invalidateCache,
   TMDB_KEY_URL,
   _internal: { KEY_RE, isUsableKey },

@@ -34,6 +34,42 @@ function freshModules() {
   return { tmdbKey: require('../src/main/tmdbKey'), tmdb: require('../src/main/tmdb') };
 }
 
+test('a baked-in release key wins over repository and manual keys without any network call', async (t) => {
+  const os = require('os');
+  const path = require('path');
+  const fs = require('fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-baked-'));
+  fs.writeFileSync(path.join(dir, 'tmdb.key'), GH_KEY + '\n');
+  const originalResources = process.resourcesPath;
+  process.resourcesPath = dir;
+  t.after(() => {
+    if (originalResources === undefined) delete process.resourcesPath;
+    else process.resourcesPath = originalResources;
+  });
+  stubFetch(t, () => { throw new Error('network must not be touched'); });
+  const { tmdbKey } = freshModules();
+  tmdbKey.invalidateCache();
+  assert.equal(await tmdbKey.resolveKey(fakeState(MANUAL_KEY)), GH_KEY);
+});
+
+test('a baked empty placeholder is ignored', async (t) => {
+  const os = require('os');
+  const path = require('path');
+  const fs = require('fs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-baked-empty-'));
+  fs.writeFileSync(path.join(dir, 'tmdb.key'), '');
+  const originalResources = process.resourcesPath;
+  process.resourcesPath = dir;
+  t.after(() => {
+    if (originalResources === undefined) delete process.resourcesPath;
+    else process.resourcesPath = originalResources;
+  });
+  stubFetch(t, () => notFound());
+  const { tmdbKey } = freshModules();
+  tmdbKey.invalidateCache();
+  assert.equal(await tmdbKey.resolveKey(fakeState(MANUAL_KEY)), MANUAL_KEY);
+});
+
 test('repository key wins when both repository and manual key exist', async (t) => {
   const calls = stubFetch(t, () => okResponse(GH_KEY + '\n'));
   const { tmdbKey } = freshModules();

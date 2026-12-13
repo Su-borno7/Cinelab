@@ -2882,7 +2882,7 @@ async function renderSettings() {
     return input;
   };
   const secretSet = settings.secretSet || {};
-  tracking.appendChild(settingRow('TMDB API key', 'Fetched automatically from the Cinelab repository at launch — paste your own themoviedb.org key here only as a fallback when that is unavailable', keyInput(secretSet, 'tmdbApiKey', 'Leave empty to use the built-in key…', (v) => patchSettings({ tmdbApiKey: v }))));
+  tracking.appendChild(settingRow('TMDB API key', 'Release installers bundle a key at build time (GitHub Actions secret, never committed) — paste your own themoviedb.org key here only as a fallback', keyInput(secretSet, 'tmdbApiKey', 'Leave empty to use the built-in key…', (v) => patchSettings({ tmdbApiKey: v }))));
   tracking.appendChild(settingRow('Skip intro & outro', 'Crowdsourced IntroDB segments (needs TMDB key); AniSkip for anime when a client ID is set', toggle(!!settings.skipIntroOutro, (v) => patchSettings({ skipIntroOutro: v }))));
   tracking.appendChild(settingRow('Auto-skip segments', 'Seek automatically instead of showing a Skip button', toggle(!!settings.skipAuto, (v) => patchSettings({ skipAuto: v }))));
   tracking.appendChild(settingRow('AnimeSkip client ID', 'Optional — enables AniSkip anime timing data (anime-skip.com)', keyInput(secretSet, 'animeSkipClientId', 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
