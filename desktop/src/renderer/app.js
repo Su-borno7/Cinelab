@@ -227,6 +227,10 @@ function routeParts() {
   return raw.split('/').filter(Boolean);
 }
 function renderRoute() {
+  // Navigating away from Home stops the background provider sweep: the bridge
+  // serves interactive calls (load, loadLinks, search) ahead of it, and the
+  // sweep abandons anything that hadn't started yet.
+  state.homeGeneration = (state.homeGeneration || 0) + 1;
   const parts = routeParts();
   const screen = routes.includes(parts[0]) ? parts[0] : 'home';
   for (const name of routes) {
@@ -560,19 +564,26 @@ async function renderHome() {
   }
 
   // Providers load CONCURRENTLY (bounded) instead of one after another —
-  // sections and the hero appear as soon as their provider answers, and one
-  // slow provider can no longer stall the whole screen.
+  // sections and the hero appear as soon as their provider answers. Navigating
+  // away stops dispatching: the bridge serves interactive calls (load,
+  // loadLinks, search) ahead of the sweep, and in-flight home calls whose
+  // results nobody awaits anymore are ignored.
+  const generation = state.homeGeneration;
+  const isStale = () => generation !== state.homeGeneration;
   const HOME_CONCURRENCY = 4;
   let cursor = 0;
   const worker = async () => {
     while (cursor < providers.length) {
+      if (isStale()) return;
       const provider = providers[cursor];
       cursor += 1;
       try {
         const res = await api.bridge.home(provider.internalName, 1);
+        if (isStale()) return; // user moved on — don't grow a screen we can't see
         const lists = (res && res.lists) || [];
         renderHomeSections(body, provider, lists);
       } catch (err) {
+        if (isStale()) return;
         const row = el('div', 'section-row');
         const head = el('div', 'section-row-head');
         head.appendChild(el('div', 'section-row-title', provider.name));
@@ -581,7 +592,7 @@ async function renderHome() {
         row.appendChild(head);
         body.appendChild(row);
       }
-      renderHero(); // progressive: the banner shows up as soon as any item is ready
+      if (!isStale()) renderHero(); // progressive: the banner shows up as soon as any item is ready
     }
   };
   try {
