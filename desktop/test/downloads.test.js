@@ -21,6 +21,14 @@ function stubFetch(handler) {
   return () => { global.fetch = original; };
 }
 
+/** Poll until `pred` holds or we give up — deterministic waiting for the async pump. */
+async function waitFor(pred, tries = 400) {
+  for (let i = 0; i < tries; i += 1) {
+    if (pred()) return;
+    await new Promise((r) => setImmediate(r));
+  }
+}
+
 function streamResponse(chunks, { status = 200, contentLength } = {}) {
   const stream = new ReadableStream({
     async start(controller) {
@@ -59,7 +67,7 @@ test('a completed download lands on disk, reaches done, and is persisted', async
   try {
     const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, onUpdate: (j) => updates.push(j.status), stateFile });
     const job = dm.enqueue({ name: 'movie', url: 'https://cdn.example.com/movie.mp4' });
-    for (let i = 0; i < 50 && job.status !== 'done'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => job.status === 'done');
     assert.equal(job.status, 'done');
     assert.equal(fs.readFileSync(job.filePath, 'utf8'), 'hello world');
     dm.flush();
@@ -78,7 +86,7 @@ test('http error leaves status error and no partial file', async () => {
   try {
     const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
     const job = dm.enqueue({ name: 'broken', url: 'https://cdn.example.com/a.mp4' });
-    for (let i = 0; i < 5 && job.status !== 'error'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => job.status === 'error');
     assert.equal(job.status, 'error');
     assert.equal(fs.existsSync(job.filePath), false);
   } finally {
@@ -92,7 +100,7 @@ test('mid-stream failure deletes the partial file', async () => {
   try {
     const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
     const job = dm.enqueue({ name: 'partial', url: 'https://cdn.example.com/b.mp4' });
-    for (let i = 0; i < 8 && job.status === 'downloading'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => job.status === 'error');
     assert.equal(job.status, 'error');
     assert.equal(fs.existsSync(job.filePath), false, 'partial file must be deleted on failure');
   } finally {
@@ -112,7 +120,7 @@ test('cancel during transfer: status cancelled, partial file deleted', async () 
     const job = dm.enqueue({ name: 'cancelme', url: 'https://cdn.example.com/c.mp4' });
     await new Promise((r) => setImmediate(r));
     dm.cancel(job.id);
-    for (let i = 0; i < 5 && job.status !== 'cancelled'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => job.status === 'cancelled');
     assert.equal(job.status, 'cancelled');
     assert.equal(fs.existsSync(job.filePath), false);
   } finally {
@@ -148,7 +156,7 @@ test('interrupted downloads survive a restart and retry cleanly', async () => {
     // Retry re-downloads from scratch and completes
     const res = dm2.retry(restored[0].id);
     assert.equal(res.ok, true);
-    for (let i = 0; i < 50 && dm2.list()[0].status !== 'done'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => dm2.list()[0].status === 'done');
     assert.equal(dm2.list()[0].status, 'done');
     assert.equal(fs.readFileSync(dm2.list()[0].filePath, 'utf8'), 'done-bytes');
     // Retrying a finished job is refused
@@ -191,7 +199,7 @@ test('remove(id) drops the job from the persisted registry (after it settles)', 
     const job = dm.enqueue({ name: 'drop', url: 'https://cdn.example.com/d.mp4' });
     await new Promise((r) => setImmediate(r));
     dm.cancel(job.id);
-    for (let i = 0; i < 5 && job.status !== 'cancelled'; i += 1) await new Promise((r) => setImmediate(r));
+    await waitFor(() => job.status === 'cancelled');
     assert.equal(job.status, 'cancelled');
     assert.equal(dm.remove(job.id, { deleteFile: false }).ok, true);
     dm.flush();
