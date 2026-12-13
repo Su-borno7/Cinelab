@@ -21,53 +21,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import java.util.concurrent.locks.ReentrantLock
-
-/**
- * A lock that grants the plugin lock to the highest-priority waiter
- * (FIFO within a priority). Extensions are not thread-safe, so exactly one
- * plugin call runs at a time — but interactive calls (load, loadLinks)
- * must not queue behind a bulk sweep of home/search calls fired by the
- * desktop UI. Lower-priority waiters that are already queued do not starve:
- * they enter as soon as no higher-priority waiter is pending.
- */
-class PriorityPluginLock {
-    private data class Waiter(val id: Long, val priority: Int)
-
-    private val mutex = ReentrantLock()
-    private val cond = mutex.newCondition()
-    private val waiters = ArrayList<Waiter>()
-    private var held = false
-    private var seq = 0L
-
-    fun <T> withLock(priority: Int, block: () -> T): T {
-        mutex.lock()
-        val w: Waiter
-        try {
-            w = Waiter(++seq, priority)
-            waiters.add(w)
-            while (held || best() !== w) cond.awaitUninterruptibly()
-            waiters.remove(w)
-            held = true
-        } finally {
-            mutex.unlock()
-        }
-        try {
-            return block()
-        } finally {
-            mutex.lock()
-            try {
-                held = false
-                cond.signalAll()
-            } finally {
-                mutex.unlock()
-            }
-        }
-    }
-
-    private fun best(): Waiter? =
-        waiters.maxWithOrNull(compareBy({ it.priority }, { -it.id }))
-}
+import java.util.concurrent.locks.Lock
+import java.util.concurrent.locks.ReentrantReadWriteLock
 
 /**
  * Cinelab bridge — loads CloudStream `.cs3` extensions and serves the parts
@@ -77,10 +32,6 @@ class PriorityPluginLock {
  * Prints `CINELAB_PORT=<port>` on stdout when ready.
  */
 object Main {
-    /** Interactive calls (detail load, link resolution, plugin reload) preempt bulk sweeps. */
-    private const val PRIORITY_INTERACTIVE = 10
-    private const val PRIORITY_BULK = 1
-
     private val mapper = ObjectMapper().apply {
         disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
     }
@@ -100,7 +51,10 @@ object Main {
         CloudStreamApp.init(CloudStreamApp(), userDataDir)
 
         val host = PluginHost(cacheDir)
-        val pluginLock = PriorityPluginLock()
+        // Requests (home/search/load/loadlinks) share the READ lock and run in parallel; only
+        // reload() takes the WRITE lock. A single exclusive lock used to serialise every provider
+        // call, so with a full provider set most requests timed out while waiting in line.
+        val pluginLock = ReentrantReadWriteLock(true)
         val startNanos = System.nanoTime()
 
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -170,7 +124,7 @@ object Main {
                                     ?: throw IllegalArgumentException("plugin entry missing filePath"),
                             )
                         }
-                        val (loaded, failed) = pluginLock.withLock(PRIORITY_INTERACTIVE) {
+                        val (loaded, failed) = pluginLock.writeLock().withLockCompat {
                             host.reload(refs)
                         }
                         json(exchange, 200, mapOf(
@@ -182,14 +136,16 @@ object Main {
 
                     method == "POST" && path == "/home" -> {
                         val body = readBody(exchange)
-                        val provider = providerFrom(body)
-                        val page = (body["page"] as? Number)?.toInt() ?: 1
-                        val lists = pluginLock.withLock(PRIORITY_BULK) {
-                            provider.mainPage.map { section ->
+                        // Lookup and plugin call happen inside the same read lock so a concurrent
+                        // reload() cannot swap the provider out from under us.
+                        val homeResponse = pluginLock.readLock().withLockCompat {
+                            val provider = providerFrom(body)
+                            val page = (body["page"] as? Number)?.toInt() ?: 1
+                            val lists = provider.mainPage.map { section ->
                                 val request = MainPageRequest(section.name, section.data, section.horizontalImages)
                                 runCatching {
                                     val response = runBlocking {
-                                        withTimeout(60_000) { provider.getMainPage(page, request) }
+                                        withTimeout(30_000) { provider.getMainPage(page, request) }
                                     }
                                     if (response == null) {
                                         mapOf("name" to section.name, "horizontalImages" to section.horizontalImages, "error" to "plugin returned null")
@@ -209,59 +165,62 @@ object Main {
                                     mapOf("name" to section.name, "horizontalImages" to section.horizontalImages, "error" to (t.message ?: t.javaClass.name))
                                 }
                             }
+                            mapOf("provider" to provider.name, "page" to page, "lists" to lists)
                         }
-                        json(exchange, 200, mapOf("provider" to provider.name, "page" to page, "lists" to lists))
+                        json(exchange, 200, homeResponse)
                     }
 
                     method == "POST" && path == "/search" -> {
                         val body = readBody(exchange)
-                        val provider = providerFrom(body)
-                        val query = (body["query"] as? String)?.trim()
-                            ?: throw IllegalArgumentException("missing 'query'")
-                        val page = (body["page"] as? Number)?.toInt() ?: 1
-                        val result = pluginLock.withLock(PRIORITY_BULK) {
-                            runBlocking {
-                                withTimeout(60_000) { provider.search(query, page) }
+                        val searchResponseBody = pluginLock.readLock().withLockCompat {
+                            val provider = providerFrom(body)
+                            val query = (body["query"] as? String)?.trim()
+                                ?: throw IllegalArgumentException("missing 'query'")
+                            val page = (body["page"] as? Number)?.toInt() ?: 1
+                            val result = runBlocking {
+                                withTimeout(30_000) { provider.search(query, page) }
                             }
+                            val items: List<*> = when (result) {
+                                null -> emptyList<Any>()
+                                is SearchResponseList -> result.items
+                                else -> emptyList<Any>()
+                            }
+                            @Suppress("UNCHECKED_CAST")
+                            val serialized = (items as List<com.lagradost.cloudstream3.SearchResponse>)
+                                .map(Serialize::searchResponse)
+                            mapOf(
+                                "provider" to provider.name,
+                                "query" to query,
+                                "page" to page,
+                                "hasNext" to ((result as? SearchResponseList)?.hasNext ?: false),
+                                "items" to serialized,
+                            )
                         }
-                        val items: List<*> = when (result) {
-                            null -> emptyList<Any>()
-                            is SearchResponseList -> result.items
-                            else -> emptyList<Any>()
-                        }
-                        @Suppress("UNCHECKED_CAST")
-                        val serialized = (items as List<com.lagradost.cloudstream3.SearchResponse>)
-                            .map(Serialize::searchResponse)
-                        json(exchange, 200, mapOf(
-                            "provider" to provider.name,
-                            "query" to query,
-                            "page" to page,
-                            "hasNext" to ((result as? SearchResponseList)?.hasNext ?: false),
-                            "items" to serialized,
-                        ))
+                        json(exchange, 200, searchResponseBody)
                     }
 
                     method == "POST" && path == "/load" -> {
                         val body = readBody(exchange)
-                        val provider = providerFrom(body)
-                        val url = (body["url"] as? String)
-                            ?: throw IllegalArgumentException("missing 'url'")
-                        val response = pluginLock.withLock(PRIORITY_INTERACTIVE) {
-                            runBlocking {
-                                withTimeout(60_000) { provider.load(url) }
-                            }
-                        } ?: throw IllegalStateException("plugin returned null for load($url)")
-                        json(exchange, 200, Serialize.loadResponse(response))
+                        val loadBody = pluginLock.readLock().withLockCompat {
+                            val provider = providerFrom(body)
+                            val url = (body["url"] as? String)
+                                ?: throw IllegalArgumentException("missing 'url'")
+                            val response = runBlocking {
+                                withTimeout(45_000) { provider.load(url) }
+                            } ?: throw IllegalStateException("plugin returned null for load($url)")
+                            Serialize.loadResponse(response)
+                        }
+                        json(exchange, 200, loadBody)
                     }
 
                     method == "POST" && path == "/loadlinks" -> {
                         val body = readBody(exchange)
-                        val provider = providerFrom(body)
-                        val data = (body["data"] as? String)
-                            ?: throw IllegalArgumentException("missing 'data'")
-                        val links = ConcurrentLinkedQueue<ExtractorLink>()
-                        val subtitles = ConcurrentLinkedQueue<SubtitleFile>()
-                        pluginLock.withLock(PRIORITY_INTERACTIVE) {
+                        val loadLinksBody = pluginLock.readLock().withLockCompat {
+                            val provider = providerFrom(body)
+                            val data = (body["data"] as? String)
+                                ?: throw IllegalArgumentException("missing 'data'")
+                            val links = ConcurrentLinkedQueue<ExtractorLink>()
+                            val subtitles = ConcurrentLinkedQueue<SubtitleFile>()
                             runBlocking {
                                 withTimeout(120_000) {
                                     provider.loadLinks(
@@ -272,12 +231,13 @@ object Main {
                                     )
                                 }
                             }
+                            mapOf(
+                                "provider" to provider.name,
+                                "links" to links.map(Serialize::extractorLink),
+                                "subtitles" to subtitles.map(Serialize::subtitleFile),
+                            )
                         }
-                        json(exchange, 200, mapOf(
-                            "provider" to provider.name,
-                            "links" to links.map(Serialize::extractorLink),
-                            "subtitles" to subtitles.map(Serialize::subtitleFile),
-                        ))
+                        json(exchange, 200, loadLinksBody)
                     }
 
                     method == "POST" && path == "/shutdown" -> {
@@ -304,5 +264,13 @@ object Main {
         println("I/Cinelab: bridge ready (userDataDir=${userDataDir.absolutePath})")
         System.out.flush()
     }
-
+    /** Java [Lock] has no Kotlin stdlib `withLock` extension; this is the bridge-local one. */
+    private inline fun <T> Lock.withLockCompat(block: () -> T): T {
+        lock()
+        return try {
+            block()
+        } finally {
+            unlock()
+        }
+    }
 }
