@@ -97,6 +97,13 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   without following it (the `Location` header is the repository URL). Shortcodes that 404,
   bounce back to the service itself, or fail to resolve give a plain-language error; the
   input box and toasts no longer leak IPC plumbing ("Error invoking remote method…").
+- **Download all (PC)** — each repository's Discover section header and each Manage
+  repositories card show a "Download all" button while at least one extension in that
+  repo isn't installed yet (Android behaviour). Installing (re)installs every listed
+  extension, sequentially, with the same HTTPS + hash verification as a single install;
+  one bad extension never aborts the batch, progress shows as `done/total` on the
+  button, and the summary reports installed vs failed by name — the PC analogue of
+  Android's Repository row "Download all" (DownloadPluginsInRepository).
 - **Hardening (review follow-up)** — the update throttle only advances after a valid
   answer from GitHub (200 with a release list, or 304 with a valid cached baseline), never
   on 5xx/rate-limit/garbage responses; the jsDelivr auto-switch engages only after two

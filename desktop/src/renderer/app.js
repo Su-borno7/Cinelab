@@ -2463,6 +2463,68 @@ function matchesFilter(entry) {
   return hay.includes(q);
 }
 
+/** Per-repo install stats across the whole (unfiltered) catalogue list. */
+function repoInstallStats(available) {
+  const stats = new Map();
+  for (const entry of available || []) {
+    if (!entry.plugin) continue; // repo fetch error rows / removed-repo orphans
+    const key = entry.repo.url;
+    if (!stats.has(key)) stats.set(key, { repo: entry.repo, total: 0, installed: 0, missing: 0 });
+    const s = stats.get(key);
+    s.total += 1;
+    if (entry.installed) s.installed += 1; else s.missing += 1;
+  }
+  return stats;
+}
+
+/**
+ * Per-repository "Download all" — the desktop analogue of Android's
+ * DownloadPluginsInRepository. Visible only while the repo has at least one
+ * extension not yet installed (Android behaviour); the install itself
+ * (re)installs every listed extension (desktop semantics requested by user).
+ */
+const installAllInFlight = new Set();
+async function runInstallAll(repoUrl, stats, triggerBtn) {
+  if (installAllInFlight.has(repoUrl)) return;
+  const repoName = (stats && stats.repo && stats.repo.name) || repoUrl;
+  const total = stats ? stats.total : 0;
+  const missing = stats ? stats.missing : 0;
+  const ok = await confirmModal(
+    'Download all extensions',
+    `Install all ${total} extension${total === 1 ? '' : 's'} from “${repoName}”? This (re)installs every listed extension, including ${total - missing} already installed.`,
+    'Download all',
+  );
+  if (!ok) return;
+  installAllInFlight.add(repoUrl);
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = `Downloading… 0/${total}`; }
+  const off = api.plugins.onInstallAllProgress((p) => {
+    if (p && p.repoUrl === repoUrl && triggerBtn) triggerBtn.textContent = `Downloading… ${p.done}/${p.total}`;
+  });
+  try {
+    const result = await api.plugins.installAll(repoUrl);
+    const failed = result.failed || [];
+    if (result.installed > 0) {
+      try { await api.plugins.applyToBridge(); } catch { /* bridge status surfaces load failures */ }
+    }
+    if (failed.length) {
+      toast(`${result.installed}/${result.total} installed · failed: ${failed.map((f) => f.name).join(', ')}`, 'error', 8000);
+    } else {
+      toast(`Downloaded ${result.installed} extension${result.installed === 1 ? '' : 's'} from “${repoName}”`, 'success');
+    }
+  } catch (err) {
+    const message = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+    toast(`Download all failed: ${message}`, 'error', 6000);
+  } finally {
+    off();
+    installAllInFlight.delete(repoUrl);
+    discoverCache = [];
+    renderDiscover(false);
+    renderInstalled();
+    renderRepos().catch(() => {});
+    refreshBridge();
+  }
+}
+
 function renderDiscoverBody(available) {
   const body = $('#discover-body');
   body.innerHTML = '';
@@ -2477,10 +2539,19 @@ function renderDiscoverBody(available) {
     body.innerHTML = '<div class="empty-state small"><h2>Nothing found</h2><p>Add a repository above, or clear the filter.</p></div>';
     return;
   }
+  const statsByRepo = repoInstallStats(available);
   for (const group of groups.values()) {
     const section = el('div', 'discover-section');
-    const title = el('div', 'discover-section-title', group.repo.name || group.repo.url);
-    section.appendChild(title);
+    const head = el('div', 'discover-section-head');
+    head.appendChild(el('div', 'discover-section-title', group.repo.name || group.repo.url));
+    const groupStats = statsByRepo.get(group.repo.url);
+    if (!group.error && groupStats && groupStats.missing > 0) {
+      const dl = el('button', 'btn btn-small btn-ghost download-all-btn', `Download all (${groupStats.missing} missing)`);
+      dl.title = `Install all ${groupStats.total} extensions from this repository`;
+      dl.onclick = () => runInstallAll(group.repo.url, groupStats, dl);
+      head.appendChild(dl);
+    }
+    section.appendChild(head);
     if (group.error) {
       section.appendChild(el('div', 'loading-line', `Failed: ${group.error}`));
       body.appendChild(section);
@@ -2624,7 +2695,10 @@ async function addAllCatalogueRepos() {
 async function renderRepos() {
   const body = $('#repos-body');
   body.innerHTML = '<div class="loading-line"><div class="spinner"></div> Loading…</div>';
-  const repos = await api.repos.list();
+  const [repos, statsByRepo] = await Promise.all([
+    api.repos.list(),
+    api.repos.availablePlugins({}).then(repoInstallStats).catch(() => new Map()),
+  ]);
   body.innerHTML = '';
   if (!repos.length) {
     body.innerHTML = '<div class="empty-state small"><h2>No repositories</h2><p>Add one from the Discover tab.</p></div>';
@@ -2637,6 +2711,13 @@ async function renderRepos() {
     info.appendChild(el('div', 'repo-url', repo.url));
     if (repo.description) info.appendChild(el('div', 'repo-desc', repo.description));
     card.appendChild(info);
+    const repoStats = statsByRepo.get(repo.url);
+    if (repoStats && repoStats.missing > 0) {
+      const dl = el('button', 'btn btn-small btn-ghost download-all-btn', `Download all (${repoStats.missing} missing)`);
+      dl.title = `Install all ${repoStats.total} extensions from this repository`;
+      dl.onclick = () => runInstallAll(repo.url, repoStats, dl);
+      card.appendChild(dl);
+    }
     const toggle = el('label', 'switch');
     const input = document.createElement('input');
     input.type = 'checkbox';

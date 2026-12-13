@@ -294,7 +294,7 @@ class ExtensionManager {
     } catch { /* best effort */ }
   }
 
-  async install(pluginRef, repoUrl) {
+  async install(pluginRef, repoUrl, { notify = true } = {}) {
     if (!pluginRef || typeof repoUrl !== 'string' || !repoUrl) {
       throw new Error('Invalid plugin reference');
     }
@@ -309,6 +309,16 @@ class ExtensionManager {
     if (!plugin) {
       throw new Error(`Plugin ${internalName} was not found in repository ${repoUrl}. Refresh the list and try again.`);
     }
+    return this._installResolved(plugin, repoUrl, { notify });
+  }
+
+  /**
+   * Install an already-resolved manifest entry (fetched fresh by the caller).
+   * Shares every security property with install(): HTTPS-only download, hash
+   * verification, on-disk layout, install record. `notify:false` lets callers
+   * batch many installs behind a single change notification.
+   */
+  async _installResolved(plugin, repoUrl, { notify = true } = {}) {
     const downloadUrl = assertHttpsUrl(plugin.url, 'plugin');
     const repo = this.state.repoList().find((r) => r.url === repoUrl);
     const filePath = this._pluginPath(repoUrl, plugin.internalName);
@@ -346,8 +356,39 @@ class ExtensionManager {
       installedAt: Date.now(),
     };
     this.state.pluginSet(record);
-    this.onChange('plugins');
+    if (notify) this.onChange('plugins');
     return record;
+  }
+
+  /**
+   * Download all extensions listed in a repository — the PC analogue of
+   * Android's per-repository "Download all" (DownloadPluginsInRepository), but
+   * with desktop semantics chosen by the user: every listed extension is
+   * (re)installed, including ones already installed. The manifest is fetched
+   * fresh once; installs run sequentially and a single bad extension never
+   * aborts the batch. `onProgress({ repoUrl, done, total })` fires after each
+   * attempt. Returns { total, installed, failed: [{ name, error }] }.
+   * Note: no NSFW filtering — the desktop Discover list is not NSFW-filtered
+   * either.
+   */
+  async installAll(repoUrl, { onProgress } = {}) {
+    if (typeof repoUrl !== 'string' || !repoUrl) throw new Error('Invalid repository URL');
+    const { plugins } = await this.fetchRepoPlugins(repoUrl, { bypassCache: true });
+    const results = [];
+    for (const plugin of plugins) {
+      try {
+        await this._installResolved(plugin, repoUrl, { notify: false }); // metadata comes from the freshly fetched manifest
+        results.push({ name: plugin.name || plugin.internalName, ok: true });
+      } catch (err) {
+        results.push({ name: plugin.name || plugin.internalName, ok: false, error: String(err && err.message ? err.message : err) });
+      }
+      if (typeof onProgress === 'function') {
+        try { onProgress({ repoUrl, done: results.length, total: plugins.length }); } catch { /* progress must not break the batch */ }
+      }
+    }
+    if (results.some((r) => r.ok)) this.onChange('plugins'); // one notification for the whole batch
+    const failed = results.filter((r) => !r.ok);
+    return { total: plugins.length, installed: results.length - failed.length, failed };
   }
 
   async uninstall(id) {

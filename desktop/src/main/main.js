@@ -334,6 +334,16 @@ function registerIpc() {
   ipcMain.handle('plugins:setEnabled', (_event, id, enabled) => extensions.setEnabled(id, enabled));
   ipcMain.handle('plugins:update', (_event, id) => extensions.update(id));
   ipcMain.handle('plugins:updateAll', () => extensions.updateAll());
+  ipcMain.handle('plugins:installAll', (event, repoUrl) => {
+    if (typeof repoUrl !== 'string' || !repoUrl) throw new Error('Invalid repository URL');
+    return extensions.installAll(repoUrl, {
+      onProgress: (p) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('extensions:installAllProgress', p);
+        }
+      },
+    });
+  });
 
   // Re-apply the enabled set to the bridge (extension API registers providers).
   ipcMain.handle('plugins:applyToBridge', async () => {

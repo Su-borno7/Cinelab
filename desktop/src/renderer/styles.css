@@ -506,7 +506,11 @@ input, select, textarea { font-family: inherit; }
 .repo-url { font-size: 10px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: text; margin-top: 2px; }
 .repo-desc { font-size: 10.5px; color: var(--text-muted); margin-top: 3px; }
 .discover-section { margin-bottom: 20px; }
+.discover-section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.discover-section-head .discover-section-title { margin-bottom: 0; }
 .discover-section-title { font-size: 9px; font-weight: 800; color: var(--text-faint); text-transform: uppercase; letter-spacing: 1.6px; margin-bottom: 10px; }
+.download-all-btn { white-space: nowrap; }
+.repo-card .download-all-btn { margin-right: 10px; }
 
 /* ═══════════ settings ═══════════ */
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; max-width: 1240px; }

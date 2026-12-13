@@ -78,7 +78,9 @@ contextBridge.exposeInMainWorld('cinelab', {
     setEnabled: (id, enabled) => invoke('plugins:setEnabled', id, enabled),
     update: (id) => invoke('plugins:update', id),
     updateAll: () => invoke('plugins:updateAll'),
+    installAll: (repoUrl) => invoke('plugins:installAll', repoUrl),
     applyToBridge: () => invoke('plugins:applyToBridge'),
+    onInstallAllProgress: subscribe('extensions:installAllProgress'),
   },
 
   onExtensionsChanged: subscribe('extensions:changed'),
