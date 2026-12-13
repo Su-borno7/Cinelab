@@ -13,9 +13,19 @@ import com.lagradost.cloudstream3.TorrentLoadResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.lagradost.cloudstream3.AudioFile
+import com.lagradost.cloudstream3.AnimeSearchResponse
+import com.lagradost.cloudstream3.MovieSearchResponse
+import com.lagradost.cloudstream3.TvSeriesSearchResponse
 
 /** JSON-safe serialisation of the library objects the UI needs. */
 object Serialize {
+
+    private fun searchYear(r: SearchResponse): Int? = when (r) {
+        is MovieSearchResponse -> r.year
+        is TvSeriesSearchResponse -> r.year
+        is AnimeSearchResponse -> r.year
+        else -> null
+    }
 
     fun searchResponse(r: SearchResponse): Map<String, Any?> = mapOf(
         "name" to r.name,
@@ -27,6 +37,7 @@ object Serialize {
         "id" to r.id,
         "quality" to runCatching { r.quality?.name }.getOrNull(),
         "score" to scoreDouble(r.score),
+        "year" to searchYear(r),
     )
 
     fun episode(e: Episode): Map<String, Any?> = mapOf(
