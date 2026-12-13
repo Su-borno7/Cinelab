@@ -1662,6 +1662,9 @@ function episodeSummary(ep) {
 }
 
 /* ═══════════ playback ═══════════ */
+/** One-shot position hand-off across a fatal-error source switch. Consumed by the next attachSource call. */
+let pendingFallbackResumeMs = null;
+
 const player = {
   hls: null,
   dash: null,
@@ -1784,6 +1787,17 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
 function handleFatalPlayback() {
   if ($('#player-overlay').hidden || player.failureHandled) return;
   player.failureHandled = true;
+  // Capture the position before closePlayer() tears the <video> down — the
+  // fallback source re-reads progress under a DIFFERENT provider key, so
+  // without this the user loses their place after a source switch.
+  const posMs = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime * 1000) : 0;
+  const durMs = Number.isFinite(video.duration) ? Math.floor(video.duration * 1000) : 0;
+  if (posMs > 10000) {
+    pendingFallbackResumeMs = posMs;
+    if (player.progressKey && durMs) {
+      try { api.progress.set(player.progressKey, posMs, durMs); } catch { /* best effort */ }
+    }
+  }
   const failedProvider = player.provider;
   const detailUrl = player.detailUrl;
   try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
@@ -1967,10 +1981,14 @@ async function attachSource(link) {
   }
   $('#pc-engine').textContent = engine;
 
-  const saved = state.settings?.rememberPosition === false
-    ? null
-    : await api.progress.get(player.progressKey);
-  const resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
+  const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
+  let resume = 0;
+  if (oneShot && oneShot > 20000) {
+    resume = oneShot / 1000; // fatal-fallback hand-off — same content, next source; beats provider-scoped storage and rememberPosition
+  } else if (state.settings?.rememberPosition !== false) {
+    const saved = await api.progress.get(player.progressKey);
+    resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
+  }
   if (resume > 0 || (state.settings?.skipIntroSeconds > 0 && player.episode)) {
     const kick = () => {
       v.currentTime = resume > 0 ? resume : state.settings.skipIntroSeconds;

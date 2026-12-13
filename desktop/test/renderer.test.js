@@ -591,3 +591,48 @@ test('source picker lists the provider with health dot, stats and Best source ta
   await flush();
   assert.equal(fake.calls.load > loads, true, 'picking a source reloads the detail');
 });
+test('fatal playback error resumes at the captured position on the fallback source', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true });
+  const doc = window.document;
+  const originalSearch = fake.api.bridge.search;
+  const originalLoad = fake.api.bridge.load;
+  // two providers, same title — the search merge produces a two-source card
+  fake.api.bridge.search = async (query, provider, page) => ({
+    provider, query, page, hasNext: false,
+    items: provider === 'fakeprovider'
+      ? [{ name: 'Moonrise Kingdom', url: 'https://example.com/moonrise-a', type: 'Movie', posterUrl: null, year: 2012 }]
+      : [{ name: 'Moonrise Kingdom (2012)', url: 'https://example.com/moonrise-b', type: 'Movie', posterUrl: null, year: 2012 }],
+  });
+  fake.api.bridge.load = async (provider, url) => ({
+    name: 'Moonrise Kingdom', url, type: 'Movie', posterUrl: null, backgroundPosterUrl: null,
+    year: 2012, kind: 'movie', dataUrl: `https://play.example.com/data-for-${provider}`,
+  });
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'moonrise';
+  doc.querySelector('#search-go').click();
+  await flush();
+  const merged = [...doc.querySelectorAll('#search-results .poster-card')].find((c) => c.querySelector('.sources-chip'));
+  assert.ok(merged, 'merged card rendered');
+  merged.click();
+  await flush();
+  const playButton = () => [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playButton().click();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false);
+  const video = doc.querySelector('#player-video');
+  video.currentTime = 95; // ~1m35s into the film
+  // fatal engine failure — jsdom has no Hls/dash.js, so the native path fires
+  video.dispatchEvent(new window.Event('error'));
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player closed after fatal error');
+  // the detail screen reloaded on the fallback source; press Play again
+  const retryPlay = playButton();
+  assert.ok(retryPlay, 'fallback detail view renders its own Play button');
+  retryPlay.click();
+  await flush();
+  video.dispatchEvent(new window.Event('loadedmetadata'));
+  assert.equal(Math.round(video.currentTime), 95, 'resumed at the captured fatal-error position, not at 0');
+  fake.api.bridge.search = originalSearch;
+  fake.api.bridge.load = originalLoad;
+});
