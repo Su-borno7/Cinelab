@@ -507,6 +507,23 @@ function withoutAdultItems(items) {
   return adultContentAllowed() ? items : (items || []).filter((item) => !isAdultItem(item));
 }
 
+const ADULT_PROVIDER_TYPES = new Set(['nsfw', 'hentai', 'adult', '18plus']);
+/** True when the plugin itself declares an NSFW-ish TvType (Android hides these with NSFW off). */
+function isAdultProvider(provider) {
+  const types = Array.isArray(provider && provider.supportedTypes) ? provider.supportedTypes : [];
+  return types.some((t) => ADULT_PROVIDER_TYPES.has(String(t).toLowerCase().replace(/[^a-z0-9]/g, '')));
+}
+/** True when the user flagged this extension as adult in Extensions → installed card. */
+function isAdultExtension(provider) {
+  const list = state.settings && Array.isArray(state.settings.adultExtensions) ? state.settings.adultExtensions : [];
+  return list.includes(provider && (provider.pluginInternalName || provider.internalName));
+}
+/** Providers visible with the current adult-content setting. Non-adult content is never hidden. */
+function visibleProviders() {
+  if (adultContentAllowed()) return state.providers;
+  return state.providers.filter((p) => !isAdultProvider(p) && !isAdultExtension(p));
+}
+
 const HERO_KNOWN_TYPES = new Set(['movie', 'tvseries', 'tvshow', 'tvseriesweb', 'webseries', 'web series', 'series', 'film', 'anime', 'cartoon', 'asiandrama', 'documentary', 'nsfw']);
 
 function heroTypeLabel(type) {
@@ -566,18 +583,24 @@ async function renderHome() {
   await refreshBridge();
   await renderContinueBlock($('#home-continue'));
 
-  const providers = state.providers.filter((p) => p.hasMainPage);
-  const internalNames = new Set(state.providers.map((p) => p.internalName));
+  const shown = visibleProviders();
+  const hiddenAdult = state.providers.length - shown.length;
+  const adultSuffix = hiddenAdult > 0 ? ` · ${hiddenAdult} adult-hidden` : '';
+  const providers = shown.filter((p) => p.hasMainPage);
+  const internalNames = new Set(shown.map((p) => p.pluginInternalName || p.internalName));
   $('#home-sub').textContent = state.bridgeOk
-    ? (providers.length ? `Latest from ${internalNames.size} extension${internalNames.size === 1 ? '' : 's'}` : 'No provider on this device has a home page')
+    ? (providers.length ? `Latest from ${internalNames.size} extension${internalNames.size === 1 ? '' : 's'}${adultSuffix}` : 'No provider on this device has a home page')
     : 'The extension bridge is offline';
 
   offline.hidden = state.bridgeOk;
 
   if (!state.bridgeOk || providers.length === 0) {
-    empty.hidden = !(state.bridgeOk && internalNames.size === 0);
-    if (state.bridgeOk && providers.length === 0 && internalNames.size > 0) {
-      body.innerHTML = '<div class="loading-line">Your providers don’t expose a homepage — try Search instead.</div>';
+    const nothingInstalled = state.bridgeOk && state.providers.length === 0;
+    empty.hidden = !nothingInstalled;
+    if (state.bridgeOk && providers.length === 0 && state.providers.length > 0) {
+      body.innerHTML = shown.length === 0
+        ? '<div class="loading-line">Your providers are hidden by the “Show adult content” setting — enable it in Settings to see them.</div>'
+        : '<div class="loading-line">Your providers don’t expose a homepage — try Search instead.</div>';
       return;
     }
     if (!state.bridgeOk) {
@@ -1022,7 +1045,7 @@ function saveScope(set) {
 async function renderSearchScope() {
   const wrap = $('#search-scope');
   wrap.innerHTML = '';
-  const all = state.providers;
+  const all = state.providers; // full list, for stored-selection bookkeeping only
   if (!all.length) {
     // Bridge offline or zero providers installed — leave an explicit hint
     // instead of an empty bar, and reset the effective selection.
@@ -1054,18 +1077,27 @@ async function renderSearchScope() {
       saveScope(pruned);
     }
   }
-  const effective = stored ? stored : new Set([...names]);
-  state.searchProviders = new Set(effective);
-  const allOn = all.length > 0 && all.every((p) => effective.has(p.internalName));
+  // Adult-hidden providers keep their stored selection but are not offered as chips.
+  const shown = visibleProviders();
+  if (!shown.length) {
+    const hint = el('span', 'scope-empty', 'All providers are hidden by the “Show adult content” setting — enable it in Settings to search them.');
+    wrap.appendChild(hint);
+    state.searchProviders = new Set();
+    return;
+  }
+  const shownNames = new Set(shown.map((p) => p.internalName));
+  const effective = stored ? stored : new Set([...shownNames]);
+  state.searchProviders = new Set([...effective].filter((n) => shownNames.has(n)));
+  const allOn = shown.length > 0 && shown.every((p) => state.searchProviders.has(p.internalName));
   const allChip = el('button', `chip${allOn ? ' on' : ''}`, 'All providers');
   allChip.onclick = () => {
-    const next = new Set(allOn ? [] : all.map((p) => p.internalName));
+    const next = new Set(allOn ? [] : shown.map((p) => p.internalName));
     state.searchProviders = next;
     saveScope(next);
     renderSearchScope();
   };
   wrap.appendChild(allChip);
-  for (const p of all) {
+  for (const p of shown) {
     const on = effective.has(p.internalName);
     const chip = el('button', `chip${on ? ' on' : ''}`, p.name);
     chip.title = p.internalName;
@@ -1367,14 +1399,17 @@ async function runSearch(reset) {
   }
 
   const seq = searchSeq;
-  let targets = state.providers.filter((p) => state.searchProviders.has(p.internalName));
+  let targets = visibleProviders().filter((p) => state.searchProviders.has(p.internalName));
   if (!reset) targets = targets.filter((p) => state.searchHasNext.get(p.internalName));
   if (!targets.length) {
     if (reset) {
       resultsGrid.innerHTML = '';
-      searchMeta.textContent = state.providers.length
-        ? 'No providers selected — enable some above.'
-        : 'No providers available — the bridge is offline or no extensions are installed.';
+      searchMeta.title = '';
+      searchMeta.textContent = state.providers.length > 0 && visibleProviders().length === 0
+        ? 'All providers are hidden by the adult-content setting — enable “Show adult content” in Settings.'
+        : (state.providers.length
+          ? 'No providers selected — enable some above.'
+          : 'No providers available — the bridge is offline or no extensions are installed.');
     }
     $('#search-more').hidden = true;
     return;
@@ -2513,6 +2548,19 @@ function installedCard(p) {
   toggle.appendChild(input);
   toggle.appendChild(el('span', 'switch-track'));
   left.appendChild(toggle);
+  const adultList = state.settings && Array.isArray(state.settings.adultExtensions) ? state.settings.adultExtensions : [];
+  const adultOn = adultList.includes(p.internalName);
+  const adultBtn = el('button', 'btn btn-small btn-ghost', adultOn ? 'Adult: on' : 'Adult: off');
+  adultBtn.title = 'Treat this extension as adult content — hidden everywhere unless “Show adult content” is on in Settings';
+  adultBtn.setAttribute('aria-pressed', String(adultOn));
+  adultBtn.onclick = async () => {
+    const cur = new Set(adultList);
+    if (cur.has(p.internalName)) cur.delete(p.internalName); else cur.add(p.internalName);
+    await patchSettings({ adultExtensions: [...cur] });
+    renderInstalled();
+    refreshBridge();
+  };
+  left.appendChild(adultBtn);
   foot.appendChild(left);
   const right = el('div', 'ext-foot-left');
   const updateBtn = el('button', 'btn btn-small btn-ghost', 'Update');
@@ -2957,7 +3005,7 @@ async function renderSettings() {
 
   // ── Content ──────────────────────────────────────────────────────────────
   const content = settingsCard('Content', 'What shows up in Explore and Home');
-  content.appendChild(settingRow('Show adult content', 'Providers marked NSFW (Android: enable NSFW on providers, off by default)', toggle(!!settings.showAdult, (v) => patchSettings({ showAdult: v }))));
+  content.appendChild(settingRow('Show adult content', 'Titles and extensions marked as adult are hidden from Home, Search and your library unless this is on. Off by default. You can flag individual extensions as adult from the Extensions tab.', toggle(!!settings.showAdult, (v) => patchSettings({ showAdult: v }))));
   body.appendChild(content);
 
   // ── Explore & tracking ────────────────────────────────────────────────────

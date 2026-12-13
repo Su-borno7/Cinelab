@@ -115,6 +115,7 @@ const DEFAULT_SETTINGS = {
   language: 'en',
   reduceMotion: false,
   showAdult: false, // Android: enable_nsfw_on_providers_key — NSFW items hidden unless enabled
+  adultExtensions: [], // plugin internalNames the user flagged as adult (hidden with showAdult off)
   subtitleSize: 100, // percent
   subtitleColor: '#FFFFFF',
   jsdelivrProxy: false,
