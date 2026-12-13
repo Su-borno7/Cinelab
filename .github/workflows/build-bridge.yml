@@ -33,6 +33,21 @@ jobs:
         working-directory: bridge
         run: ./fetch-upstream.sh
 
+      - name: Unit tests (desanitizer)
+        working-directory: bridge
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :app:test --console=plain -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/bridge-test.log"
+
+      - name: Upload test log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bridge-test-log
+          path: ${{ runner.temp }}/bridge-test.log
+          if-no-files-found: ignore
+
       - name: Build bridge (installDist)
         working-directory: bridge
         run: |
