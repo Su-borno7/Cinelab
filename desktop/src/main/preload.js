@@ -118,6 +118,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     enqueue: (job) => invoke('downloads:enqueue', job),
     cancel: (id) => invoke('downloads:cancel', id),
     remove: (id, opts) => invoke('downloads:remove', id, opts),
+    retry: (id) => invoke('downloads:retry', id),
     onUpdate: subscribe('downloads:update'),
   },
 });

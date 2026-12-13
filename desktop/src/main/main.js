@@ -10,7 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme } = require('electron');
 
-const { AppState } = require('./store');
+const { AppState, toPublicSettings } = require('./store');
 const { ExtensionManager } = require('./extensions');
 const { Bridge } = require('./bridge');
 const { MediaProxy } = require('./proxy');
@@ -50,6 +50,40 @@ function getDownloadDir() {
   return configured || path.join(app.getPath('downloads'), 'Cinelab');
 }
 
+/** openPath/showItemInFolder may only ever touch the download folder and app data. */
+function allowedOpenRoots() {
+  const roots = [];
+  try { roots.push(path.resolve(getDownloadDir())); } catch { /* ignore */ }
+  try { roots.push(path.resolve(getUserData())); } catch { /* ignore */ }
+  return roots;
+}
+
+function pathWithinRoots(resolved, roots) {
+  const target = path.resolve(resolved);
+  return roots.some((root) => {
+    const rel = path.relative(root, target);
+    return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
+  });
+}
+
+/** Refuse to launch anything that could carry executable code — reveal, never run. */
+const REFUSED_OPEN_EXTENSIONS = new Set([
+  '.exe', '.msi', '.com', '.scr', '.bat', '.cmd', '.ps1', '.vbs', '.vbe', '.wsf', '.wsh', '.hta',
+  '.sh', '.bash', '.zsh', '.app', '.appimage', '.dmg', '.pkg', '.deb', '.rpm', '.appx', '.msix',
+  '.apk', '.jar', '.reg', '.lnk', '.url', '.desktop', '.cpl', '.gadget', '.application',
+  '.js', '.jse', '.mjs', '.cjs', '.py', '.pl', '.rb', '.php',
+]);
+
+function refuseExecutable(resolved) {
+  if (!fs.existsSync(resolved)) return null;
+  try {
+    if (fs.statSync(resolved).isDirectory()) return null; // opening a folder in the file manager is safe
+  } catch { return 'Cannot inspect path'; }
+  const ext = path.extname(resolved).toLowerCase();
+  if (REFUSED_OPEN_EXTENSIONS.has(ext)) return 'Refusing to open an executable — use Show in folder instead';
+  return null;
+}
+
 function createWindow() {
   const initialTheme = state && state.getSettings().theme;
   nativeTheme.themeSource = (initialTheme === 'linen') ? 'light' : 'dark';
@@ -67,7 +101,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -79,6 +113,11 @@ function createWindow() {
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
+  });
+
+  // The app is a local SPA — no legitimate navigation away from index.html exists.
+  mainWindow.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
   });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
@@ -209,11 +248,18 @@ function registerIpc() {
     if (typeof target !== 'string' || !target) return 'Invalid path';
     const resolved = path.resolve(target);
     if (!fs.existsSync(resolved)) return 'Path does not exist';
+    if (!pathWithinRoots(resolved, allowedOpenRoots())) return 'Refusing to open a path outside the download and app data folders';
+    const refused = refuseExecutable(resolved);
+    if (refused) return refused;
     return shell.openPath(resolved); // '' on success, error message on failure
   });
 
   ipcMain.handle('app:showItemInFolder', (_event, target) => {
-    if (typeof target === 'string' && fs.existsSync(target)) shell.showItemInFolder(target);
+    if (typeof target !== 'string' || !target) return false;
+    const resolved = path.resolve(target);
+    if (!fs.existsSync(resolved)) return false;
+    if (!pathWithinRoots(resolved, allowedOpenRoots())) return false; // reveal only inside the download and app data folders
+    shell.showItemInFolder(resolved);
     return true;
   });
 
@@ -237,15 +283,14 @@ function registerIpc() {
   ipcMain.handle('window:isMaximized', () => (mainWindow ? mainWindow.isMaximized() : false));
 
   // --- settings ----------------------------------------------------------------
-  ipcMain.handle('settings:get', () => state.getSettings());
+  ipcMain.handle('settings:get', () => toPublicSettings(state.getSettings()));
   ipcMain.handle('settings:set', (_event, patch) => {
-    const allowed = {};
-    for (const [key, value] of Object.entries(patch || {})) allowed[key] = value;
-    const merged = state.setSettings(allowed);
-    if (patch && Object.prototype.hasOwnProperty.call(patch, 'theme')) {
+    if (!patch || typeof patch !== 'object') return toPublicSettings(state.getSettings());
+    const merged = state.setSettings(patch); // unknown keys are dropped by the store
+    if (Object.prototype.hasOwnProperty.call(patch, 'theme') && merged.theme) {
       nativeTheme.themeSource = (merged.theme === 'linen') ? 'light' : 'dark';
     }
-    return merged;
+    return toPublicSettings(merged);
   });
 
   // --- discovery & tracking (TMDB Explore, skip segments, Trakt) --------------
@@ -357,6 +402,7 @@ function registerIpc() {
   });
   ipcMain.handle('downloads:cancel', (_event, id) => downloads.cancel(id));
   ipcMain.handle('downloads:remove', (_event, id, opts) => downloads.remove(id, opts));
+  ipcMain.handle('downloads:retry', (_event, id) => downloads.retry(id));
 }
 
 // ---------------------------------------------------------------- lifecycle
@@ -434,6 +480,7 @@ app.whenReady().then(async () => {
   downloads = new DownloadManager({
     getDownloadDir,
     onUpdate: () => broadcastDownloads(),
+    stateFile: path.join(getUserData(), 'downloads.json'),
   });
 
   registerIpc();
@@ -465,4 +512,5 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   try { if (bridge) bridge.stop(); } catch { /* ignore */ }
   try { if (proxy) proxy.stop(); } catch { /* ignore */ }
+  try { if (downloads) downloads.flush(); } catch { /* ignore */ }
 });

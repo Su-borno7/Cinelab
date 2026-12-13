@@ -1879,7 +1879,8 @@ function updateSkipUi() {
 
 function scrobbleCurrent() {
   const s = state.settings || {};
-  if (!s.traktClientId || !s.traktClientSecret) return;
+  const secretSet = s.secretSet || {};
+  if (!secretSet.traktClientId || !secretSet.traktClientSecret) return; // credentials never leave the main process
   const ep = player.episode;
   api.trakt.scrobble({ title: player.title, season: ep ? ep.season ?? 1 : undefined, episode: ep ? ep.episode ?? undefined : undefined })
     .then((res) => {
@@ -2268,6 +2269,11 @@ function downloadRow(job) {
     cancel.onclick = () => api.downloads.cancel(job.id);
     actions.appendChild(cancel);
   } else {
+    if (job.status === 'interrupted' || job.status === 'error' || job.status === 'cancelled') {
+      const retry = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Retry download');
+      retry.onclick = async () => { const res = await api.downloads.retry(job.id); if (res && res.ok === false) toast(res.error || 'Could not retry', 'error'); };
+      actions.appendChild(retry);
+    }
     const remove = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Remove from list');
     remove.onclick = () => api.downloads.remove(job.id, { deleteFile: false });
     actions.appendChild(remove);
@@ -2723,23 +2729,28 @@ async function renderSettings() {
 
   // ── Explore & tracking ────────────────────────────────────────────────────
   const tracking = settingsCard('Explore & tracking', 'TMDB discovery, intro/outro skip and Trakt scrobbling');
-  const keyInput = (value, placeholder, onCommit, type = 'text') => {
+  // Personal credentials are stored in the main process and never sent to the
+  // renderer — inputs start empty and show a "saved" placeholder instead.
+  const keyInput = (secretSet, secretKey, placeholder, onCommit, type = 'text') => {
     const input = document.createElement('input');
     input.type = type;
     input.className = 'text-input';
-    input.placeholder = placeholder;
+    const saved = !!(secretSet && secretSet[secretKey]);
+    input.placeholder = saved ? '•••••••• saved — type to replace, clear to remove' : placeholder;
     input.autocomplete = 'off';
     input.spellcheck = false;
-    input.value = value || '';
+    input.value = '';
+    input.title = saved ? 'A value is saved on this device. Type a new one to replace it, or clear the field to remove it.' : '';
     input.onchange = () => onCommit(input.value.trim());
     return input;
   };
-  tracking.appendChild(settingRow('TMDB API key', 'Free key from themoviedb.org/settings/api — unlocks the Explore screen and IMDb resolution for skip data', keyInput(settings.tmdbApiKey, 'Paste your key…', (v) => patchSettings({ tmdbApiKey: v }))));
+  const secretSet = settings.secretSet || {};
+  tracking.appendChild(settingRow('TMDB API key', 'Free key from themoviedb.org/settings/api — unlocks the Explore screen and IMDb resolution for skip data', keyInput(secretSet, 'tmdbApiKey', 'Paste your key…', (v) => patchSettings({ tmdbApiKey: v }))));
   tracking.appendChild(settingRow('Skip intro & outro', 'Crowdsourced IntroDB segments (needs TMDB key); AniSkip for anime when a client ID is set', toggle(!!settings.skipIntroOutro, (v) => patchSettings({ skipIntroOutro: v }))));
   tracking.appendChild(settingRow('Auto-skip segments', 'Seek automatically instead of showing a Skip button', toggle(!!settings.skipAuto, (v) => patchSettings({ skipAuto: v }))));
-  tracking.appendChild(settingRow('AnimeSkip client ID', 'Optional — enables AniSkip anime timing data (anime-skip.com)', keyInput(settings.animeSkipClientId, 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
-  tracking.appendChild(settingRow('Trakt client ID', 'Register a free app at trakt.tv/oauth/applications and enable device code', keyInput(settings.traktClientId, 'Client ID…', (v) => patchSettings({ traktClientId: v }))));
-  tracking.appendChild(settingRow('Trakt client secret', 'Stored on this device only; used solely for the sign-in flow', keyInput(settings.traktClientSecret, 'Client secret…', (v) => patchSettings({ traktClientSecret: v }), 'password')));
+  tracking.appendChild(settingRow('AnimeSkip client ID', 'Optional — enables AniSkip anime timing data (anime-skip.com)', keyInput(secretSet, 'animeSkipClientId', 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
+  tracking.appendChild(settingRow('Trakt client ID', 'Register a free app at trakt.tv/oauth/applications and enable device code', keyInput(secretSet, 'traktClientId', 'Client ID…', (v) => patchSettings({ traktClientId: v }))));
+  tracking.appendChild(settingRow('Trakt client secret', 'Stored on this device only; used solely for the sign-in flow', keyInput(secretSet, 'traktClientSecret', 'Client secret…', (v) => patchSettings({ traktClientSecret: v }), 'password')));
   tracking.appendChild(settingRow('Trakt', 'Report finished movies & episodes to your Trakt history', (() => {
     const box = el('div', 'trakt-box');
     const status = el('div', 'trakt-status', traktStatus?.signedIn

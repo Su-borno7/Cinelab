@@ -455,6 +455,7 @@ input, select, textarea { font-family: inherit; }
 .status-pill.downloading { background: var(--accent-soft); color: var(--accent); }
 .status-pill.done { background: rgba(70, 199, 131, .15); color: var(--ok); }
 .status-pill.error, .status-pill.cancelled { background: rgba(229, 72, 77, .15); color: var(--danger); }
+.status-pill.interrupted { background: rgba(240, 179, 78, .15); color: #F0B34E; }
 
 /* ═══════════ extensions ═══════════ */
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-soft); margin-bottom: 18px; }

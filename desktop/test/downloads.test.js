@@ -1,0 +1,203 @@
+'use strict';
+/**
+ * Download registry persistence + retry + partial-file cleanup.
+ * fetch is stubbed; streams are real web streams.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { DownloadManager, sanitizeFileName, INTERRUPT_ERROR } = require('../src/main/downloads');
+
+function tmp() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-dl-'));
+}
+
+function stubFetch(handler) {
+  const original = global.fetch;
+  global.fetch = handler;
+  return () => { global.fetch = original; };
+}
+
+function streamResponse(chunks, { status = 200, contentLength } = {}) {
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const chunk of chunks) controller.enqueue(Buffer.from(String(chunk), 'utf8'));
+      controller.close();
+    },
+  });
+  const headers = {};
+  if (contentLength != null) headers['content-length'] = String(contentLength);
+  return new Response(stream, { status, headers });
+}
+
+function erroringStreamResponse(chunksBeforeError) {
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const chunk of chunksBeforeError) controller.enqueue(Buffer.from(String(chunk), 'utf8'));
+      controller.error(new Error('connection reset'));
+    },
+  });
+  return new Response(stream, { status: 200, headers: { 'content-length': '999999' } });
+}
+
+test('sanitizeFileName strips path separators and illegal characters', () => {
+  assert.equal(sanitizeFileName('a/b\\c:d*e?f"g<h>i|j'), 'a_b_c_d_e_f_g_h_i_j');
+  assert.equal(sanitizeFileName('  spaced   out  '), 'spaced out');
+  assert.equal(sanitizeFileName(''), 'download');
+  assert.equal(sanitizeFileName(null), 'download');
+});
+
+test('a completed download lands on disk, reaches done, and is persisted', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'downloads');
+  const stateFile = path.join(dir, 'downloads.json');
+  const restore = stubFetch(async () => streamResponse(['hello ', 'world'], { contentLength: 11 }));
+  const updates = [];
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, onUpdate: (j) => updates.push(j.status), stateFile });
+    const job = dm.enqueue({ name: 'movie', url: 'https://cdn.example.com/movie.mp4' });
+    for (let i = 0; i < 50 && job.status !== 'done'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(job.status, 'done');
+    assert.equal(fs.readFileSync(job.filePath, 'utf8'), 'hello world');
+    dm.flush();
+  } finally {
+    restore();
+  }
+  const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(persisted.length, 1);
+  assert.equal(persisted[0].status, 'done');
+  assert.equal(persisted[0].name, 'movie');
+});
+
+test('http error leaves status error and no partial file', async () => {
+  const dir = tmp();
+  const restore = stubFetch(async () => new Response('nope', { status: 500 }));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'broken', url: 'https://cdn.example.com/a.mp4' });
+    for (let i = 0; i < 5 && job.status !== 'error'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(job.status, 'error');
+    assert.equal(fs.existsSync(job.filePath), false);
+  } finally {
+    restore();
+  }
+});
+
+test('mid-stream failure deletes the partial file', async () => {
+  const dir = tmp();
+  const restore = stubFetch(async () => erroringStreamResponse(['partial-bytes']));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'partial', url: 'https://cdn.example.com/b.mp4' });
+    for (let i = 0; i < 8 && job.status === 'downloading'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(job.status, 'error');
+    assert.equal(fs.existsSync(job.filePath), false, 'partial file must be deleted on failure');
+  } finally {
+    restore();
+  }
+});
+
+test('cancel during transfer: status cancelled, partial file deleted', async () => {
+  const dir = tmp();
+  const restore = stubFetch((url, opts = {}) => new Promise((_, reject) => {
+    const onAbort = () => reject(new Error('cancelled'));
+    if (opts.signal && opts.signal.aborted) return onAbort();
+    opts.signal?.addEventListener('abort', onAbort);
+  }));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'cancelme', url: 'https://cdn.example.com/c.mp4' });
+    await new Promise((r) => setImmediate(r));
+    dm.cancel(job.id);
+    for (let i = 0; i < 5 && job.status !== 'cancelled'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(job.status, 'cancelled');
+    assert.equal(fs.existsSync(job.filePath), false);
+  } finally {
+    restore();
+  }
+});
+
+test('interrupted downloads survive a restart and retry cleanly', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  const restore = stubFetch((url, opts = {}) => new Promise((_, reject) => {
+    opts.signal?.addEventListener('abort', () => reject(new Error('cancelled')));
+  }));
+  let dm;
+  try {
+    dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    const job = dm.enqueue({ name: 'persisted', url: 'https://cdn.example.com/p.mp4' });
+    await new Promise((r) => setImmediate(r));
+    dm.flush(); // simulates before-quit flush while a download was in flight
+    void job;
+  } finally {
+    restore();
+  }
+  // "Relaunch": a new manager over the same registry sees the job as interrupted
+  const restore2 = stubFetch(async () => streamResponse(['done-bytes'], { contentLength: 10 }));
+  try {
+    const dm2 = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    const restored = dm2.list();
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].status, 'interrupted');
+    assert.equal(restored[0].error, INTERRUPT_ERROR);
+    // Retry re-downloads from scratch and completes
+    const res = dm2.retry(restored[0].id);
+    assert.equal(res.ok, true);
+    for (let i = 0; i < 50 && dm2.list()[0].status !== 'done'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(dm2.list()[0].status, 'done');
+    assert.equal(fs.readFileSync(dm2.list()[0].filePath, 'utf8'), 'done-bytes');
+    // Retrying a finished job is refused
+    assert.equal(dm2.retry(restored[0].id).ok, false);
+  } finally {
+    restore2();
+  }
+});
+
+test('two same-name enqueues never resolve to the same path (reserved in-memory too)', async () => {
+  const dir = tmp();
+  const restore = stubFetch(() => new Promise(() => {})); // never settles — jobs stay queued/downloading
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const a = dm.enqueue({ name: 'same', url: 'https://cdn.example.com/a.mp4' });
+    const b = dm.enqueue({ name: 'same', url: 'https://cdn.example.com/b.mp4' });
+    assert.notEqual(a.filePath, b.filePath, 'in-flight reservations must not collide');
+  } finally {
+    restore();
+  }
+});
+
+test('corrupt registry is moved aside and the manager starts clean', () => {
+  const dir = tmp();
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.writeFileSync(stateFile, '{{{ not json');
+  const dm = new DownloadManager({ getDownloadDir: () => dir, stateFile });
+  assert.equal(dm.list().length, 0);
+  assert.equal(fs.readdirSync(dir).filter((f) => /\.corrupt-\d+$/.test(f)).length, 1);
+});
+
+test('remove(id) drops the job from the persisted registry (after it settles)', async () => {
+  const dir = tmp();
+  const stateFile = path.join(dir, 'downloads.json');
+  const restore = stubFetch((url, opts = {}) => new Promise((_, reject) => {
+    opts.signal?.addEventListener('abort', () => reject(new Error('cancelled')));
+  }));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), stateFile });
+    const job = dm.enqueue({ name: 'drop', url: 'https://cdn.example.com/d.mp4' });
+    await new Promise((r) => setImmediate(r));
+    dm.cancel(job.id);
+    for (let i = 0; i < 5 && job.status !== 'cancelled'; i += 1) await new Promise((r) => setImmediate(r));
+    assert.equal(job.status, 'cancelled');
+    assert.equal(dm.remove(job.id, { deleteFile: false }).ok, true);
+    dm.flush();
+    const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(persisted.length, 0);
+  } finally {
+    restore();
+  }
+});

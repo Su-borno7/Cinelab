@@ -16,7 +16,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi() {
+function makeFakeApi({ withSecondProvider = false } = {}) {
   const settings = {
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
@@ -117,6 +117,12 @@ function makeFakeApi() {
             usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
             instantLinkLoading: false, hasDownloadSupport: false,
           },
+          ...(withSecondProvider ? [{
+            internalName: 'fakeprovider2', name: 'FakeProvider Two', mainUrl: 'https://fake2.example.com',
+            lang: 'en', supportedTypes: ['Movie'], hasMainPage: true,
+            usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
+            instantLinkLoading: false, hasDownloadSupport: false,
+          }] : []),
         ],
       }),
       home: async () => ({
@@ -170,6 +176,7 @@ function makeFakeApi() {
       enqueue: async () => ({ id: 'dl-1' }),
       cancel: async () => ({}),
       remove: async () => ({}),
+      retry: async () => ({ ok: true }),
       onUpdate: () => () => {},
     },
   };
@@ -184,7 +191,7 @@ const unifyJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'l
 const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceHealth.js'), 'utf8');
 const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
 
-async function boot() {
+async function boot(opts) {
   const dom = new JSDOM(html, {
     url: 'http://localhost/#/home',
     runScripts: 'outside-only',
@@ -194,7 +201,7 @@ async function boot() {
   window.HTMLMediaElement.prototype.play = function play() { return Promise.resolve(); };
   window.HTMLMediaElement.prototype.pause = function pause() {};
   window.HTMLMediaElement.prototype.load = function load() {};
-  const fake = makeFakeApi();
+  const fake = makeFakeApi(opts);
   window.cinelab = fake.api;
   window.eval(unifyJs);
   window.eval(sourceHealthJs);

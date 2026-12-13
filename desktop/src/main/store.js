@@ -19,17 +19,17 @@ class Store {
     try {
       raw = fs.readFileSync(this.file, 'utf8');
     } catch (err) {
-      if (err && err.code === 'ENOENT') return {}; // fresh profile — nothing to back up
+      if (err && err.code === 'ENOENT') return Object.create(null); // fresh profile — nothing to back up
       // Unreadable for any other reason: keep the file aside instead of
       // silently overwriting whatever is in it on the next save.
       this._backupCorrupt(err);
-      return {};
+      return Object.create(null);
     }
     try {
-      return JSON.parse(raw);
+      return normalizeMap(JSON.parse(raw));
     } catch (err) {
       this._backupCorrupt(err);
-      return {};
+      return Object.create(null);
     }
   }
 
@@ -55,6 +55,7 @@ class Store {
   }
 
   set(key, value) {
+    if (!key || isUnsafeKey(key)) throw new Error(`Refusing unsafe store key: ${String(key)}`);
     this.data[key] = value;
     this.save();
     return value;
@@ -67,6 +68,40 @@ function sha256Hex(buf) {
 
 /** Legacy theme values from pre-Netflix builds → current keys. */
 const LEGACY_THEMES = { sky: 'premiere', dark: 'premiere', amoled: 'noir', glass: 'premiere', light: 'linen' };
+
+/** Keys that must never be used as plain object property names (prototype pollution). */
+function isUnsafeKey(key) {
+  return key === '__proto__' || key === 'prototype' || key === 'constructor';
+}
+
+/** Settings that hold personal credentials — stripped from the payload sent to the renderer. */
+const SENSITIVE_SETTING_KEYS = ['tmdbApiKey', 'animeSkipClientId', 'traktClientId', 'traktClientSecret'];
+
+/** Normalize a key/value map to a null-prototype object, dropping unsafe keys outright. */
+function normalizeMap(value) {
+  const clean = Object.create(null);
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const key of Object.keys(value)) {
+      if (isUnsafeKey(key)) continue;
+      clean[key] = value[key];
+    }
+  }
+  return clean;
+}
+
+/** What the renderer is allowed to see: every setting except personal credentials, plus booleans. */
+function toPublicSettings(merged) {
+  const publicSettings = Object.create(null);
+  const mergedNorm = normalizeMap(merged);
+  for (const [key, value] of Object.entries(mergedNorm)) publicSettings[key] = value;
+  const secretSet = Object.create(null);
+  for (const key of SENSITIVE_SETTING_KEYS) {
+    secretSet[key] = !!(mergedNorm[key] && String(mergedNorm[key]).trim());
+    delete publicSettings[key];
+  }
+  publicSettings.secretSet = normalizeMap(secretSet);
+  return publicSettings;
+}
 
 const DEFAULT_SETTINGS = {
   accent: '#E50914',
@@ -117,8 +152,8 @@ class AppState {
   }
 
   getSettings() {
-    const merged = Object.assign({}, DEFAULT_SETTINGS, this.settings.data);
-    if (LEGACY_THEMES[merged.theme]) {
+    const merged = Object.assign(Object.create(null), DEFAULT_SETTINGS, this.settings.data);
+    if (typeof merged.theme === 'string' && Object.prototype.hasOwnProperty.call(LEGACY_THEMES, merged.theme)) {
       merged.theme = LEGACY_THEMES[merged.theme];
       this.settings.data = merged;
       this.settings.save(); // one-time rewrite of legacy values
@@ -127,7 +162,13 @@ class AppState {
   }
 
   setSettings(patch) {
-    const merged = Object.assign(this.getSettings(), patch || {});
+    const allowed = Object.create(null);
+    for (const [key, value] of Object.entries(patch || {})) {
+      // Only known setting keys may be written — anything else the renderer sends is ignored.
+      if (isUnsafeKey(key) || !Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key)) continue;
+      allowed[key] = value;
+    }
+    const merged = Object.assign(this.getSettings(), allowed);
     this.settings.data = merged;
     this.settings.save();
     return merged;
@@ -153,11 +194,13 @@ class AppState {
   }
 
   libraryGet(key) {
+    if (!key || isUnsafeKey(key)) return null;
     return this.library.data[key] || null;
   }
 
   libraryUpsert(entry) {
-    const key = entry.key;
+    const key = entry && entry.key;
+    if (!key || isUnsafeKey(key)) return null; // prototype-safe: refuse, never assign
     const prev = this.library.data[key] || {};
     const lastTouched = entry && Number.isFinite(entry.lastTouched) ? entry.lastTouched : Date.now();
     this.library.data[key] = Object.assign(prev, entry, { lastTouched });
@@ -166,6 +209,7 @@ class AppState {
   }
 
   libraryRemove(key) {
+    if (!key || isUnsafeKey(key)) return;
     delete this.library.data[key];
     this.library.save();
   }
@@ -177,11 +221,12 @@ class AppState {
 
   // --- Watch progress -----------------------------------------------------------
   progressGet(key) {
+    if (!key || isUnsafeKey(key)) return null;
     return this.progress.data[key] || null;
   }
 
   progressSet(key, positionMs, durationMs, at = Date.now()) {
-    if (!key) return null;
+    if (!key || isUnsafeKey(key)) return null;
     const atMs = Number.isFinite(at) ? at : Date.now();
     this.progress.data[key] = { positionMs, durationMs, at: atMs };
     this.progress.save();
@@ -189,6 +234,7 @@ class AppState {
   }
 
   progressClear(key) {
+    if (!key || isUnsafeKey(key)) return;
     delete this.progress.data[key];
     this.progress.save();
   }
@@ -199,17 +245,20 @@ class AppState {
   }
 
   repoAdd(repo) {
+    if (!repo || !repo.url || isUnsafeKey(repo.url)) return null;
     this.repos.data[repo.url] = Object.assign({ addedAt: Date.now(), enabled: true }, repo);
     this.repos.save();
     return this.repos.data[repo.url];
   }
 
   repoRemove(url) {
+    if (!url || isUnsafeKey(url)) return;
     delete this.repos.data[url];
     this.repos.save();
   }
 
   repoSetEnabled(url, enabled) {
+    if (!url || isUnsafeKey(url)) return;
     if (this.repos.data[url]) {
       this.repos.data[url].enabled = !!enabled;
       this.repos.save();
@@ -222,21 +271,25 @@ class AppState {
   }
 
   pluginGet(id) {
+    if (!id || isUnsafeKey(id)) return null;
     return this.plugins.data[id] || null;
   }
 
   pluginSet(plugin) {
+    if (!plugin || !plugin.id || isUnsafeKey(plugin.id)) return null;
     this.plugins.data[plugin.id] = plugin;
     this.plugins.save();
     return plugin;
   }
 
   pluginRemove(id) {
+    if (!id || isUnsafeKey(id)) return;
     delete this.plugins.data[id];
     this.plugins.save();
   }
 
   pluginSetEnabled(id, enabled) {
+    if (!id || isUnsafeKey(id)) return;
     if (this.plugins.data[id]) {
       this.plugins.data[id].enabled = !!enabled;
       this.plugins.save();
@@ -282,4 +335,4 @@ class AppState {
   }
 }
 
-module.exports = { AppState, Store, sha256Hex, DEFAULT_SETTINGS };
+module.exports = { AppState, Store, sha256Hex, DEFAULT_SETTINGS, toPublicSettings, isUnsafeKey, SENSITIVE_SETTING_KEYS };

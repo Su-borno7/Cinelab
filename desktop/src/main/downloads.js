@@ -9,8 +9,26 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
+const { once } = require('events');
+
 const MAX_CONCURRENT = 2;
 const DISPLAY_NAME_MAX = 120;
+
+/** Close a WriteStream and wait until the fd is really gone; safe on a stream whose open is still pending. */
+function closeWriteStream(file) {
+  return new Promise((resolve) => {
+    if (!file) return resolve();
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    file.once('close', finish);
+    file.once('error', finish);
+    setTimeout(finish, 1000).unref();
+    file.destroy();
+  });
+}
+const MAX_PERSISTED_JOBS = 150; // oldest finished jobs are dropped from the on-disk registry
+const SAVE_DEBOUNCE_MS = 400;
+const INTERRUPT_ERROR = 'Interrupted by app restart';
 
 function sanitizeFileName(name) {
   return String(name || 'download')
@@ -31,11 +49,106 @@ function extensionFromUrl(url, fallback = '.mp4') {
 }
 
 class DownloadManager {
-  constructor({ getDownloadDir, onUpdate }) {
+  /**
+   * @param {object} opts
+   *   getDownloadDir: () => absolute folder path
+   *   onUpdate: (job) => void — fired on every visible change
+   *   stateFile: path for the persisted job registry — omit for memory-only (tests)
+   */
+  constructor({ getDownloadDir, onUpdate, stateFile = null }) {
     this.getDownloadDir = getDownloadDir;
     this.onUpdate = onUpdate || (() => {});
+    this.stateFile = stateFile;
     this.jobs = new Map(); // id -> job
+    this.reservedPaths = new Set(); // paths claimed by live/restored jobs — collision-free enqueue
     this.active = 0;
+    this._saveTimer = null;
+    this._restore();
+  }
+
+  // ---- persistence ---------------------------------------------------------
+  _restore() {
+    if (!this.stateFile) return;
+    let raw = null;
+    try {
+      raw = fs.readFileSync(this.stateFile, 'utf8');
+    } catch (err) {
+      if (err && err.code !== 'ENOENT') this._moveAside(err);
+      return;
+    }
+    let parsed = null;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      this._moveAside(err);
+      return;
+    }
+    const entries = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.jobs) ? parsed.jobs : []);
+    for (const e of entries) {
+      if (!e || typeof e.id !== 'string' || typeof e.filePath !== 'string' || typeof e.url !== 'string') continue;
+      const status = (e.status === 'downloading' || e.status === 'queued') ? 'interrupted' : e.status;
+      const job = {
+        id: e.id, name: typeof e.name === 'string' ? e.name : 'download', url: e.url,
+        headers: e.headers && typeof e.headers === 'object' ? e.headers : {},
+        proxyBase: typeof e.proxyBase === 'string' ? e.proxyBase : undefined,
+        filePath: e.filePath, progress: Number(e.progress) || 0,
+        receivedBytes: Number(e.receivedBytes) || 0,
+        totalBytes: Number.isFinite(e.totalBytes) ? e.totalBytes : null,
+        status, error: status === 'interrupted' ? INTERRUPT_ERROR : (e.error || null),
+        createdAt: Number(e.createdAt) || Date.now(),
+      };
+      this.jobs.set(job.id, job);
+      this.reservedPaths.add(path.resolve(job.filePath));
+    }
+  }
+
+  _moveAside(cause) {
+    try {
+      const backup = `${this.stateFile}.corrupt-${Date.now()}`;
+      fs.renameSync(this.stateFile, backup);
+      console.warn(`[downloads] could not parse ${this.stateFile} (${cause && cause.message ? cause.message : cause}); moved aside to ${backup}`);
+    } catch (err) {
+      console.warn('[downloads] could not persist/restore download registry:', err && err.message ? err.message : err);
+    }
+  }
+
+  /** Debounced write of the registry; flushes synchronously on terminal states. */
+  _save({ flush = false } = {}) {
+    if (!this.stateFile) return;
+    const write = () => {
+      this._saveTimer = null;
+      try {
+        const jobs = [...this.jobs.values()]
+          .map(({ controller, ...rest }) => rest)
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .slice(0, MAX_PERSISTED_JOBS);
+        fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
+        const tmp = `${this.stateFile}.tmp-${process.pid}`;
+        fs.writeFileSync(tmp, JSON.stringify(jobs, null, 2));
+        fs.renameSync(tmp, this.stateFile);
+      } catch (err) {
+        console.warn('[downloads] could not save download registry:', err && err.message ? err.message : err);
+      }
+    };
+    if (flush) {
+      if (this._saveTimer) { clearTimeout(this._saveTimer); }
+      write();
+      return;
+    }
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(write, SAVE_DEBOUNCE_MS);
+    if (this._saveTimer.unref) this._saveTimer.unref();
+  }
+
+  /** Synchronous flush for app shutdown. */
+  flush() {
+    this._save({ flush: true });
+  }
+
+  /** Listener fan-out + registry write. */
+  _emit(job) {
+    this._save();
+    this.onUpdate(job);
   }
 
   list() {
@@ -47,17 +160,19 @@ class DownloadManager {
     const dir = this.getDownloadDir();
     fs.mkdirSync(dir, { recursive: true });
     const safe = sanitizeFileName(name);
-    let filePath = path.join(dir, safe + extensionFromUrl(url));
-    if (fs.existsSync(filePath)) {
-      filePath = path.join(dir, `${safe}-${id.slice(0, 8)}${extensionFromUrl(url)}`);
+    const ext = extensionFromUrl(url);
+    let filePath = path.join(dir, safe + ext);
+    if (fs.existsSync(filePath) || this.reservedPaths.has(path.resolve(filePath))) {
+      filePath = path.join(dir, `${safe}-${id.slice(0, 8)}${ext}`);
     }
+    this.reservedPaths.add(path.resolve(filePath));
     const job = {
       id, name: safe, url, headers: headers || (referer ? { Referer: referer } : {}),
       proxyBase, filePath, progress: 0, receivedBytes: 0, totalBytes: null,
       status: 'queued', error: null, createdAt: Date.now(),
     };
     this.jobs.set(id, job);
-    this.onUpdate(job);
+    this._emit(job);
     this._pump();
     return job;
   }
@@ -68,7 +183,7 @@ class DownloadManager {
     job.cancelled = true;
     if (job.status === 'queued') job.status = 'cancelled';
     if (job.controller) job.controller.abort();
-    this.onUpdate(job);
+    this._emit(job);
     this._pump();
     return { ok: true };
   }
@@ -78,10 +193,35 @@ class DownloadManager {
     if (!job) return { ok: true };
     if (job.status === 'downloading') return this.cancel(id);
     this.jobs.delete(id);
+    this.reservedPaths.delete(path.resolve(job.filePath));
     if (deleteFile && job.filePath && fs.existsSync(job.filePath)) {
       try { fs.unlinkSync(job.filePath); } catch { /* ignore */ }
     }
-    this.onUpdate({ id, status: 'removed' });
+    this._emit({ id, status: 'removed' });
+    this._save({ flush: true });
+    return { ok: true };
+  }
+
+  /** Re-queue a broken/interrupted/cancelled job from scratch. Done jobs are left alone. */
+  retry(id) {
+    const job = this.jobs.get(id);
+    if (!job) return { ok: false, error: 'Unknown download' };
+    if (job.status === 'downloading' || job.status === 'queued') return { ok: false, error: 'Already running' };
+    if (job.status === 'done') return { ok: false, error: 'Already downloaded' };
+    // Drop the partial file — the retry starts clean instead of appending.
+    if (job.filePath && fs.existsSync(job.filePath)) {
+      try { fs.unlinkSync(job.filePath); } catch { /* ignore */ }
+    }
+    job.cancelled = false;
+    job.controller = null;
+    job.status = 'queued';
+    job.error = null;
+    job.progress = 0;
+    job.receivedBytes = 0;
+    job.totalBytes = null;
+    this.reservedPaths.add(path.resolve(job.filePath));
+    this._emit(job);
+    this._pump();
     return { ok: true };
   }
 
@@ -91,17 +231,19 @@ class DownloadManager {
     if (!next) return;
     this.active += 1;
     next.status = 'downloading';
-    this.onUpdate(next);
+    this._emit(next);
     try {
       await this._run(next);
     } catch (err) {
       if (next.cancelled) {
         next.status = 'cancelled';
+        next.error = null;
       } else {
         next.status = 'error';
         next.error = String(err && err.message ? err.message : err);
       }
-      this.onUpdate(next);
+      this._emit(next);
+      this._save({ flush: true });
     } finally {
       this.active -= 1;
       this._pump();
@@ -117,29 +259,56 @@ class DownloadManager {
     const controller = new AbortController();
     job.controller = controller;
     const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
+    if (timer.unref) timer.unref(); // a hung download must not keep the process alive
+    let completed = false;
+    let file = null;
     try {
       const headers = Object.assign({ 'User-Agent': 'Mozilla/5.0' }, h);
       const res = await fetch(job.url, { headers, redirect: 'follow', signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const total = Number(res.headers.get('content-length') || 0) || null;
       job.totalBytes = total;
-      const file = fs.createWriteStream(job.filePath);
+      file = fs.createWriteStream(job.filePath);
+      let streamError = null;
+      file.on('error', (err) => {
+        streamError = err;
+        try { controller.abort(err); } catch { /* best effort */ }
+      });
       const reader = res.body.getReader();
       let received = 0;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (streamError) throw streamError;
         if (job.cancelled) throw new Error('cancelled');
-        file.write(Buffer.from(value));
+        // Back-pressure: respect the write buffer instead of ballooning memory on slow disks.
+        const chunk = Buffer.from(value);
+        if (!file.write(chunk)) await once(file, 'drain');
+        if (streamError) throw streamError;
         received += value.byteLength;
         job.receivedBytes = received;
         job.progress = total ? received / total : 0;
-        if (received % (512 * 1024) < value.byteLength) this.onUpdate(job);
+        if (received % (512 * 1024) < value.byteLength) this._emit(job);
       }
-      await new Promise((resolve, reject) => { file.on('finish', resolve); file.on('error', reject); file.end(); });
+      await new Promise((resolve, reject) => {
+        file.once('finish', resolve);
+        file.once('error', reject);
+        file.end();
+      });
       job.status = 'done';
       job.progress = 1;
-      this.onUpdate(job);
+      completed = true;
+      this._emit(job);
+      this._save({ flush: true });
+    } catch (err) {
+      // Never leave a partial file behind on failure/cancel/timeout.
+      // Wait for the fd to close first — createWriteStream opens asynchronously,
+      // so unlinking earlier can miss a file that does not exist yet.
+      await closeWriteStream(file);
+      if (!completed && job.filePath) {
+        try { fs.unlinkSync(job.filePath); } catch { /* already gone */ }
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
       job.controller = null;
@@ -147,4 +316,4 @@ class DownloadManager {
   }
 }
 
-module.exports = { DownloadManager, sanitizeFileName };
+module.exports = { DownloadManager, sanitizeFileName, MAX_PERSISTED_JOBS, INTERRUPT_ERROR };
