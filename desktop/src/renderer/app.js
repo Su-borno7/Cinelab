@@ -1136,6 +1136,38 @@ function showFilterEmptyState(hiddenCount) {
   resultsGrid.appendChild(wrap);
 }
 
+/** Android backup import summary (Section 9). */
+function showBackupSummary(result) {
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, 'Backup imported'));
+    card.appendChild(el('p', 'modal-sub', result.fileName || ''));
+    const rows = [
+      ['Library entries added', result.library],
+      ['Library entries updated', result.libraryUpdated],
+      ['Watch positions restored', result.progress],
+      ['Search history entries kept', result.history],
+      ['Continue-watching entries unresolved (skipped)', result.unresolvableProgress],
+      ['Backup keys ignored (unknown shape)', (result.unknownKeys || 0) + (result.nonStringDatastoreKeys || 0)],
+      ['Backup keys skipped (sensitive)', result.sensitiveSkipped],
+      ['Settings keys ignored (never imported)', result.settingsKeysIgnored],
+      ['Parse errors skipped', result.parseErrors],
+    ];
+    const list = el('div', 'backup-summary');
+    for (const [label, value] of rows) {
+      const row = el('div', 'backup-summary-row');
+      row.appendChild(el('span', null, label));
+      row.appendChild(el('strong', null, String(value ?? 0)));
+      list.appendChild(row);
+    }
+    card.appendChild(list);
+    const actions = el('div', 'modal-actions');
+    const done = el('button', 'btn btn-accent', 'Done');
+    done.onclick = close;
+    actions.appendChild(done);
+    card.appendChild(actions);
+  });
+}
+
 function renderSearchGrid() {
   const unifyApi = window.CinelabUnify;
   resultsGrid.innerHTML = '';
@@ -2789,6 +2821,24 @@ async function renderSettings() {
     return b;
   })()));
   body.appendChild(storage);
+
+  // ── Android backup ──────────────────────────────────────────────────────────
+  const backup = settingsCard('Android backup', 'Import from your Cinelab phone backup');
+  backup.appendChild(settingRow('Import backup', 'Restores library, search history and watch positions. Accounts and settings are never imported — unknown keys are ignored.', (() => {
+    const b = el('button', 'btn btn-small btn-ghost', 'Import from backup…');
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const result = await api.backup.import();
+        if (!result || result.canceled) return;
+        if (!result.ok) { toast(result.message || 'Import failed', 'error'); return; }
+        showBackupSummary(result);
+        renderLibrary().catch(() => {});
+      } finally { b.disabled = false; }
+    };
+    return b;
+  })()));
+  body.appendChild(backup);
 
   // ── About ───────────────────────────────────────────────────────────────────
   const about = settingsCard('About', 'Cinelab');

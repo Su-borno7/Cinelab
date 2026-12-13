@@ -159,7 +159,8 @@ class AppState {
   libraryUpsert(entry) {
     const key = entry.key;
     const prev = this.library.data[key] || {};
-    this.library.data[key] = Object.assign(prev, entry, { lastTouched: Date.now() });
+    const lastTouched = entry && Number.isFinite(entry.lastTouched) ? entry.lastTouched : Date.now();
+    this.library.data[key] = Object.assign(prev, entry, { lastTouched });
     this.library.save();
     return this.library.data[key];
   }
@@ -179,9 +180,10 @@ class AppState {
     return this.progress.data[key] || null;
   }
 
-  progressSet(key, positionMs, durationMs) {
+  progressSet(key, positionMs, durationMs, at = Date.now()) {
     if (!key) return null;
-    this.progress.data[key] = { positionMs, durationMs, at: Date.now() };
+    const atMs = Number.isFinite(at) ? at : Date.now();
+    this.progress.data[key] = { positionMs, durationMs, at: atMs };
     this.progress.save();
     return this.progress.data[key];
   }
@@ -258,6 +260,25 @@ class AppState {
   historyClear() {
     this.history.data = { items: [] };
     this.history.save();
+  }
+
+  /** Merge imported history (newest-first) with existing entries; imported wins ordering; capped at 24. */
+  historyImport(listNewestFirst) {
+    const incoming = Array.isArray(listNewestFirst) ? listNewestFirst : [];
+    const seen = new Set();
+    const merged = [];
+    for (const raw of [...incoming, ...this.historyList()]) {
+      const q = String(raw == null ? '' : raw).trim();
+      if (!q) continue;
+      const norm = q.toLowerCase();
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      merged.push(q);
+      if (merged.length >= 24) break;
+    }
+    this.history.data = { items: merged };
+    this.history.save();
+    return merged;
   }
 }
 

@@ -668,3 +668,11 @@ input, select, textarea { font-family: inherit; }
 .toast-action-btn:disabled { opacity: .6; cursor: default; }
 .toast-dismiss { background: none; border: none; color: var(--text-muted); font-size: 15px; cursor: pointer; padding: 2px 6px; flex-shrink: 0; }
 .toast-dismiss:hover { color: var(--text); }
+
+/* android backup import summary */
+.backup-summary { display: flex; flex-direction: column; gap: 2px; margin: 12px 0; max-height: 380px; overflow-y: auto; }
+.backup-summary-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 7px 10px; border-radius: 6px; }
+.backup-summary-row:nth-child(odd) { background: var(--surface-2); }
+.backup-summary-row span { color: var(--text-muted); font-size: 11px; }
+.backup-summary-row strong { font-size: 12px; }
+.modal-sub { color: var(--text-muted); font-size: 11px; margin-top: 4px; word-break: break-all; }

@@ -18,6 +18,7 @@ const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
 const { Reachability } = require('./reachability');
+const backupImport = require('./backupImport');
 const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
@@ -152,6 +153,46 @@ function registerIpc() {
       platform: process.platform,
       auto: false,
     });
+  });
+
+  // Android backup import (CS3_Backup_*.txt → JSON). Only the datastore block is
+  // read, only mapped folders are restored, tokens/accounts are never imported.
+  ipcMain.handle('backup:import', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { canceled: true };
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import Android backup (CS3_Backup_*.txt)',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Cinelab/CloudStream backup', extensions: ['txt', 'json'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || !result.filePaths[0]) return { canceled: true };
+    const filePath = result.filePaths[0];
+    let text;
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.size > 64 * 1024 * 1024) {
+        return { ok: false, message: 'Backup file is larger than 64 MB — refusing to read it.' };
+      }
+      text = fs.readFileSync(filePath, 'utf8');
+    } catch (err) {
+      return { ok: false, message: `Couldn't read the file: ${(err && err.message) || err}` };
+    }
+    const plan = backupImport.analyzeBackup(text);
+    if (!plan.ok) return { ok: false, message: plan.message };
+    try {
+      const applied = backupImport.applyImport({
+        libraryGet: (k) => state.libraryGet(k),
+        libraryUpsert: (e) => state.libraryUpsert(e),
+        progressSet: (k, p, d, at) => state.progressSet(k, p, d, at),
+        historyImport: (list) => state.historyImport(list),
+      }, plan);
+      return { ok: true, fileName: path.basename(filePath), ...applied, ...plan.stats };
+    } catch (err) {
+      console.error('[backup] import failed:', err);
+      return { ok: false, message: `Import failed partway: ${(err && err.message) || err}` };
+    }
   });
 
   ipcMain.handle('extensions:undoReachabilitySwitch', () => {

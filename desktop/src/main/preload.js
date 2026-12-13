@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   appInfo: () => invoke('app:info'),
   checkForUpdates: () => invoke('updates:check'),
   undoJsdelivrAutoSwitch: () => invoke('extensions:undoReachabilitySwitch'),
+  backup: { import: () => invoke('backup:import') },
   openExternal: (url) => invoke('app:openExternal', url),
   showItemInFolder: (target) => invoke('app:showItemInFolder', target),
   openPath: (target) => invoke('app:openPath', target),

@@ -397,6 +397,36 @@ test('hero excludes NSFW items unless adult content is enabled, and My List uses
   fake.api.bridge.home = originalHome;
 });
 
+test('settings shows the Android backup import row and the summary modal after a successful import', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.backup = {
+    import: async () => ({
+      ok: true, fileName: 'CS3_Backup_2026.txt',
+      library: 2, libraryUpdated: 1, history: 3, progress: 1,
+      unresolvableProgress: 0, unknownKeys: 5, nonStringDatastoreKeys: 2,
+      sensitiveSkipped: 1, settingsKeysIgnored: 4, parseErrors: 0,
+    }),
+  };
+  window.location.hash = '#/settings';
+  await flush();
+  const importBtn = [...doc.querySelectorAll('#screen-settings button')].find((b) => /Import from backup/.test(b.textContent));
+  assert.ok(importBtn, 'settings screen carries the backup import button');
+  importBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false);
+  assert.match(modal.textContent, /Backup imported/);
+  assert.match(modal.textContent, /CS3_Backup_2026.txt/);
+  assert.match(modal.textContent, /Library entries added/);
+  assert.match(modal.textContent, /Watch positions restored/);
+  const done = [...modal.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Done');
+  assert.ok(done);
+  done.click();
+  await flush();
+  assert.equal(modal.hidden, true);
+});
+
 test('tv-series detail lists episodes and episode Play passes the episode number', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
