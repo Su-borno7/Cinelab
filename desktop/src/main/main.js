@@ -15,6 +15,7 @@ const { ExtensionManager } = require('./extensions');
 const { Bridge } = require('./bridge');
 const { MediaProxy } = require('./proxy');
 const { DownloadManager } = require('./downloads');
+const { SourceHealthStore } = require('./sourceHealthStore');
 const { compareVersions } = require('./version');
 const tmdb = require('./tmdb');
 const skip = require('./skip');
@@ -27,6 +28,7 @@ let extensions = null;
 let bridge = null;
 let proxy = null;
 let downloads = null;
+let sourceHealth = null;
 let mainWindow = null;
 
 const isDev = !app.isPackaged;
@@ -249,6 +251,23 @@ function registerIpc() {
     return proxy.urlFor(target, headers && typeof headers === 'object' ? headers : undefined);
   });
 
+  // --- source health -----------------------------------------------------------
+  ipcMain.handle('sourceHealth:getAll', () => ({
+    health: sourceHealth.readHealth(),
+    lastWorking: sourceHealth.readLastWorking(),
+  }));
+  ipcMain.handle('sourceHealth:record', (_event, payload) => {
+    const provider = payload && payload.provider;
+    const ok = !!(payload && payload.ok);
+    if (ok) return sourceHealth.recordSuccess(provider, Number(payload.loadMs));
+    return sourceHealth.recordFailure(provider);
+  });
+  ipcMain.handle('sourceLastWorking:get', (_event, cacheKey) => sourceHealth.cachedLastWorking(cacheKey));
+  ipcMain.handle('sourceLastWorking:set', (_event, cacheKey, provider) => {
+    sourceHealth.cacheLastWorking(cacheKey, provider);
+    return true;
+  });
+
   // --- library -----------------------------------------------------------------------
   ipcMain.handle('library:list', () => state.libraryList());
   ipcMain.handle('library:upsert', (_event, entry) => state.libraryUpsert(entry));
@@ -317,6 +336,7 @@ async function seedVerifiedCatalogueRepo() {
 
 app.whenReady().then(async () => {
   state = new AppState(getUserData());
+  sourceHealth = new SourceHealthStore(path.join(getUserData(), 'store'));
 
   extensions = new ExtensionManager({
     state,

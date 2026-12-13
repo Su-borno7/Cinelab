@@ -28,6 +28,13 @@ contextBridge.exposeInMainWorld('cinelab', {
     onMaximizedChanged: subscribe('window:maximized'),
   },
 
+  sourceHealth: {
+    getAll: () => invoke('sourceHealth:getAll'),
+    record: (payload) => invoke('sourceHealth:record', payload),
+    getLastWorking: (cacheKey) => invoke('sourceLastWorking:get', cacheKey),
+    setLastWorking: (cacheKey, provider) => invoke('sourceLastWorking:set', cacheKey, provider),
+  },
+
   settings: {
     get: () => invoke('settings:get'),
     set: (patch) => invoke('settings:set', patch),

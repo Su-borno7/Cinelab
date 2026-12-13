@@ -152,6 +152,12 @@ function makeFakeApi() {
     library: { list: async () => [], upsert: async () => ({}), remove: async () => {}, clear: async () => {} },
     progress: { get: async () => null, set: async () => ({}), clear: async () => {} },
     history: { list: async () => ['earlier search'], add: async () => ['earlier search'], clear: async () => {} },
+    sourceHealth: {
+      getAll: async () => ({ health: {}, lastWorking: {} }),
+      record: async () => ({}),
+      getLastWorking: async () => null,
+      setLastWorking: async () => true,
+    },
     downloads: {
       list: async () => [],
       enqueue: async () => ({ id: 'dl-1' }),

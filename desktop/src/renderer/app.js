@@ -49,7 +49,8 @@ const state = {
   searchQuery: '',
   searchPage: 1,
   searchDone: new Map(),  // provider internalName -> hasNext
-  detailCurrent: null,    // { provider, url }
+  detailCurrent: null,    // { provider, url, cacheKey, session }
+  detailSessions: new Map(), // url -> session (one session per title, keyed by every source url)
   libraryCache: [],
   homeHeroItems: [],      // featured items collected from provider home rows
   homeHeroIndex: 0,
@@ -127,6 +128,61 @@ function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
   });
 }
 
+/**
+ * Source picker for the detail screen (Android SourceSheetBuilder analogue).
+ * Lists every source for this title, best first: health dot (grey/green/
+ * amber/red), provider name, measured stats — the top row gets a "Best source"
+ * tag. Picking a source remembers it per title and reloads the screen.
+ */
+async function openSourcePicker() {
+  const cur = state.detailCurrent;
+  if (!cur || !cur.session) return;
+  const healthApi = window.CinelabSourceHealth;
+  const unifyApi = window.CinelabUnify;
+  const session = cur.session;
+  let health = {}; let lastWorking = {};
+  try {
+    const all = api.sourceHealth ? await api.sourceHealth.getAll() : null;
+    health = all?.health || {};
+    lastWorking = all?.lastWorking || {};
+  } catch { /* health unavailable — list first-seen order */ }
+  const cacheKey = cur.cacheKey || (unifyApi ? unifyApi.cacheKeyOf(session.title || cur.url) : String(cur.url));
+  const ranked = healthApi
+    ? healthApi.rankSources(session.sources, cacheKey, health, lastWorking)
+    : session.sources.slice();
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, 'Choose source'));
+    const p = el('p', null, 'Cinelab remembers which sources work for this title. Your pick is loaded now and remembered next time.');
+    card.appendChild(p);
+    const list = el('div', 'source-picker-list');
+    ranked.forEach((source, index) => {
+      const entry = health[source.apiName];
+      const st = healthApi ? healthApi.statusOf(entry) : { dot: 'grey', text: 'Not played yet' };
+      const isCurrent = source.apiName === cur.provider;
+      const row = el('button', `source-picker-row${isCurrent ? ' active' : ''}`);
+      row.setAttribute('aria-label', `${source.apiName} — ${st.text}${index === 0 ? ' (best source)' : ''}`);
+      const dot = el('span', `health-dot ${st.dot}`);
+      dot.setAttribute('aria-hidden', 'true');
+      row.appendChild(dot);
+      const name = el('span', 'source-picker-name', source.apiName);
+      row.appendChild(name);
+      const stats = el('span', 'source-picker-stats', st.text);
+      row.appendChild(stats);
+      if (index === 0) row.appendChild(el('span', 'source-picker-tag', 'Best source'));
+      if (isCurrent) row.appendChild(el('span', 'source-picker-tag current', 'Current'));
+      row.onclick = async () => {
+        close();
+        try { await api.sourceHealth?.setLastWorking(cacheKey, source.apiName); } catch { /* non-fatal */ }
+        session.pickedSource = source.apiName;
+        session.tried = new Set(); // manual pick — nothing failed yet
+        renderDetail(source.apiName, source.url);
+      };
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+  });
+}
+
 /* ═══════════ navigation / router ═══════════ */
 const routes = ['home', 'explore', 'search', 'detail', 'library', 'downloads', 'extensions', 'settings'];
 function navigate(hash) {
@@ -154,8 +210,56 @@ function renderRoute() {
   else if (screen === 'detail') renderDetail(parts[1] || '', decodeURIComponent(parts.slice(2).join('/') || ''));
 }
 function go(route) { navigate(`#/${route}`); }
-function goDetail(provider, item) {
-  navigate(`#/detail/${encodeURIComponent(provider)}/${encodeURIComponent(item.url)}`);
+function rememberDetailSession(session) {
+  for (const source of session.sources) {
+    if (source && source.url) state.detailSessions.set(source.url, session);
+  }
+  // Bound the map — sessions are small, but a long session shouldn't grow it forever.
+  while (state.detailSessions.size > 120) {
+    const oldest = state.detailSessions.keys().next().value;
+    state.detailSessions.delete(oldest);
+  }
+}
+
+function detailSourcesFor(provider, item) {
+  if (item && Array.isArray(item._sources) && item._sources.length) return item._sources;
+  return [{
+    apiName: provider,
+    url: item?.url || '',
+    name: item?.name || '',
+    year: item?.year ?? null,
+    quality: item?.quality ?? null,
+  }];
+}
+
+/**
+ * Opens the detail screen for a card. Sources are resolved (unified cards carry
+ * the full set; everything else is a single-source card), remembered for every
+ * source url, and the screen auto-loads the best-ranked source unless the user
+ * picked one by hand.
+ */
+async function goDetail(provider, item) {
+  const url = item?.url;
+  if (!url) return;
+  const sources = detailSourcesFor(provider, item);
+  const session = {
+    title: item?.name || '',
+    sources,
+    tried: new Set(), // sources actually attempted and failed, in order
+    pickedSource: null, // set when the user explicitly picks in the picker
+  };
+  rememberDetailSession(session);
+  let target = { apiName: provider, url };
+  try {
+    const healthApi = window.CinelabSourceHealth;
+    const unifyApi = window.CinelabUnify;
+    if (healthApi && unifyApi && api.sourceHealth) {
+      const { health, lastWorking } = await api.sourceHealth.getAll();
+      const ranked = healthApi.rankSources(sources, unifyApi.cacheKeyOf(session.title || url), health, lastWorking);
+      if (ranked.length) target = { apiName: ranked[0].apiName, url: ranked[0].url };
+    }
+  } catch { /* health unavailable — keep the clicked provider */ }
+  navigate(`#/detail/${encodeURIComponent(target.apiName)}/${encodeURIComponent(target.url)}`);
 }
 
 /* ═══════════ bridge helpers ═══════════ */
@@ -871,22 +975,58 @@ async function renderDetail(provider, url) {
   $('#screen-detail').hidden = false;
   detailScreen.innerHTML = '<div class="loading-line"><div class="spinner"></div> Loading…</div>';
   if (!provider || !url) { detailScreen.innerHTML = '<div class="loading-line">Missing provider/url.</div>'; return; }
-  state.detailCurrent = { provider, url };
 
+  // Resolve (or adopt) the per-title source session. Every source url of the
+  // title maps to the same session, so fallback reloads and back-navigation
+  // find it again.
+  const unifyApi = window.CinelabUnify;
+  const healthApi = window.CinelabSourceHealth;
+  let session = state.detailSessions.get(url);
+  if (!session) {
+    session = { title: '', sources: [{ apiName: provider, url, name: '', year: null, quality: null }], tried: new Set(), pickedSource: null };
+    rememberDetailSession(session);
+  }
+
+  // Load health + last-working cache; rank sources; auto-load the best one
+  // unless the user explicitly picked a source for this title.
+  let health = {}; let lastWorking = {};
+  try {
+    const all = api.sourceHealth ? await api.sourceHealth.getAll() : null;
+    health = all?.health || {};
+    lastWorking = all?.lastWorking || {};
+  } catch { /* health unavailable — fall back to first-seen order */ }
+  const cacheKey = unifyApi ? unifyApi.cacheKeyOf(session.title || url) : String(url);
+  const ranked = healthApi ? healthApi.rankSources(session.sources, cacheKey, health, lastWorking) : session.sources.slice();
+  const picked = session.pickedSource && ranked.some((s) => s.apiName === session.pickedSource)
+    ? session.pickedSource
+    : null;
+  const chosen = picked ? ranked.find((s) => s.apiName === picked) : ranked[0];
+  provider = chosen.apiName;
+  url = chosen.url;
+  state.detailCurrent = { provider, url, cacheKey, session, ranked };
+
+  const startedAt = Date.now();
   let d;
   try {
     d = await api.bridge.load(provider, url);
   } catch (err) {
+    try { api.sourceHealth?.record({ provider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
     detailScreen.innerHTML = '';
     const wrap = el('div', 'empty-state');
     wrap.appendChild(el('h2', null, 'Couldn’t load this title'));
     wrap.appendChild(el('p', null, String(err.message || err)));
+    const actionsRow = el('div', 'modal-actions');
+    const choose = el('button', 'btn btn-accent', 'Choose source');
+    choose.onclick = () => openSourcePicker();
     const back = el('button', 'btn btn-ghost', 'Go back');
     back.onclick = () => history.back();
-    wrap.appendChild(back);
+    actionsRow.append(choose, back);
+    wrap.appendChild(actionsRow);
     detailScreen.appendChild(wrap);
     return;
   }
+  try { api.sourceHealth?.record({ provider, ok: true, loadMs: Date.now() - startedAt })?.catch(() => {}); } catch { /* health non-fatal */ }
+  try { api.sourceHealth?.setLastWorking(cacheKey, provider)?.catch(() => {}); } catch { /* health non-fatal */ }
   if (!d) { detailScreen.innerHTML = '<div class="loading-line">No data returned.</div>'; return; }
 
   const poster = d.posterUrl;
@@ -963,6 +1103,13 @@ async function renderDetail(provider, url) {
     syncLibraryBtn();
   };
   actions.appendChild(libraryBtn);
+
+  const sourceBtn = el('button', 'btn btn-ghost', 'Source');
+  sourceBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/></svg> Source';
+  sourceBtn.title = `Choose provider — currently ${provider}`;
+  sourceBtn.setAttribute('aria-label', `Choose source, currently ${provider}`);
+  sourceBtn.onclick = () => openSourcePicker();
+  actions.appendChild(sourceBtn);
 
   const downloadBtn = el('button', 'btn btn-ghost', 'Download');
   downloadBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 4.5v10M8.4 11.1 12 14.7 15.6 11.1M4.8 15v2.6a2 2 0 0 0 2 2h10.4a2 2 0 0 0 2-2V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
