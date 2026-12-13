@@ -447,6 +447,7 @@ async function continueWatchingEntries() {
   state.libraryCache = library;
   const entries = [];
   for (const entry of library) {
+    if (!adultContentAllowed() && isAdultItem(entry)) continue;
     const progress = await api.progress.get(entry.key);
     if (progress && progress.positionMs > 30000 && (!progress.durationMs || progress.positionMs / progress.durationMs < 0.95)) {
       entries.push({ entry, progress });
@@ -486,6 +487,16 @@ async function renderContinueBlock(container, { onEmpty } = {}) {
 function isAdultItem(item) {
   const t = String((item && item.type) || '').toLowerCase().replace(/[^a-z]/g, '');
   return t === 'nsfw' || t === 'hentai' || t === 'adult' || t === '18plus';
+}
+
+/** True when the user opted into adult content (Settings → Show adult content). */
+function adultContentAllowed() {
+  return !!(state.settings && state.settings.showAdult);
+}
+
+/** Drop NSFW-typed items from any content list unless the setting is on. */
+function withoutAdultItems(items) {
+  return adultContentAllowed() ? items : (items || []).filter((item) => !isAdultItem(item));
 }
 
 const HERO_KNOWN_TYPES = new Set(['movie', 'tvseries', 'tvshow', 'tvseriesweb', 'webseries', 'web series', 'series', 'film', 'anime', 'cartoon', 'asiandrama', 'documentary', 'nsfw']);
@@ -595,7 +606,7 @@ function renderHomeSections(body, provider, lists) {
     }
     const rows = list.rows || (list.items ? [{ name: list.name, items: list.items }] : []);
     for (const sub of rows) {
-      const items = sub.items || [];
+      const items = withoutAdultItems(sub.items || []);
       if (!items.length) continue;
       const row = el('div', 'section-row');
       const head = el('div', 'section-row-head');
@@ -613,8 +624,7 @@ function renderHomeSections(body, provider, lists) {
             savedProvider.internalName === provider.internalName;
         });
         if (candidateKey && !alreadyAdded && state.homeHeroItems.length < 8) {
-          const showAdult = !!(state.settings && state.settings.showAdult);
-          if (showAdult || !isAdultItem(item)) state.homeHeroItems.push({ item, provider });
+          state.homeHeroItems.push({ item, provider }); // items are already NSFW-filtered above
         }
         strip.appendChild(posterCardNode(item, provider.internalName));
       }
@@ -1188,7 +1198,7 @@ function renderSearchGrid() {
   resultsGrid.innerHTML = '';
   let cards = [];
   try {
-    cards = unifyApi ? unifyApi.unify(state.searchRawItems, { query: state.searchQuery, rankSources: healthRankFn() }) : [];
+    cards = unifyApi ? unifyApi.unify(withoutAdultItems(state.searchRawItems), { query: state.searchQuery, rankSources: healthRankFn() }) : [];
   } catch (err) {
     console.warn('search merge failed', err);
     cards = [];
@@ -1574,7 +1584,7 @@ async function renderDetail(provider, url) {
   }
 
   // ── recommendations ───────────────────────────────────────────────────────
-  const recs = Array.isArray(d.recommendations) ? d.recommendations : [];
+  const recs = withoutAdultItems(Array.isArray(d.recommendations) ? d.recommendations : []);
   if (recs.length) {
     const sec = el('div', 'detail-section');
     sec.appendChild(el('div', 'detail-section-title', 'More like this'));
@@ -2242,7 +2252,7 @@ async function renderLibrary() {
   const host = $('#library-bookmarks');
   const clearBtn = $('#library-clear');
   host.innerHTML = '';
-  const items = await api.library.list();
+  const items = withoutAdultItems(await api.library.list());
   $('#library-empty').hidden = items.length > 0;
   clearBtn.hidden = items.length === 0;
   if (items.length) {
