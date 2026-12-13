@@ -83,7 +83,7 @@ const DEFAULT_SETTINGS = {
   subtitleSize: 100, // percent
   subtitleColor: '#FFFFFF',
   jsdelivrProxy: false,
-  checkUpdatesOnLaunch: false,
+  checkUpdatesOnLaunch: true, // Settings toggle labelled 'Check extension updates on launch'; also gates the desktop release prompt
   // Third-party discovery & tracking (ported from akashdh11's Cinelab).
   tmdbApiKey: '', // user-supplied free key from themoviedb.org — never baked in
   animeSkipClientId: '', // optional client id for AnimeSkip (https://anime-skip.com)
