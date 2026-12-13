@@ -91,6 +91,12 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   and watch positions from a Cinelab/CloudStream backup file. Accounts, settings and
   tokens are never imported; unknown keys are ignored and counted; an exact-count summary
   is shown.
+- **Repository shortcodes (PC)** — "Add repository" accepts the same inputs as Android's
+  Add-repository field: a plain URL, `cloudstreamrepo://` / `cs.repo` links (unwrapped), or a
+  **cutt.ly / py.md shortcode** (`mycode` / `!mycode`) resolved through the redirect service
+  without following it (the `Location` header is the repository URL). Shortcodes that 404,
+  bounce back to the service itself, or fail to resolve give a plain-language error; the
+  input box and toasts no longer leak IPC plumbing ("Error invoking remote method…").
 - **Hardening (review follow-up)** — the update throttle only advances after a valid
   answer from GitHub (200 with a release list, or 304 with a valid cached baseline), never
   on 5xx/rate-limit/garbage responses; the jsDelivr auto-switch engages only after two

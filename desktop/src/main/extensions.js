@@ -16,7 +16,8 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { fetchJson, fetchBuffer, normalizeRepoUrl } = require('./http');
+const { fetchJson, fetchBuffer } = require('./http');
+const { resolveRepoInput } = require('./repoInput');
 const { sha256Hex } = require('./store');
 const { compareVersions } = require('./version');
 const { Reachability, isRawHost, applyJsdelivrProxy } = require('./reachability');
@@ -199,8 +200,8 @@ class ExtensionManager {
   // ---------------- Repositories (user-managed) -------------------------------
 
   async addRepository(input) {
-    const url = normalizeRepoUrl(input);
-    if (!url) throw new Error('Enter a repository URL');
+    // accepts a URL, cloudstreamrepo:// / cs.repo links and shortcodes (cutt.ly, !py.md)
+    const url = await resolveRepoInput(input);
     const repo = await this.fetchRepository(url, { bypassCache: true });
     this.state.repoAdd({ url: repo.url, name: repo.name, description: repo.description, iconUrl: repo.iconUrl, enabled: true });
     this.onChange('repos');

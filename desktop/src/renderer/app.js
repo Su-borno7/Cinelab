@@ -2570,7 +2570,9 @@ async function addRepoFromInput() {
     renderDiscover(true);
     renderRepos();
   } catch (err) {
-    toast(`Couldn’t add repository: ${err.message || err}`, 'error', 6000);
+    // Electron prefixes errors thrown in the main process; show only the real message
+    const message = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+    toast(`Couldn’t add repository: ${message}`, 'error', 6000);
   } finally { btn.disabled = false; }
 }
 
