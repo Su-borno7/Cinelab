@@ -574,7 +574,7 @@ test('detail load failure (no other source) shows exhaustion UI with Choose sour
   await flush();
   const modal = doc.querySelector('#modal-root');
   assert.equal(modal.hidden, false);
-  assert.match(modal.textContent, /fakeprovider/);
+  assert.match(modal.textContent, /fakeprovider/i); // providerDisplayName() shows the readable name
 });
 
 test('source picker lists the provider with health dot, stats and Best source tag', async () => {

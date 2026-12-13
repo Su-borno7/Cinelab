@@ -193,11 +193,11 @@ async function openSourcePicker() {
       const st = healthApi ? healthApi.statusOf(entry) : { dot: 'grey', text: 'Not played yet' };
       const isCurrent = source.apiName === cur.provider;
       const row = el('button', `source-picker-row${isCurrent ? ' active' : ''}`);
-      row.setAttribute('aria-label', `${source.apiName} — ${st.text}${index === 0 ? ' (best source)' : ''}`);
+      row.setAttribute('aria-label', `${providerDisplayName(source.apiName)} — ${st.text}${index === 0 ? ' (best source)' : ''}`);
       const dot = el('span', `health-dot ${st.dot}`);
       dot.setAttribute('aria-hidden', 'true');
       row.appendChild(dot);
-      const name = el('span', 'source-picker-name', source.apiName);
+      const name = el('span', 'source-picker-name', providerDisplayName(source.apiName));
       row.appendChild(name);
       const stats = el('span', 'source-picker-stats', st.text);
       row.appendChild(stats);
@@ -575,6 +575,12 @@ function withTimeout(promise, ms) {
 function htmlToText(html) {
   const doc = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n'), 'text/html');
   return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** Display name for a provider id — some providers are addressed as "<plugin>::<name>". */
+function providerDisplayName(id) {
+  const p = state.providers.find((x) => x.internalName === id);
+  return (p && p.name) || id;
 }
 
 /* ═══════════ HOME screen ═══════════ */
@@ -1625,12 +1631,14 @@ async function renderDetail(provider, url) {
     img.alt = d.name || '';
     inner.appendChild(img);
   }
+  const providerName = providerDisplayName(provider);
   const info = el('div', 'detail-info');
   const kicker = el('div', 'detail-kicker');
   if (d.type) kicker.appendChild(el('span', 'badge', String(d.type)));
-  kicker.appendChild(el('span', 'badge ghost', provider));
+  kicker.appendChild(el('span', 'badge ghost', providerName));
   info.appendChild(kicker);
-  info.appendChild(el('h1', 'detail-title', d.name || 'Untitled'));
+  const titleText = (unifyApi && unifyApi.cleanDisplayTitle(d.name)) || d.name || 'Untitled';
+  info.appendChild(el('h1', 'detail-title', titleText));
 
   const meta = el('div', 'detail-meta');
   if (d.year) meta.appendChild(el('span', null, String(d.year)));
@@ -1681,8 +1689,8 @@ async function renderDetail(provider, url) {
 
   const sourceBtn = el('button', 'btn btn-ghost', 'Source');
   sourceBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/></svg> Source';
-  sourceBtn.title = `Choose provider — currently ${provider}`;
-  sourceBtn.setAttribute('aria-label', `Choose source, currently ${provider}`);
+  sourceBtn.title = `Choose provider — currently ${providerName}`;
+  sourceBtn.setAttribute('aria-label', `Choose source, currently ${providerName}`);
   sourceBtn.onclick = () => openSourcePicker();
   actions.appendChild(sourceBtn);
 
