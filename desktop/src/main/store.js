@@ -79,6 +79,7 @@ const DEFAULT_SETTINGS = {
   downloadDir: null, // resolved at runtime
   language: 'en',
   reduceMotion: false,
+  showAdult: false, // Android: enable_nsfw_on_providers_key — NSFW items hidden unless enabled
   subtitleSize: 100, // percent
   subtitleColor: '#FFFFFF',
   jsdelivrProxy: false,

@@ -453,6 +453,34 @@ async function renderContinueBlock(container, { onEmpty } = {}) {
   container.appendChild(row);
 }
 
+/**
+ * Android gates NSFW providers/items behind enable_nsfw_on_providers_key
+ * (default false). Mirror it for the desktop: TvType.NSFW items are hidden
+ * from discovery surfaces unless the user enables them in Settings.
+ */
+function isAdultItem(item) {
+  const t = String((item && item.type) || '').toLowerCase().replace(/[^a-z]/g, '');
+  return t === 'nsfw' || t === 'hentai' || t === 'adult' || t === '18plus';
+}
+
+const HERO_KNOWN_TYPES = new Set(['movie', 'tvseries', 'tvshow', 'tvseriesweb', 'webseries', 'web series', 'series', 'film', 'anime', 'cartoon', 'asiandrama', 'documentary', 'nsfw']);
+
+function heroTypeLabel(type) {
+  const t = String(type || '').trim().toLowerCase();
+  if (!t) return null;
+  if (HERO_KNOWN_TYPES.has(t)) {
+    // present nicely where there is a canonical label
+    const LABELS = { tvseries: 'TV Series', tvshow: 'TV Series', film: 'Movie', webseries: 'Web Series', anime: 'Anime', cartoon: 'Cartoon', asiandrama: 'Asian Drama', documentary: 'Documentary', nsfw: 'NSFW', movie: 'Movie', series: 'Series' };
+    return LABELS[t] || (String(type).charAt(0).toUpperCase() + String(type).slice(1));
+  }
+  return null;
+}
+
+function heroYearLabel(year) {
+  const y = String(year || '').trim();
+  return /^(19|20)\d{2}$/.test(y) ? y : null;
+}
+
 /* ═══════════ HOME screen ═══════════ */
 async function renderHome() {
   const body = $('#home-body');
@@ -545,7 +573,8 @@ function renderHomeSections(body, provider, lists) {
             savedProvider.internalName === provider.internalName;
         });
         if (candidateKey && !alreadyAdded && state.homeHeroItems.length < 8) {
-          state.homeHeroItems.push({ item, provider });
+          const showAdult = !!(state.settings && state.settings.showAdult);
+          if (showAdult || !isAdultItem(item)) state.homeHeroItems.push({ item, provider });
         }
         strip.appendChild(posterCardNode(item, provider.internalName));
       }
@@ -556,7 +585,57 @@ function renderHomeSections(body, provider, lists) {
 }
 
 /* ═══════════ home hero — swipeable carousel of featured items ═══════════ */
+const heroCarousel = { hover: false, visible: true, timer: null, initialized: false };
+
+function changeHeroSlide(direction) {
+  const picks = state.homeHeroItems || [];
+  if (picks.length < 2) return;
+  state.homeHeroIndex = (state.homeHeroIndex + direction + picks.length) % picks.length;
+  renderHero();
+}
+
+/**
+ * Auto-rotate the featured banner. Chosen behaviour (skipped Android-style
+ * pause heuristics that need per-frame layout reads): a slow 7 s rotation that
+ * pauses on document.hidden, off the home route, outside the viewport, while
+ * hovered/focused, and whenever the user prefers reduced motion (setting or
+ * OS media query). Manual arrows/dots/swipes work at any time.
+ */
+function initHeroCarousel() {
+  if (heroCarousel.initialized) return;
+  heroCarousel.initialized = true;
+  const hero = $('#home-hero');
+  hero.addEventListener('mouseenter', () => { heroCarousel.hover = true; });
+  hero.addEventListener('mouseleave', () => { heroCarousel.hover = false; });
+  hero.addEventListener('focusin', () => { heroCarousel.hover = true; });
+  hero.addEventListener('focusout', () => { heroCarousel.hover = false; });
+  // Auto-rotation only runs where an IntersectionObserver exists — it is the
+  // signal that gates the pause when the hero is scrolled out of view, and it
+  // keeps environments without it (e.g. jsdom) free of recurring timers.
+  if (typeof IntersectionObserver === 'function') {
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        heroCarousel.visible = entry.isIntersecting && entry.intersectionRatio > 0.1;
+      }
+    }, { threshold: [0, 0.1, 0.5] });
+    observer.observe(hero);
+    heroCarousel.timer = setInterval(() => {
+      if (document.hidden) return;
+      const screen = $('#screen-home');
+      if (screen && screen.hidden) return;
+      if (!heroCarousel.visible || heroCarousel.hover) return;
+      const reduce = !!(state.settings && state.settings.reduceMotion)
+        || (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (reduce) return;
+      const picks = state.homeHeroItems || [];
+      if (picks.length < 2) return;
+      changeHeroSlide(1);
+    }, 7000);
+  }
+}
+
 function renderHero() {
+  initHeroCarousel();
   const hero = $('#home-hero');
   const picks = state.homeHeroItems || [];
 
@@ -571,88 +650,109 @@ function renderHero() {
     Math.min(state.homeHeroIndex, picks.length - 1),
   );
 
-  const renderCurrent = () => {
-    const pick = picks[state.homeHeroIndex];
-    if (!pick) return;
+  const pick = picks[state.homeHeroIndex];
+  const { item, provider } = pick;
+  const unifyApi = window.CinelabUnify;
+  const title = (unifyApi && unifyApi.cleanDisplayTitle(item.name)) || item.name || 'Untitled';
 
-    hero.innerHTML = '';
-    const { item, provider } = pick;
+  const inner = el('div', 'hero-inner');
+  inner.appendChild(el('div', 'hero-kicker', 'Featured tonight'));
+  inner.appendChild(el('h2', 'hero-title', title));
 
-    const inner = el('div', 'hero-inner');
-    inner.appendChild(el('div', 'hero-kicker', 'Featured tonight'));
-    inner.appendChild(el('h2', 'hero-title', item.name || 'Untitled'));
+  const meta = el('div', 'hero-meta');
+  const metaBits = [provider.name];
+  const typeLabel = heroTypeLabel(item.type);
+  const yearLabel = heroYearLabel(item.year);
+  if (typeLabel) metaBits.push(typeLabel); // only from provider-reported type, whitelisted
+  if (yearLabel) metaBits.push(yearLabel); // only 4-digit years
+  metaBits.forEach((bit, i) => {
+    if (i > 0) meta.appendChild(el('span', 'hero-dot'));
+    meta.appendChild(el('span', null, bit));
+  });
+  inner.appendChild(meta);
 
-    const meta = el('div', 'hero-meta');
-    const metaBits = [provider.name];
-    if (item.type) metaBits.push(String(item.type));
-    if (item.year) metaBits.push(String(item.year));
-    metaBits.forEach((bit, i) => {
-      if (i > 0) meta.appendChild(el('span', 'hero-dot'));
-      meta.appendChild(el('span', null, bit));
-    });
-    inner.appendChild(meta);
+  const actions = el('div', 'hero-actions');
+  const play = el('button', 'btn btn-accent');
+  play.type = 'button';
+  play.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M8.5 6.5v11l9-5.5z" fill="currentColor"/></svg> Play';
+  play.addEventListener('click', () => goDetail(provider.internalName, item));
+  const more = el('button', 'btn btn-ghost', 'Details');
+  more.type = 'button';
+  more.addEventListener('click', () => goDetail(provider.internalName, item));
 
-    const actions = el('div', 'hero-actions');
-    const play = el('button', 'btn btn-accent');
-    play.type = 'button';
-    play.innerHTML = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M8.5 6.5v11l9-5.5z" fill="currentColor"/></svg> Play';
-    play.addEventListener('click', () => goDetail(provider.internalName, item));
-    const more = el('button', 'btn btn-ghost', 'Details');
-    more.type = 'button';
-    more.addEventListener('click', () => goDetail(provider.internalName, item));
-    actions.append(play, more);
-    inner.appendChild(actions);
-    hero.appendChild(inner);
+  // Same library key as the detail screen (`<provider>:<url>`)
+  const libraryKey = `${provider.internalName}:${item.url}`;
+  const myList = el('button', 'btn btn-ghost', 'My List');
+  myList.type = 'button';
+  const syncMyList = async () => {
+    try {
+      const entry = (await api.library.list()).find((e) => e.key === libraryKey);
+      myList.textContent = entry ? 'In library' : 'My List';
+      myList.classList.toggle('btn-accent', !!entry);
+      myList.classList.toggle('btn-ghost', !entry);
+    } catch { /* leave the default label */ }
+  };
+  myList.addEventListener('click', async () => {
+    try {
+      const existing = (await api.library.list()).find((e) => e.key === libraryKey);
+      if (existing) {
+        await api.library.remove(libraryKey);
+        toast('Removed from library');
+      } else {
+        await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, type: item.type || null });
+        toast('Added to library', 'success');
+      }
+    } catch { toast('Library unavailable', 'error'); }
+    syncMyList();
+  });
+  syncMyList();
 
-    const art = el('div', 'hero-art');
-    const img = document.createElement('img');
-    img.alt = '';
-    img.referrerPolicy = 'no-referrer';
-    img.onerror = () => art.remove();
-    posterUrl(item).then((src) => {
-      // Ignore a late image response if the user has already changed slides.
-      if (src && picks[state.homeHeroIndex] === pick) img.src = src;
-      else if (!src) art.remove();
-    });
-    art.appendChild(img);
-    hero.appendChild(art);
+  actions.append(play, more, myList);
+  inner.appendChild(actions);
+  hero.appendChild(inner);
 
-    if (picks.length > 1) {
-      const controls = el('div', 'hero-carousel-controls');
-      const previous = el('button', 'hero-carousel-arrow', '‹');
-      previous.type = 'button';
-      previous.setAttribute('aria-label', 'Previous featured title');
-      previous.addEventListener('click', () => changeHero(-1));
+  const art = el('div', 'hero-art');
+  const img = document.createElement('img');
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.onerror = () => art.remove();
+  posterUrl(item).then((src) => {
+    // Ignore a late image response if the user has already changed slides.
+    if (src && (state.homeHeroItems || [])[state.homeHeroIndex] === pick) img.src = src;
+    else if (!src) art.remove();
+  });
+  art.appendChild(img);
+  hero.appendChild(art);
 
-      const dots = el('div', 'hero-carousel-dots');
-      picks.forEach((candidate, index) => {
-        const dot = el('button', 'hero-carousel-dot');
-        dot.type = 'button';
-        dot.classList.toggle('active', index === state.homeHeroIndex);
-        dot.setAttribute('aria-label', `Show featured title ${index + 1}`);
-        dot.setAttribute('aria-current', index === state.homeHeroIndex ? 'true' : 'false');
-        dot.addEventListener('click', () => {
-          state.homeHeroIndex = index;
-          renderHero();
-        });
-        dots.appendChild(dot);
+  if (picks.length > 1) {
+    const controls = el('div', 'hero-carousel-controls');
+    const previous = el('button', 'hero-carousel-arrow', '‹');
+    previous.type = 'button';
+    previous.setAttribute('aria-label', 'Previous featured title');
+    previous.addEventListener('click', () => changeHeroSlide(-1));
+
+    const dots = el('div', 'hero-carousel-dots');
+    picks.forEach((candidate, index) => {
+      const dot = el('button', 'hero-carousel-dot');
+      dot.type = 'button';
+      dot.classList.toggle('active', index === state.homeHeroIndex);
+      dot.setAttribute('aria-label', `Show featured title ${index + 1}`);
+      dot.setAttribute('aria-current', index === state.homeHeroIndex ? 'true' : 'false');
+      dot.addEventListener('click', () => {
+        state.homeHeroIndex = index;
+        renderHero();
       });
+      dots.appendChild(dot);
+    });
 
-      const next = el('button', 'hero-carousel-arrow', '›');
-      next.type = 'button';
-      next.setAttribute('aria-label', 'Next featured title');
-      next.addEventListener('click', () => changeHero(1));
+    const next = el('button', 'hero-carousel-arrow', '›');
+    next.type = 'button';
+    next.setAttribute('aria-label', 'Next featured title');
+    next.addEventListener('click', () => changeHeroSlide(1));
 
-      controls.append(previous, dots, next);
-      hero.appendChild(controls);
-    }
-  };
-
-  const changeHero = (direction) => {
-    state.homeHeroIndex =
-      (state.homeHeroIndex + direction + picks.length) % picks.length;
-    renderHero();
-  };
+    controls.append(previous, dots, next);
+    hero.appendChild(controls);
+  }
 
   // Touch swipe: vertical gestures remain native page scrolling.
   let startX = 0;
@@ -672,7 +772,7 @@ function renderHero() {
     const dx = event.clientX - startX;
     const dy = event.clientY - startY;
     if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.25) {
-      changeHero(dx < 0 ? 1 : -1);
+      changeHeroSlide(dx < 0 ? 1 : -1);
     }
   };
 
@@ -680,7 +780,6 @@ function renderHero() {
     trackingPointer = false;
   };
 
-  renderCurrent();
   hero.hidden = false;
 }
 
@@ -2559,6 +2658,11 @@ async function renderSettings() {
   playback.appendChild(settingRow('Autoplay next episode', 'Start the following episode automatically', toggle(!!settings.autoplayNext, (v) => patchSettings({ autoplayNext: v }))));
   playback.appendChild(settingRow('Hardware acceleration', 'Use the GPU for video decode (restart required)', toggle(!!settings.hardwareAcceleration, (v) => patchSettings({ hardwareAcceleration: v }))));
   body.appendChild(playback);
+
+  // ── Content ──────────────────────────────────────────────────────────────
+  const content = settingsCard('Content', 'What shows up in Explore and Home');
+  content.appendChild(settingRow('Show adult content', 'Providers marked NSFW (Android: enable NSFW on providers, off by default)', toggle(!!settings.showAdult, (v) => patchSettings({ showAdult: v }))));
+  body.appendChild(content);
 
   // ── Explore & tracking ────────────────────────────────────────────────────
   const tracking = settingsCard('Explore & tracking', 'TMDB discovery, intro/outro skip and Trakt scrobbling');

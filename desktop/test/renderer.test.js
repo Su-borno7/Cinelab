@@ -47,6 +47,7 @@ function makeFakeApi() {
   };
   const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [] };
   const healthState = { health: {}, lastWorking: {} };
+  const libraryStore = new Map();
   const api = {
     appInfo: async () => ({
       version: '1.0.0-test', platform: 'linux', packaged: false,
@@ -150,7 +151,12 @@ function makeFakeApi() {
       },
     },
     mediaUrl: async (url) => `http://127.0.0.1:9999/media?u=${encodeURIComponent(url)}`,
-    library: { list: async () => [], upsert: async () => ({}), remove: async () => {}, clear: async () => {} },
+    library: {
+      list: async () => [...libraryStore.values()],
+      upsert: async (entry) => { libraryStore.set(entry.key, entry); return entry; },
+      remove: async (key) => { libraryStore.delete(key); },
+      clear: async () => { libraryStore.clear(); },
+    },
     progress: { get: async () => null, set: async () => ({}), clear: async () => {} },
     history: { list: async () => ['earlier search'], add: async () => ['earlier search'], clear: async () => {} },
     sourceHealth: {
@@ -347,6 +353,48 @@ test('slash shortcut focuses search from outside fields, and does not fire while
   const input = doc.querySelector('#search-input');
   input.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
   assert.equal(doc.activeElement, input, 'focus stays in the input while typing /');
+});
+
+test('hero excludes NSFW items unless adult content is enabled, and My List uses the detail library key', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const originalHome = fake.api.bridge.home;
+  fake.api.bridge.home = async (provider, page) => ({
+    provider, page,
+    lists: [{ name: 'Row', hasNext: false, rows: [{ name: 'Spotlight', isHorizontalImages: false, items: [
+      { name: 'Family Friendly Title', url: 'https://example.com/ff', type: 'Movie', posterUrl: 'https://img.example.com/ff.jpg' },
+      { name: 'Adult Secret Title', url: 'https://example.com/adult', type: 'NSFW', posterUrl: 'https://img.example.com/adult.jpg' },
+    ] }] }],
+  });
+  // boot() already rendered home with the default fake — re-render it with the override
+  window.location.hash = '#/library';
+  await flush();
+  window.location.hash = '#/home';
+  await flush();
+  // default settings: NSFW out of the hero, family item in
+  const heroText = () => doc.querySelector('#home-hero').textContent;
+  assert.match(heroText(), /Family Friendly/);
+  assert.doesNotMatch(heroText(), /Adult Secret/);
+  // My List button writes the same key the detail screen uses (`<provider>:<url>`)
+  const myListBtn = [...doc.querySelectorAll('#home-hero button')].find((b) => /My List|In library/.test(b.textContent));
+  assert.ok(myListBtn, 'hero carries a My List button');
+  assert.equal(myListBtn.textContent.trim(), 'My List');
+  // enable adult content → hero may now include the NSFW pick
+  await fake.api.settings.set({ showAdult: true });
+  window.location.hash = '#/library';
+  await flush();
+  window.location.hash = '#/home';
+  await flush();
+  assert.match(heroText(), /Family Friendly|Adult Secret/);
+  // My List toggle actually flips the fake library through the detail key shape
+  const before = doc.querySelectorAll('#library-bookmarks .poster-card').length;
+  myListBtn.click();
+  await flush();
+  window.location.hash = '#/library';
+  await flush();
+  const after = doc.querySelectorAll('#library-bookmarks .poster-card').length;
+  assert.notEqual(after, before, 'library bookmarks change after My List toggle');
+  fake.api.bridge.home = originalHome;
 });
 
 test('tv-series detail lists episodes and episode Play passes the episode number', async () => {
