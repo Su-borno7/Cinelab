@@ -17,6 +17,7 @@ const { MediaProxy } = require('./proxy');
 const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
+const { createAutoUpdater } = require('./autoupdate');
 const { Reachability } = require('./reachability');
 const backupImport = require('./backupImport');
 const tmdb = require('./tmdb');
@@ -34,6 +35,7 @@ let sourceHealth = null;
 let reachability = null;
 
 let mainWindow = null;
+let autoUpdaterManager = null;
 
 const isDev = !app.isPackaged;
 
@@ -132,15 +134,37 @@ function broadcastDownloads() {
 }
 
 /**
- * Auto-check on launch — quiet by design. Any failure, throttle hit, or
- * skipped version is silently ignored; only a genuinely newer release raises
- * "Update available". Download opens the release page; Later dismisses;
- * Skip this version persists in update-check.json.
+ * Background auto-update (Windows NSIS / Linux AppImage): checks on launch and
+ * every 6h, downloads silently, and raises a single "Restart now" prompt once
+ * the download is ready. Falls back to the GitHub release dialog (open the
+ * release page) when the platform cannot self-update — macOS CI builds are
+ * unsigned, so Squirrel.Mac would refuse the update.
  */
+function initAutoUpdater() {
+  if (autoUpdaterManager) return autoUpdaterManager;
+  autoUpdaterManager = createAutoUpdater({
+    isPackaged: !isDev,
+    currentVersion: app.getVersion(),
+    platform: process.platform,
+    env: process.env,
+    userDataDir: getUserData(),
+    dialog,
+    getWindow: () => mainWindow,
+    openExternal: (url) => shell.openExternal(url),
+    log: console,
+  });
+  return autoUpdaterManager; // null → caller falls back to updateCheck.js
+}
+
 async function autoCheckUpdates() {
   try {
     const settings = state && state.getSettings ? state.getSettings() : null;
     if (!settings || !settings.checkUpdatesOnLaunch) return;
+    const manager = initAutoUpdater();
+    if (manager) {
+      manager.start({ autoCheck: true });
+      return;
+    }
     const result = await updateCheck.checkForUpdates({
       userDataDir: getUserData(),
       currentVersion: app.getVersion(),
@@ -181,17 +205,25 @@ function registerIpc() {
   }));
 
   ipcMain.handle('updates:check', async () => {
-    // Read-only check against GitHub releases (Su-borno7/Cinelab), mirroring the
-    // Android updater's semantics without auto-installing anything: desktop-v*
-    // tags, drafts/prereleases ignored, platform installer required, semver
-    // compare vs the running app, ETag caching + 24h throttle in
-    // <userData>/update-check.json (never settings.json).
+    // Preferred path: electron-updater (Windows/Linux AppImage) — downloads in
+    // the background and reports update-available/update-ready. Falls back to a
+    // read-only GitHub release check (Android-updater semantics, ETag caching +
+    // 24h throttle in <userData>/update-check.json) where self-update is not
+    // possible, e.g. unsigned macOS CI builds.
+    const manager = initAutoUpdater();
+    if (manager) return manager.checkManual();
     return updateCheck.checkForUpdates({
       userDataDir: getUserData(),
       currentVersion: app.getVersion(),
       platform: process.platform,
       auto: false,
     });
+  });
+
+  ipcMain.handle('updates:install', () => {
+    // Single-click install once electron-updater has downloaded the update.
+    const manager = initAutoUpdater();
+    return manager ? manager.install() : false;
   });
 
   // Android backup import (CS3_Backup_*.txt → JSON). Only the datastore block is
@@ -500,7 +532,7 @@ app.whenReady().then(async () => {
   reachability.probeInBackground().then((ok) => {
     const s = reachability.status();
     console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable'} — consecutive failures: ${s.consecutiveFailures}${s.forceRaw ? ', auto-proxy undone by user (raw pinned)' : ''}${s.autoProxied ? ', jsDelivr auto-active' : ''}`);
-  }); // silent unless a newer desktop-v* release exists (respects checkUpdatesOnLaunch)
+  }); // reachability probe — never blocks startup
 
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.

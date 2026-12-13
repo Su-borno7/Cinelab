@@ -1,0 +1,219 @@
+'use strict';
+/**
+ * Cinelab — background auto-update backed by electron-updater.
+ *
+ * The GitHub release (Su-borno7/Cinelab) is the update feed. electron-builder
+ * emits latest.yml / latest-linux.yml (and .blockmap files for differential
+ * downloads) at package time because package.json sets build.publish to the
+ * GitHub repo; release-desktop.yml uploads those files alongside the
+ * installers so the updater can find them. Because the repo also publishes
+ * android-v* releases, discovery is desktop-v*-specific (see updateCheck.js)
+ * and electron-updater is pointed at the exact tag's asset directory —
+ * never at the repo-wide "latest release".
+ *
+ * Supported where an update can actually be applied without the user
+ * re-downloading an installer by hand:
+ *   Windows (NSIS)  — yes, differential updates, unsigned OK
+ *   Linux AppImage  — yes, when running from an AppImage (APPIMAGE env set)
+ *   macOS           — NO: CI builds are unsigned/unnotarized and Squirrel.Mac
+ *                     refuses unsigned updates, so macOS keeps the manual
+ *                     "Download installer" flow (updateCheck.js fallback)
+ *   anything else   — manual fallback
+ *
+ * Behaviour contract:
+ *  - autoDownload: the check on launch (and every 6h) downloads in the
+ *    background instead of nagging; when the download finishes a single
+ *    "Restart to install" prompt is shown (one click to install).
+ *  - "Later" dismisses the prompt; the update still installs on next quit
+ *    because autoInstallOnAppQuit is left at its default (true).
+ *  - Every failure in the auto path is silent (log only). Manual checks
+ *    surface the error text; callers fall back to the release page.
+ *  - app.isPackaged is required — in dev the updater is a no-op (null).
+ */
+const updateCheck = require('./updateCheck');
+
+const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 15_000;
+const RELEASES_URL = 'https://github.com/Su-borno7/Cinelab/releases';
+const TAG_PREFIX = 'desktop-v';
+// The repo publishes BOTH android-v* and desktop-v* releases, and GitHub's
+// "latest release" is repo-wide — so the built-in GitHub provider would chase
+// Android releases. Instead, desktop-v* discovery is done here (same semantics
+// as the legacy check: non-draft/non-prerelease, platform installer required,
+// semver compare, 24h throttle, skip-version), and electron-updater is pointed
+// at the exact tag's asset directory via the generic provider.
+
+/** Platforms where electron-updater can apply an update in-place. */
+function autoUpdateSupported(platform = process.platform, env = process.env) {
+  if (platform === 'win32') return true;
+  if (platform === 'linux') return !!env.APPIMAGE; // only inside an AppImage runtime
+  return false; // darwin (unsigned CI builds) and everything else → manual path
+}
+
+/**
+ * Create the updater. Returns null when this build cannot self-update
+ * (unpackaged, unsupported platform, or electron-updater failed to load) —
+ * callers should fall back to the updateCheck.js release-page flow.
+ *
+ * deps (all injectable for tests):
+ *   isPackaged, currentVersion, platform, env, userDataDir, dialog, getWindow,
+ *   openExternal, log, autoUpdater (default: require('electron-updater').autoUpdater),
+ *   discover (default: updateCheck.checkForUpdates with userDataDir)
+ */
+function createAutoUpdater(deps = {}) {
+  const {
+    isPackaged,
+    currentVersion,
+    platform = process.platform,
+    env = process.env,
+    userDataDir = null,
+    dialog = null,
+    getWindow = () => null,
+    openExternal = () => Promise.resolve(),
+    log = console,
+  } = deps;
+
+  if (!isPackaged) return null;
+  if (!autoUpdateSupported(platform, env)) return null;
+
+  let autoUpdater = deps.autoUpdater;
+  if (!autoUpdater) {
+    try {
+      autoUpdater = require('electron-updater').autoUpdater;
+    } catch (err) {
+      (log.warn || log.error || (() => {}))('[autoupdate] electron-updater unavailable:', (err && err.message) || err);
+      return null;
+    }
+  }
+  const discover = deps.discover || (userDataDir
+    ? (auto) => updateCheck.checkForUpdates({ userDataDir, currentVersion, platform, auto })
+    : async () => ({ status: 'error', message: 'userDataDir is required for update discovery' }));
+
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true; // "Later" still installs on next quit
+  autoUpdater.logger = {
+    info: (...a) => log.log && log.log('[autoupdate]', ...a),
+    warn: (...a) => log.warn && log.warn('[autoupdate]', ...a),
+    error: (...a) => log.error && log.error('[autoupdate]', ...a),
+    debug: () => {},
+  };
+
+  // Session state shared with the manual Settings flow.
+  const session = {
+    downloaded: null,      // { version } once an update sits ready to install
+    available: null,       // { version } once an update is known (downloading)
+    lastError: null,       // message from the last failed check/download
+    interval: null,
+  };
+
+  let promptOpen = false;
+  async function promptRestart() {
+    if (promptOpen) return;
+    const win = getWindow();
+    if (!win || !dialog) return;
+    promptOpen = true;
+    try {
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'info',
+        title: 'Update ready to install',
+        message: `Cinelab ${session.downloaded ? session.downloaded.version : ''} has been downloaded`,
+        detail: 'Restart now to install it, or pick "Later" and it will install when you next quit Cinelab.',
+        buttons: ['Restart now', 'Later'],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response === 0) autoUpdater.quitAndInstall();
+    } catch { /* never let the prompt disturb anything */ } finally {
+      promptOpen = false;
+    }
+  }
+
+  autoUpdater.on('update-available', (info) => {
+    session.available = { version: (info && info.version) || '?' };
+    session.lastError = null;
+    log.log && log.log('[autoupdate] update available:', session.available.version);
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    session.downloaded = { version: (info && info.version) || (session.available && session.available.version) || '?' };
+    log.log && log.log('[autoupdate] update downloaded:', session.downloaded.version);
+    promptRestart();
+  });
+  autoUpdater.on('error', (err) => {
+    session.lastError = String((err && err.message) || err);
+    log.warn && log.warn('[autoupdate] error:', session.lastError);
+  });
+
+  /** Run a check; resolves to the current status snapshot. Never throws. */
+  async function check({ auto = false } = {}) {
+    if (session.downloaded) {
+      return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto' };
+    }
+    // 1) Discovery — desktop-v* tags only; reuses updateCheck.js semantics
+    //    (24h throttle, ETag cache, skip-version). Android releases invisible.
+    let found;
+    try {
+      found = await discover(auto);
+    } catch (err) {
+      found = { status: 'error', message: String((err && err.message) || err) };
+    }
+    if (!found || found.status !== 'update-available') {
+      // current | throttled | skipped | unknown | error — the renderer knows
+      // how to present all of these; auto callers stay silent either way.
+      return { ...(found || { status: 'error', message: 'update discovery failed' }), via: 'auto' };
+    }
+    // 2) Self-update from the exact tag's asset directory.
+    const tag = `${TAG_PREFIX}${found.version}`;
+    const tagUrl = `${RELEASES_URL}/tag/${tag}`;
+    try {
+      autoUpdater.setFeedURL({ provider: 'generic', url: `${RELEASES_URL}/download/${tag}/` });
+      await Promise.race([
+        autoUpdater.checkForUpdates(),
+        new Promise((_, reject) => {
+          const t = setTimeout(() => reject(new Error(`update check timed out after ${CHECK_TIMEOUT_MS / 1000}s`)), CHECK_TIMEOUT_MS);
+          if (typeof t.unref === 'function') t.unref();
+        }),
+      ]);
+    } catch (err) {
+      // Auto callers must stay silent — main.js ignores the status; manual
+      // callers surface the message with a release-page fallback.
+      const message = String((err && err.message) || err);
+      return { status: 'error', message, via: 'auto', url: tagUrl };
+    }
+    if (session.downloaded) {
+      return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto', url: tagUrl };
+    }
+    session.available = { version: found.version };
+    return { status: 'update-available', version: found.version, current: currentVersion, via: 'auto', url: tagUrl };
+  }
+
+  /** Manual check from Settings — same call, non-silent semantics handled by the renderer. */
+  async function checkManual() {
+    return check({ auto: false });
+  }
+
+  /** Single click to install a downloaded update. Returns false when nothing is ready. */
+  function install() {
+    if (!session.downloaded) return false;
+    autoUpdater.quitAndInstall();
+    return true;
+  }
+
+  /** Launch-time check (respects the caller's settings gate) + 6h interval. */
+  function start({ autoCheck = true } = {}) {
+    if (autoCheck) check({ auto: true }).catch(() => {});
+    if (!session.interval) {
+      session.interval = setInterval(() => { check({ auto: true }).catch(() => {}); }, CHECK_INTERVAL_MS);
+      if (typeof session.interval.unref === 'function') session.interval.unref();
+    }
+  }
+
+  function stop() {
+    if (session.interval) clearInterval(session.interval);
+    session.interval = null;
+  }
+
+  return { check, checkManual, install, start, stop, autoUpdateSupported, RELEASES_URL };
+}
+
+module.exports = { createAutoUpdater, autoUpdateSupported, RELEASES_URL, CHECK_INTERVAL_MS };

@@ -1,0 +1,192 @@
+'use strict';
+/**
+ * Auto-update unit tests. Neither electron-updater nor the network is loaded
+ * here — discovery result and the updater itself are injected fakes. What is
+ * under test: platform gating, desktop-v* discovery passthrough (throttle /
+ * skipped / error semantics), the per-tag generic feed URL, the background
+ * download → single-click restart flow, and silent-auto failure semantics.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const { createAutoUpdater, autoUpdateSupported, RELEASES_URL } = require('../src/main/autoupdate');
+
+class FakeUpdater {
+  constructor() {
+    this.handlers = {};
+    this.autoDownload = false;
+    this.autoInstallOnAppQuit = false;
+    this.logger = null;
+    this.quitCalls = 0;
+    this.setFeedURLCalls = [];
+    this.checkForUpdatesCalls = 0;
+    this.failWith = null; // Error to throw from checkForUpdates
+  }
+  on(event, cb) {
+    (this.handlers[event] = this.handlers[event] || []).push(cb);
+    return this;
+  }
+  emit(event, ...args) {
+    for (const cb of this.handlers[event] || []) cb(...args);
+  }
+  setFeedURL(options) {
+    this.setFeedURLCalls.push(options);
+  }
+  async checkForUpdates() {
+    this.checkForUpdatesCalls += 1;
+    if (this.failWith) {
+      const err = this.failWith;
+      this.emit('error', err);
+      throw err;
+    }
+    return { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: Promise.resolve([]) };
+  }
+  simulateDownloaded(version = '1.1.0') {
+    this.emit('update-downloaded', { version });
+  }
+  quitAndInstall() {
+    this.quitCalls += 1;
+  }
+}
+
+const silentLog = { log() {}, warn() {}, error() {}, debug() {} };
+const fakeWindow = {};
+const AVAILABLE = { status: 'update-available', version: '1.1.0', current: '1.0.10', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' };
+
+function makeUpdater({ platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null } = {}) {
+  const fake = new FakeUpdater();
+  fake.failWith = updaterFails;
+  const dialogCalls = [];
+  const dialog = dialogResponse === null
+    ? null
+    : { async showMessageBox(win, opts) { dialogCalls.push({ win, opts }); return { response: dialogResponse }; } };
+  const updater = createAutoUpdater({
+    isPackaged,
+    currentVersion: '1.0.10',
+    platform,
+    env,
+    userDataDir: '/tmp/cinelab-test-userdata',
+    dialog,
+    getWindow: () => fakeWindow,
+    openExternal: async () => {},
+    log: silentLog,
+    autoUpdater: fake,
+    discover: async () => discovery,
+  });
+  return { updater, fake, dialogCalls };
+}
+
+async function flush(times = 10) {
+  for (let i = 0; i < times; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test('autoUpdateSupported: windows yes, linux only inside AppImage, mac no', () => {
+  assert.equal(autoUpdateSupported('win32', {}), true);
+  assert.equal(autoUpdateSupported('linux', { APPIMAGE: '/opt/Cinelab.AppImage' }), true);
+  assert.equal(autoUpdateSupported('linux', {}), false);
+  assert.equal(autoUpdateSupported('darwin', {}), false);
+});
+
+test('returns null when unpackaged or unsupported (caller falls back to release page)', () => {
+  assert.equal(createAutoUpdater({ isPackaged: false, autoUpdater: new FakeUpdater(), log: silentLog }), null);
+  assert.equal(createAutoUpdater({ isPackaged: true, platform: 'darwin', autoUpdater: new FakeUpdater(), log: silentLog }), null);
+  assert.equal(createAutoUpdater({ isPackaged: true, platform: 'linux', env: {}, autoUpdater: new FakeUpdater(), log: silentLog }), null);
+});
+
+test('enables background download + install-on-quit', () => {
+  const { fake } = makeUpdater();
+  assert.equal(fake.autoDownload, true);
+  assert.equal(fake.autoInstallOnAppQuit, true);
+});
+
+test('no update found → current passthrough, updater never queried', async () => {
+  const { updater, fake } = makeUpdater({ discovery: { status: 'current', current: '1.0.10', latest: '1.0.10' } });
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'current');
+  assert.equal(res.via, 'auto');
+  assert.equal(fake.checkForUpdatesCalls, 0);
+  assert.equal(fake.setFeedURLCalls.length, 0);
+});
+
+test('throttled discovery passes through untouched (renderer renders the classic UI)', async () => {
+  const discovery = { status: 'throttled', retryAt: 123, lastResult: null };
+  const { updater, fake } = makeUpdater({ discovery });
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'throttled');
+  assert.equal(res.retryAt, 123);
+  assert.equal(res.via, 'auto');
+  assert.equal(fake.checkForUpdatesCalls, 0);
+});
+
+test('skipped version passes through untouched', async () => {
+  const discovery = { status: 'skipped', version: '1.1.0', url: 'https://example.com/r' };
+  const { updater, fake } = makeUpdater({ discovery });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'skipped');
+  assert.equal(fake.checkForUpdatesCalls, 0);
+});
+
+test('update found → feed pointed at the exact desktop-v tag, background download starts', async () => {
+  const { updater, fake } = makeUpdater();
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'update-available');
+  assert.equal(res.version, '1.1.0');
+  assert.equal(res.via, 'auto');
+  assert.equal(fake.setFeedURLCalls.length, 1);
+  assert.equal(fake.setFeedURLCalls[0].provider, 'generic');
+  assert.equal(fake.setFeedURLCalls[0].url, `${RELEASES_URL}/download/desktop-v1.1.0/`);
+  assert.equal(fake.checkForUpdatesCalls, 1);
+});
+
+test('downloaded update → ready status and single-click install', async () => {
+  const { updater, fake } = makeUpdater();
+  assert.equal(updater.install(), false, 'nothing downloaded yet');
+  await updater.checkManual();
+  fake.simulateDownloaded('1.1.0');
+  await flush();
+  const ready = await updater.checkManual();
+  assert.equal(ready.status, 'update-ready');
+  assert.equal(ready.version, '1.1.0');
+  assert.equal(updater.install(), true);
+  assert.equal(fake.quitCalls, 1);
+});
+
+test('downloaded update prompts Restart now / Later; Restart installs', async () => {
+  const { fake, dialogCalls } = makeUpdater({ dialogResponse: 0 });
+  fake.simulateDownloaded('1.1.0');
+  await flush();
+  assert.equal(dialogCalls.length, 1);
+  assert.deepEqual(dialogCalls[0].opts.buttons, ['Restart now', 'Later']);
+  assert.match(dialogCalls[0].opts.message, /1\.1\.0/);
+  assert.equal(fake.quitCalls, 1, 'Restart now quits into the installer');
+});
+
+test('"Later" dismisses the prompt without quitting (autoInstallOnAppQuit still applies)', async () => {
+  const { fake, dialogCalls } = makeUpdater({ dialogResponse: 1 });
+  fake.simulateDownloaded('1.1.0');
+  await flush();
+  assert.equal(dialogCalls.length, 1);
+  assert.equal(fake.quitCalls, 0);
+});
+
+test('updater failure (e.g. release without latest.yml) surfaces error + fallback url, never throws', async () => {
+  const { updater } = makeUpdater({ updaterFails: new Error('Cannot find latest.yml in the latest release artifacts') });
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /latest\.yml/);
+  assert.equal(res.url, `${RELEASES_URL}/tag/desktop-v1.1.0`);
+  assert.equal(res.via, 'auto');
+});
+
+test('discovery failure surfaces the error, never throws', async () => {
+  const { updater } = makeUpdater({ discovery: { status: 'error', message: 'Couldn\'t reach GitHub (boom)' } });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /boom/);
+});
+
+test('auto check failure stays silent (no dialog, no throw)', async () => {
+  const { updater, dialogCalls } = makeUpdater({ updaterFails: new Error('boom'), dialogResponse: 0 });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'error');
+  assert.equal(dialogCalls.length, 0);
+});

@@ -3025,10 +3025,11 @@ async function renderSettings() {
 
   // ── About ───────────────────────────────────────────────────────────────────
   const about = settingsCard('About', 'Cinelab');
-  about.appendChild(settingRow('Updates', 'Check GitHub for a newer desktop release', (() => {
+  about.appendChild(settingRow('Updates', 'Updates download in the background and install on restart', (() => {
     const wrap = el('div', 'update-check');
     const b = el('button', 'btn btn-small btn-ghost', 'Check for updates');
     const status = el('div', 'setting-hint');
+    const RELEASES_PAGE = 'https://github.com/Su-borno7/Cinelab/releases';
     b.onclick = async () => {
       b.disabled = true;
       b.textContent = 'Checking…';
@@ -3036,7 +3037,26 @@ async function renderSettings() {
       try {
         const result = await api.checkForUpdates();
         wrap.querySelectorAll('.update-dl').forEach((n) => n.remove());
-        if (result.status === 'current') {
+        const AUTO_OWNED = result.via === 'auto' && ['current', 'update-available', 'update-ready', 'error'].includes(result.status);
+        if (AUTO_OWNED) {
+          // electron-updater path (Windows NSIS / Linux AppImage): the update
+          // downloads in the background; one click installs it.
+          if (result.status === 'current') {
+            status.textContent = `You're on the latest version.`;
+          } else if (result.status === 'update-available') {
+            status.textContent = `Update available: v${result.version} — downloading in the background. You'll be asked to restart when it's ready.`;
+          } else if (result.status === 'update-ready') {
+            status.textContent = `Update ready: v${result.version}`;
+            const install = el('button', 'btn btn-small btn-accent update-dl', 'Restart to install');
+            install.onclick = () => api.updatesInstall();
+            wrap.insertBefore(install, status);
+          } else {
+            status.textContent = `Couldn't update automatically: ${result.message || 'unknown error'}`;
+            const dl = el('button', 'btn btn-small btn-ghost update-dl', 'Download installer');
+            dl.onclick = () => api.openExternal(result.url || RELEASES_PAGE);
+            wrap.insertBefore(dl, status);
+          }
+        } else if (result.status === 'current') {
           status.textContent = `You're on the latest version (${result.latest}).`;
         } else if (result.status === 'update-available') {
           status.textContent = result.skipped

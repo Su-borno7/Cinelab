@@ -119,11 +119,18 @@ jobs:
           - name: linux
             os: ubuntu-latest
             builderArgs: '--linux AppImage --x64'
-            artifactGlob: desktop/dist/*.AppImage
+            # AppImage + its blockmap (differential updates) + latest-linux.yml
+            # must all land in the release or electron-updater cannot self-update.
+            artifactGlob: |
+              desktop/dist/*.AppImage*
+              desktop/dist/latest-linux.yml
           - name: windows
             os: windows-latest
             builderArgs: '--win nsis --x64'
-            artifactGlob: desktop/dist/*.exe
+            # NSIS installer + blockmap (differential updates) + latest.yml.
+            artifactGlob: |
+              desktop/dist/*.exe*
+              desktop/dist/latest.yml
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
