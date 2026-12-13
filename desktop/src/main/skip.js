@@ -223,7 +223,7 @@ async function segmentsForEpisode(state, { title, season, episode, durationSec }
 
   // IntroDB path — needs an IMDb id, resolved via the user's TMDB key.
   let introDb = [];
-  if (tmdb.hasKey(state) && title) {
+  if ((await tmdb.hasKey(state)) && title) {
     try {
       const match = await tmdb.bestMatch(state, { title });
       if (match?.imdbId) {

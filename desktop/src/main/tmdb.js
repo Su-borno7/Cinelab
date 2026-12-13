@@ -13,6 +13,7 @@
  */
 const { fetchJson } = require('./http');
 const { LruCache } = require('./cache');
+const tmdbKey = require('./tmdbKey');
 
 const BASE = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p';
@@ -22,26 +23,27 @@ const ID_TTL_MS = 24 * 60 * 60 * 1000;
 const listCache = new LruCache(500);
 const idCache = new LruCache(1000);
 
-function getKey(state) {
-  return String(state?.getSettings()?.tmdbApiKey || '').trim();
+/** The effective key — fetched from the Cinelab GitHub repository, manual setting as fallback. */
+async function resolveApiKey(state) {
+  return tmdbKey.resolveKey(state);
 }
 
 function missingKeyError() {
-  const err = new Error('TMDB API key not configured — add your free key in Settings → Explore & tracking.');
+  const err = new Error('TMDB API key unavailable — the key could not be fetched from the Cinelab repository. Paste your own key in Settings → Explore & tracking, or try again later.');
   err.code = 'TMDB_NO_KEY';
   return err;
 }
 
-function ensureKey(state) {
-  if (!getKey(state)) throw missingKeyError();
+async function ensureKey(state) {
+  if (!(await resolveApiKey(state))) throw missingKeyError();
 }
 
-function hasKey(state) {
-  return getKey(state).length > 0;
+async function hasKey(state) {
+  return !!(await resolveApiKey(state));
 }
 
 async function tmdbFetch(state, path, params = {}) {
-  const key = getKey(state);
+  const key = await resolveApiKey(state);
   if (!key) throw missingKeyError();
   const url = new URL(BASE + path);
   url.searchParams.set('api_key', key);
@@ -104,7 +106,7 @@ const LIST_PATHS = {
  * section: trending | popular | topRated | nowPlaying | upcoming
  */
 async function list(state, { mediaType = 'movie', section = 'trending', page = 1 } = {}) {
-  ensureKey(state);
+  await ensureKey(state);
   const mt = mediaType === 'tv' ? 'tv' : 'movie';
   const build = LIST_PATHS[section] || LIST_PATHS.trending;
   const path = build(mt);
@@ -120,7 +122,7 @@ async function list(state, { mediaType = 'movie', section = 'trending', page = 1
 
 /** Multi-search (movies + TV). */
 async function search(state, { query, page = 1 } = {}) {
-  ensureKey(state);
+  await ensureKey(state);
   const q = String(query || '').trim();
   if (!q) return { items: [], page: 1, totalPages: 1, totalResults: 0 };
   const cacheKey = `search:${q.toLowerCase()}:${page}`;
@@ -138,7 +140,7 @@ async function search(state, { query, page = 1 } = {}) {
 
 /** External IDs (IMDb, TVDB) for a movie/tv id. Cached for 24h. */
 async function externalIds(state, { mediaType = 'movie', id } = {}) {
-  ensureKey(state);
+  await ensureKey(state);
   const mt = mediaType === 'tv' ? 'tv' : 'movie';
   if (!id) return { imdbId: null, tvdbId: null };
   const cacheKey = `ids:${mt}:${id}`;
@@ -157,7 +159,7 @@ async function externalIds(state, { mediaType = 'movie', id } = {}) {
  * Returns { id, mediaType, imdbId, year } or null.
  */
 async function bestMatch(state, { title, year } = {}) {
-  ensureKey(state);
+  await ensureKey(state);
   const q = String(title || '').trim();
   if (!q) return null;
   const data = await tmdbFetch(state, '/search/multi', { query: q, include_adult: 'false' });
@@ -181,6 +183,7 @@ module.exports = {
   search,
   externalIds,
   bestMatch,
+  resolveApiKey,
   // Exported for tests.
   _internal: { normalizeItem, LIST_PATHS },
 };

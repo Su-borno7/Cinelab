@@ -300,7 +300,7 @@ function registerIpc() {
     }
   };
 
-  ipcMain.handle('tmdb:status', () => ({ hasKey: tmdb.hasKey(state) }));
+  ipcMain.handle('tmdb:status', async () => ({ hasKey: await tmdb.hasKey(state) }));
   ipcMain.handle('tmdb:list', (_event, payload) => tmdb.list(state, payload || {}));
   ipcMain.handle('tmdb:search', (_event, payload) => tmdb.search(state, payload || {}));
   ipcMain.handle('tmdb:resolve', (_event, payload) => tmdb.bestMatch(state, payload || {}));

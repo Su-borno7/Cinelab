@@ -45,6 +45,8 @@ function stubFetch(routes, calls) {
 
 function tmdbFixtures(match) {
   return [
+    // The repository key fetch fails, so these exercise the manual-key fallback.
+    ['raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key', jsonResponse({}, 404)],
     ['/search/multi', jsonResponse({ results: [{
       id: 42, media_type: 'tv', name: match, first_air_date: '2019-01-01', vote_average: 8.8,
     }] })],
@@ -67,12 +69,17 @@ test('tmdb list returns normalized explore items', async (t) => {
   assert.equal(res.items[0].name, 'Trending Movie');
   assert.equal(res.items[0].mediaType, 'movie');
   assert.equal(res.items[0].year, '2024');
-  assert.ok(calls[0].url.includes('api_key=test-tmdb-key'));
+  const apiCall = calls.find((c) => c.url.includes('api.themoviedb.org'));
+  assert.ok(apiCall, 'a TMDB API call must be made');
+  assert.ok(apiCall.url.includes('api_key=test-tmdb-key'));
 });
 
-test('tmdb without a key throws the friendly NO_KEY error', async () => {
+test('tmdb without a key throws the friendly NO_KEY error', async (t) => {
   const state = tempState();
-  await assert.rejects(() => tmdb.list(state, { mediaType: 'movie' }), /TMDB API key not configured/);
+  const original = global.fetch;
+  global.fetch = async () => { throw new Error('network unavailable'); };
+  t.after(() => { global.fetch = original; });
+  await assert.rejects(() => tmdb.list(state, { mediaType: 'movie' }), /TMDB API key unavailable/);
 });
 
 test('skip segments: TMDB→IMDb resolution unlocks IntroDB intro/outro', async (t) => {
