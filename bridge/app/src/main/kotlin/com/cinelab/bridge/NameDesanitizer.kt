@@ -45,8 +45,8 @@ import java.io.File
  */
 object NameDesanitizer {
 
-    private val INTRINSIC = Regex("_impl(\\$default|\\$\\$inlined.*)?$")
-    private val HASH = Regex("_([0-9A-Za-z]{7})(\\$default|\\$\\$inlined.*)?$")
+    private val INTRINSIC = Regex("""_impl(\${'$'}default|\${'$'}\${'$'}inlined.*)?${'$'}""")
+    private val HASH = Regex("""_([0-9A-Za-z]{7})(\${'$'}default|\${'$'}\${'$'}inlined.*)?${'$'}""")
     private val TYPE_TOKEN = Regex("[A-Za-z0-9_/$][A-Za-z0-9_/$.]*")
     private val OBJECT_TYPE = Regex("L([^;]+);")
 
@@ -78,7 +78,7 @@ object NameDesanitizer {
     }
 
     private fun desanitizeHandle(h: Handle): Handle =
-        Handle(h.tag, desanitizeInternal(h.owner), desanitize(h.name), desanitizeDesc(h.descriptor), h.isInterface)
+        Handle(h.tag, desanitizeInternal(h.owner), desanitize(h.name), desanitizeDesc(h.desc), h.isInterface)
 
     @Suppress("UNCHECKED_CAST")
     private fun remapFrame(frame: Array<out Any>?): Array<out Any>? =
@@ -106,7 +106,7 @@ object NameDesanitizer {
         }
     }
 
-    private inner class DesanitizeMethodVisitor(mv: MethodVisitor?) : MethodVisitor(Opcodes.ASM9, mv) {
+    private class DesanitizeMethodVisitor(mv: MethodVisitor?) : MethodVisitor(Opcodes.ASM9, mv) {
         override fun visitMethodInsn(opcode: Int, owner: String?, name: String?, descriptor: String?, isInterface: Boolean) {
             super.visitMethodInsn(opcode, owner?.let(::desanitizeInternal), name?.let(::desanitize), descriptor?.let(::desanitizeDesc), isInterface)
         }
@@ -173,16 +173,15 @@ object NameDesanitizer {
             desanitizeAnnotationVisitor(super.visitTypeAnnotation(typeRef, typePath, descriptor?.let(::desanitizeDesc), visible))
     }
 
-    private inner class DesanitizeClassVisitor(cv: ClassVisitor?) : ClassVisitor(Opcodes.ASM9, cv) {
+    private class DesanitizeClassVisitor(cv: ClassVisitor?) : ClassVisitor(Opcodes.ASM9, cv) {
 
         override fun visit(version: Int, access: Int, name: String?, signature: String?, superName: String?, interfaces: Array<String>?) {
             super.visit(version, access, name?.let(::desanitizeInternal), signature?.let(::desanitizeSignature),
                 superName?.let(::desanitizeInternal), interfaces?.map(::desanitizeInternal)?.toTypedArray())
         }
 
-        override fun visitModule(name: String?, access: Int, version: String?) {
+        override fun visitModule(name: String?, access: Int, version: String?): org.objectweb.asm.ModuleVisitor? =
             super.visitModule(name?.let(::desanitizeInternal), access, version)
-        }
 
         override fun visitNestHost(nestHost: String?) {
             super.visitNestHost(nestHost?.let(::desanitizeInternal))
