@@ -2777,13 +2777,23 @@ async function renderSettings() {
       status.textContent = '';
       try {
         const result = await api.checkForUpdates();
+        wrap.querySelectorAll('.update-dl').forEach((n) => n.remove());
         if (result.status === 'current') {
           status.textContent = `You're on the latest version (${result.latest}).`;
         } else if (result.status === 'update-available') {
-          status.textContent = `Update available: v${result.version}`;
-          const dl = el('button', 'btn btn-small btn-accent', 'Download');
+          status.textContent = result.skipped
+            ? `Update available: v${result.version} (you skipped it — the auto prompt stays quiet).`
+            : `Update available: v${result.version} (you have ${result.current}).`;
+          const dl = el('button', 'btn btn-small btn-accent update-dl', 'Download');
           dl.onclick = () => api.openExternal(result.url);
-          wrap.appendChild(dl);
+          wrap.insertBefore(dl, status);
+        } else if (result.status === 'throttled') {
+          const retry = result.retryAt ? new Date(result.retryAt) : null;
+          status.textContent = `Checked recently — next automatic check ${retry ? retry.toLocaleString() : 'tomorrow'}.`;
+        } else if (result.status === 'unknown') {
+          status.textContent = result.message || 'Nothing cached yet — try again later.';
+        } else if (result.status === 'skipped') {
+          status.textContent = `v${result.version} is available but skipped.`;
         } else {
           status.textContent = `Couldn't check: ${result.message || 'unknown error'}`;
         }

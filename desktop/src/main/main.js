@@ -16,7 +16,7 @@ const { Bridge } = require('./bridge');
 const { MediaProxy } = require('./proxy');
 const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
-const { compareVersions } = require('./version');
+const updateCheck = require('./updateCheck');
 const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
@@ -88,6 +88,39 @@ function broadcastDownloads() {
   }
 }
 
+/**
+ * Auto-check on launch — quiet by design. Any failure, throttle hit, or
+ * skipped version is silently ignored; only a genuinely newer release raises
+ * "Update available". Download opens the release page; Later dismisses;
+ * Skip this version persists in update-check.json.
+ */
+async function autoCheckUpdates() {
+  try {
+    const settings = state && state.getSettings ? state.getSettings() : null;
+    if (!settings || !settings.checkUpdatesOnLaunch) return;
+    const result = await updateCheck.checkForUpdates({
+      userDataDir: getUserData(),
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      auto: true,
+    });
+    if (!result || result.status !== 'update-available') return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'info',
+      title: 'Update available',
+      message: `Cinelab ${result.version} is available`,
+      detail: `You have ${result.current}. “Download” opens the release page in your browser.`,
+      buttons: ['Download', 'Later', 'Skip this version'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response === 0) shell.openExternal(result.url);
+    else if (response === 2) updateCheck.setSkipped(getUserData(), result.version);
+  } catch { /* auto-check must never disturb startup */ }
+}
+
 function registerIpc() {
   // --- app / window ----------------------------------------------------------
   ipcMain.handle('app:info', () => ({
@@ -105,34 +138,17 @@ function registerIpc() {
   }));
 
   ipcMain.handle('updates:check', async () => {
-    // Read-only check mirroring the Android updater, without auto-installing
-    // anything: finds the newest desktop-v* release that carries an installer
-    // for this platform and compares semver against the running app.
-    const platformExt = process.platform === 'win32' ? '.exe' : '.AppImage';
-    try {
-      const res = await fetch('https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30', {
-        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Cinelab-Desktop' },
-      });
-      if (!res.ok) return { status: 'error', message: `GitHub returned HTTP ${res.status}` };
-      const releases = await res.json();
-      const candidates = (Array.isArray(releases) ? releases : [])
-        .filter((r) => !r.prerelease && !r.draft && typeof r.tag_name === 'string' && r.tag_name.startsWith('desktop-v'))
-        .map((r) => {
-          const asset = (r.assets || []).find((a) => typeof a.name === 'string' && a.name.endsWith(platformExt));
-          return asset ? { version: r.tag_name.slice('desktop-v'.length), url: r.html_url } : null;
-        })
-        .filter(Boolean)
-        .sort((a, b) => compareVersions(b.version, a.version));
-      if (candidates.length === 0) return { status: 'error', message: 'No desktop releases with an installer for this platform found' };
-      const latest = candidates[0];
-      const current = app.getVersion();
-      if (compareVersions(latest.version, current) > 0) {
-        return { status: 'update-available', version: latest.version, url: latest.url };
-      }
-      return { status: 'current', current, latest: latest.version };
-    } catch (err) {
-      return { status: 'error', message: String((err && err.message) || err) };
-    }
+    // Read-only check against GitHub releases (Su-borno7/Cinelab), mirroring the
+    // Android updater's semantics without auto-installing anything: desktop-v*
+    // tags, drafts/prereleases ignored, platform installer required, semver
+    // compare vs the running app, ETag caching + 24h throttle in
+    // <userData>/update-check.json (never settings.json).
+    return updateCheck.checkForUpdates({
+      userDataDir: getUserData(),
+      currentVersion: app.getVersion(),
+      platform: process.platform,
+      auto: false,
+    });
   });
 
   ipcMain.handle('app:openExternal', (_event, url) => {
@@ -363,6 +379,7 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   seedVerifiedCatalogueRepo();
+  autoCheckUpdates(); // silent unless a newer desktop-v* release exists (respects checkUpdatesOnLaunch)
 
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.

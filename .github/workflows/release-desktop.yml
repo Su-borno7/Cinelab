@@ -17,8 +17,51 @@ permissions:
   contents: write
 
 jobs:
+  # Guard: a desktop release must point FORWARD. Comparing tags (semver) keeps
+  # anyone from cutting a release whose tag ≤ the last released desktop tag —
+  # which would make every installed client think it is up to date.
+  verify-tag:
+    name: Verify tag is newer than the last desktop release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_REF: ${{ github.ref }}
+      GITHUB_REF_NAME: ${{ github.ref_name }}
+      GITHUB_SERVER_URL: ${{ github.server_url }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: Compare this tag against existing desktop-v* tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo "Not a tag build (workflow_dispatch) — tag check skipped."
+            exit 0
+          fi
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          NEW="${GITHUB_REF_NAME#desktop-v}"
+          if ! printf '%s' "$NEW" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::desktop tag '$GITHUB_REF_NAME' does not look like semver (desktop-vX.Y.Z)"
+            exit 1
+          fi
+          git ls-remote --tags origin 'refs/tags/desktop-v*' | awk -F/ '{print $NF}' | sed 's/\^{}//' | grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' > all-tags.txt || true
+          echo "Existing desktop tags:"; cat all-tags.txt || true
+          BEST=$(sed 's/^desktop-v//' all-tags.txt | grep -vx "$NEW" | sort -V | tail -1 || true)
+          if [ -z "$BEST" ]; then
+            echo "No other desktop-v* tags — this is the first desktop release. OK."
+            exit 0
+          fi
+          echo "Last existing desktop tag: desktop-v$BEST"
+          if [ "$(printf '%s\n%s\n' "$BEST" "$NEW" | sort -V | head -1)" = "$NEW" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not newer than desktop-v$BEST — refusing to release a version ≤ the last desktop release."
+            exit 1
+          fi
+          echo "Tag $GITHUB_REF_NAME is newer than desktop-v$BEST. OK."
+
   bridge:
     name: Build JVM bridge
+    needs: verify-tag
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

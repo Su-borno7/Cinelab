@@ -1,0 +1,199 @@
+'use strict';
+/**
+ * Update-check contract tests (desktop). All network access is injected.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const {
+  checkForUpdates,
+  setSkipped,
+  latestDesktopRelease,
+  platformExt,
+  readCache,
+  THROTTLE_MS,
+} = require('../src/main/updateCheck');
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-update-check-'));
+}
+
+const release = (tag, { prerelease = false, draft = false, assets = ['cinelab.AppImage'] } = {}) => ({
+  tag_name: tag,
+  prerelease,
+  draft,
+  html_url: `https://example.com/releases/${tag}`,
+  assets: assets.map((name) => ({ name })),
+});
+
+function okJson(body, etag) {
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (k) => (String(k).toLowerCase() === 'etag' ? (etag || null) : null) },
+    json: async () => body,
+  };
+}
+
+const HOUR = 60 * 60 * 1000;
+
+test('platformExt maps macOS to .dmg (not AppImage)', () => {
+  assert.equal(platformExt('darwin'), '.dmg');
+  assert.equal(platformExt('win32'), '.exe');
+  assert.equal(platformExt('linux'), '.AppImage');
+});
+
+test('latestDesktopRelease filters drafts, prereleases, non-desktop tags, and picks the newest with a matching asset', () => {
+  const releases = [
+    release('desktop-v1.0.13', { prerelease: true }),     // prerelease → ignored
+    release('desktop-v1.0.12', { draft: true }),          // draft → ignored
+    release('android-v1.0.31'),                           // wrong track → ignored
+    release('desktop-v1.0.11', { assets: ['x.exe'] }),    // windows-only asset
+    release('desktop-v1.0.10', { assets: ['x.AppImage'] }),
+    release('desktop-v1.0.9', { assets: ['x.AppImage'] }),
+  ];
+  const latest = latestDesktopRelease(releases, 'linux');
+  assert.equal(latest.version, '1.0.10');
+  const mac = latestDesktopRelease([release('desktop-v1.0.11', { assets: ['x.AppImage'] })], 'darwin');
+  assert.equal(mac, null, 'no .dmg asset → not usable on macOS');
+});
+
+test('happy path: newer desktop release with platform asset → update-available, cache persisted, throttle advances', async () => {
+  const dir = tmpDir();
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return okJson([release('desktop-v9.9.9')], '"etag-1"'); };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 1_000 });
+  assert.equal(res.status, 'update-available');
+  assert.equal(res.version, '9.9.9');
+  assert.equal(res.url, 'https://example.com/releases/desktop-v9.9.9');
+  const cache = readCache(path.join(dir, 'update-check.json'));
+  assert.equal(cache.etag, '"etag-1"');
+  assert.equal(cache.lastCheckAt, 1_000);
+  assert.equal(cache.lastResult.version, '9.9.9');
+  assert.equal(calls, 1);
+});
+
+test('current when latest desktop release is not newer', async () => {
+  const dir = tmpDir();
+  const fetchImpl = async () => okJson([release('desktop-v1.0.9')]);
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 5_000 });
+  assert.equal(res.status, 'current');
+  assert.equal(res.latest, '1.0.9');
+});
+
+test('throttle: a completed check blocks network for 24h; throttle does not advance on its own', async () => {
+  const dir = tmpDir();
+  let calls = 0;
+  const t0 = 1_000_000;
+  const fetchImpl = async () => { calls += 1; return okJson([release('desktop-v1.0.9')]); };
+  await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 });
+  const throttled = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 + 23 * HOUR });
+  assert.equal(throttled.status, 'throttled');
+  assert.equal(throttled.retryAt, t0 + THROTTLE_MS);
+  assert.equal(calls, 1, 'no network call while throttled');
+  const cache = readCache(path.join(dir, 'update-check.json'));
+  assert.equal(cache.lastCheckAt, t0, 'throttle does not advance itself');
+  const fresh = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 + 24 * HOUR + 1 });
+  assert.equal(calls, 2, 'network allowed again after 24h');
+  assert.equal(fresh.status, 'current');
+});
+
+test('network failure: error returned, throttle NOT advanced', async () => {
+  const dir = tmpDir();
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; throw new Error('ECONNRESET'); };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 42_000 });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /ECONNRESET/);
+  const cache = readCache(path.join(dir, 'update-check.json'));
+  assert.equal(cache.lastCheckAt, undefined, 'network failure leaves lastCheckAt untouched');
+  // …so the next attempt is not throttled
+  const retry = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 43_000 });
+  assert.equal(calls, 2);
+  assert.equal(retry.status, 'error');
+});
+
+test('GitHub answered with HTTP 500: error recorded, throttle advances (it counts as a completed check)', async () => {
+  const dir = tmpDir();
+  const fetchImpl = async () => ({ ok: false, status: 500, headers: { get: () => null } });
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 77_000 });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /500/);
+  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 77_000);
+});
+
+test('non-array response (rate limit object): error mentions rate limit, throttle advances, auto stays quiet', async () => {
+  const dir = tmpDir();
+  const fetchImpl = async () => okJson({ message: 'API rate limit exceeded', documentation_url: 'https://docs.github.com/...' });
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 88_000, auto: true });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /rate-limited/i);
+  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 88_000);
+});
+
+test('304 flow: baseline stored on first check, reused on 304 (no re-download), throttle advances', async () => {
+  const dir = tmpDir();
+  let mode = 'first';
+  const fetchImpl = async (_url, { headers } = {}) => {
+    if (mode === 'first') return okJson([release('desktop-v2.0.0')], '"tag1"');
+    assert.equal(headers['If-None-Match'], '"tag1"', 'conditional request carries the cached ETag');
+    return { ok: false, status: 304, headers: { get: () => null } };
+  };
+  const first = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 10_000 });
+  assert.equal(first.status, 'update-available');
+  mode = 'second';
+  const second = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 10_000 + THROTTLE_MS + 1 });
+  assert.equal(second.status, 'update-available');
+  assert.equal(second.version, '2.0.0');
+  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 10_000 + THROTTLE_MS + 1);
+});
+
+test('304 without a baseline returns unknown instead of guessing', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  fs.writeFileSync(file, JSON.stringify({ etag: '"x"' }));
+  const res = await checkForUpdates({
+    userDataDir: dir, currentVersion: '1.0.9', platform: 'linux',
+    fetchImpl: async () => ({ ok: false, status: 304, headers: { get: () => null } }),
+    now: () => 999_000,
+  });
+  assert.equal(res.status, 'unknown');
+});
+
+test('skipped version silences auto checks but not manual ones', async () => {
+  const dir = tmpDir();
+  const fetchImpl = async () => okJson([release('desktop-v2.0.0')]);
+  setSkipped(dir, '2.0.0');
+  const auto = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 1_000, auto: true });
+  assert.equal(auto.status, 'skipped');
+  // manual check: throttled now in this same process of time — advance time instead
+  const manual = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 1_000 + THROTTLE_MS + 1, auto: false });
+  assert.equal(manual.status, 'update-available');
+  assert.equal(manual.skipped, true, 'manual check still reports the update and its skipped flag');
+});
+
+test('macOS: release with .AppImage only does not qualify; .dmg does', async () => {
+  const dir = tmpDir();
+  const appImageOnly = async () => okJson([release('desktop-v2.0.0', { assets: ['cinelab.AppImage'] })]);
+  const miss = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'darwin', fetchImpl: appImageOnly, now: () => 1_000 });
+  assert.equal(miss.status, 'error');
+  assert.match(miss.message, /No desktop releases/);
+  const withDmg = async () => okJson([release('desktop-v2.0.0', { assets: ['cinelab.dmg'] })]);
+  const dir2 = tmpDir();
+  const hit = await checkForUpdates({ userDataDir: dir2, currentVersion: '1.0.9', platform: 'darwin', fetchImpl: withDmg, now: () => 1_000 });
+  assert.equal(hit.status, 'update-available');
+});
+
+test('corrupt cache is moved aside and the check proceeds', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  fs.writeFileSync(file, '{ not json');
+  const fetchImpl = async () => okJson([release('desktop-v1.0.9')]);
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 5_000 });
+  assert.equal(res.status, 'current');
+  const leftovers = fs.readdirSync(dir).filter((f) => f.startsWith('update-check.json.corrupt-'));
+  assert.equal(leftovers.length, 1);
+});
