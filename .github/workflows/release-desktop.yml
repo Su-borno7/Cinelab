@@ -208,6 +208,13 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y libfuse2 || echo "libfuse2 unavailable; continuing"
 
+      # npm pre-hooks don't fire for `npx electron-builder`, so write the key file explicitly.
+      - name: Bake TMDB key into resources
+        working-directory: desktop
+        run: node scripts/write-tmdb-key.js
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+
       - name: Package (electron-builder)
         working-directory: desktop
         shell: bash
@@ -217,8 +224,6 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           GH_TOKEN: ${{ github.token }}
-          # Baked into the installer as resources/tmdb.key (see desktop/scripts/write-tmdb-key.js)
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
       - name: Annotate packaging failure
         if: failure()
