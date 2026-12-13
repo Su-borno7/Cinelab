@@ -16,7 +16,9 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false } = {}) {
+  const handlers = { extChanged: null };
+  const bridgeState = { up: !failInitialProviders };
   const settings = {
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
@@ -106,10 +108,12 @@ function makeFakeApi({ withSecondProvider = false } = {}) {
       updateAll: async () => [],
       applyToBridge: async () => ({ providers: [], failed: [] }),
     },
-    onExtensionsChanged: () => () => {},
+    onExtensionsChanged: (cb) => { handlers.extChanged = cb; return () => {}; },
     bridge: {
       status: async () => ({ running: true }),
-      providers: async () => ({
+      providers: async () => {
+        if (!bridgeState.up) throw new Error('bridge not ready yet');
+        return {
         providers: [
           {
             internalName: 'fakeprovider', name: 'FakeProvider', mainUrl: 'https://fake.example.com',
@@ -124,7 +128,8 @@ function makeFakeApi({ withSecondProvider = false } = {}) {
             instantLinkLoading: false, hasDownloadSupport: false,
           }] : []),
         ],
-      }),
+        };
+      },
       home: async () => ({
         provider: 'FakeProvider', page: 1,
         lists: [
@@ -180,7 +185,7 @@ function makeFakeApi({ withSecondProvider = false } = {}) {
       onUpdate: () => () => {},
     },
   };
-  return { api, calls, homeItem, healthState };
+  return { api, calls, homeItem, healthState, handlers, setBridgeUp: (v) => { bridgeState.up = v; } };
 }
 
 async function flush(times = 30) {
@@ -192,12 +197,16 @@ const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'render
 const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
 
 async function boot(opts) {
+  const storedScope = opts && opts.storedScope;
   const dom = new JSDOM(html, {
     url: 'http://localhost/#/home',
     runScripts: 'outside-only',
     pretendToBeVisual: true,
   });
   const { window } = dom;
+  if (storedScope !== undefined) {
+    window.localStorage.setItem('cinelab.search.scope', JSON.stringify(storedScope));
+  }
   window.HTMLMediaElement.prototype.play = function play() { return Promise.resolve(); };
   window.HTMLMediaElement.prototype.pause = function pause() {};
   window.HTMLMediaElement.prototype.load = function load() {};
@@ -635,4 +644,63 @@ test('fatal playback error resumes at the captured position on the fallback sour
   assert.equal(Math.round(video.currentTime), 95, 'resumed at the captured fatal-error position, not at 0');
   fake.api.bridge.search = originalSearch;
   fake.api.bridge.load = originalLoad;
+});
+
+test('search scope chips appear once the bridge becomes available after boot', async () => {
+  // Regression: providers can load after the search screen is first built
+  // (bridge JVM slow to start, extensions installed later). The scope bar
+  // must not stay empty for the rest of the session.
+  const { window, fake } = await boot({ failInitialProviders: true });
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-scope .chip').length, 0, 'no chips while the bridge is down');
+  assert.match(doc.querySelector('#search-scope').textContent, /bridge is offline/i);
+  // The bridge comes up later (what the extensions-changed listener triggers)
+  fake.setBridgeUp(true);
+  fake.handlers.extChanged('installed');
+  await flush();
+  const chips = doc.querySelectorAll('#search-scope .chip');
+  assert.equal(chips.length, 2, 'All providers + the one fake provider');
+  assert.match(doc.querySelector('#search-scope').textContent, /FakeProvider/);
+  assert.match(chips[0].className, /on/, 'defaults to all providers on');
+  // A search now targets the provider instead of reporting "No providers selected"
+  doc.querySelector('#search-input').value = 'test query';
+  doc.querySelector('#search-go').click();
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-results .poster-card').length, 2);
+  assert.match(doc.querySelector('#search-meta').textContent, /2 result/);
+});
+
+test('stale stored search scope resets to all providers on', async () => {
+  // Regression: cinelab.search.scope from a previous install/renamed provider
+  // used to stick forever, leaving zero eligible providers and an empty bar.
+  const { window } = await boot({ storedScope: ['definitely-not-a-provider'] });
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  const chips = [...doc.querySelectorAll('#search-scope .chip')];
+  assert.equal(chips.length, 2);
+  assert.ok(chips.every((c) => /on/.test(c.className)), 'all chips on after stale-scope reset');
+  doc.querySelector('#search-input').value = 'test query';
+  doc.querySelector('#search-go').click();
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-results .poster-card').length, 2);
+  // The persisted scope is rewritten to something truthful
+  const stored = JSON.parse(window.localStorage.getItem('cinelab.search.scope') || 'null');
+  assert.deepEqual(stored, ['fakeprovider'], 'stale names dropped, truthy names kept');
+});
+
+test('explicit empty stored scope keeps providers off and says so', async () => {
+  const { window } = await boot({ storedScope: [] });
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  const chips = [...doc.querySelectorAll('#search-scope .chip')];
+  assert.equal(chips.length, 2);
+  assert.ok(chips.every((c) => !/on/.test(c.className)), 'user turned everything off — respected');
+  doc.querySelector('#search-input').value = 'test query';
+  doc.querySelector('#search-go').click();
+  await flush();
+  assert.match(doc.querySelector('#search-meta').textContent, /No providers selected/);
 });

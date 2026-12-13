@@ -352,6 +352,10 @@ async function refreshBridge() {
     text.textContent = 'Bridge offline';
   }
   updateBridgeBar();
+  // Keep the search provider chips in sync with reality: the bridge can come
+  // up after the search screen was built (first boot, retry, extension
+  // install/remove), and the chips must not stay empty for the session.
+  renderSearchScope().catch(() => {});
   return state.bridgeOk;
 }
 function updateBridgeBar() {
@@ -971,9 +975,38 @@ async function renderSearchScope() {
   const wrap = $('#search-scope');
   wrap.innerHTML = '';
   const all = state.providers;
-  if (!all.length) return;
-  const stored = loadScope(); // null = never stored → default to all providers
-  const effective = stored ? stored : new Set(all.map((p) => p.internalName));
+  if (!all.length) {
+    // Bridge offline or zero providers installed — leave an explicit hint
+    // instead of an empty bar, and reset the effective selection.
+    state.searchProviders = new Set();
+    const hint = el('span', 'scope-empty', state.bridgeOk
+      ? 'No providers installed yet — install extensions to search.'
+      : 'No providers available — the extension bridge is offline.');
+    wrap.appendChild(hint);
+    if (state.bridgeOk) {
+      const cta = el('button', 'chip scope-empty-cta', 'Open extensions');
+      cta.onclick = () => go('extensions');
+      wrap.appendChild(cta);
+    }
+    return;
+  }
+  const names = new Set(all.map((p) => p.internalName));
+  let stored = loadScope(); // null = never stored → default to all providers
+  if (stored) {
+    const pruned = new Set([...stored].filter((n) => names.has(n)));
+    if (stored.size > 0 && pruned.size === 0) {
+      // Every stored provider is gone (uninstalled/renamed extension) — the
+      // stored selection is meaningless, so fall back to all providers on
+      // and persist the reset.
+      stored = null;
+      saveScope(new Set(names));
+    } else if (pruned.size !== stored.size) {
+      // Some stored names are stale — drop them so the scope stays truthful.
+      stored = pruned;
+      saveScope(pruned);
+    }
+  }
+  const effective = stored ? stored : new Set([...names]);
   state.searchProviders = new Set(effective);
   const allOn = all.length > 0 && all.every((p) => effective.has(p.internalName));
   const allChip = el('button', `chip${allOn ? ' on' : ''}`, 'All providers');
@@ -1287,7 +1320,9 @@ async function runSearch(reset) {
   if (!targets.length) {
     if (reset) {
       resultsGrid.innerHTML = '';
-      searchMeta.textContent = 'No providers selected — enable some above.';
+      searchMeta.textContent = state.providers.length
+        ? 'No providers selected — enable some above.'
+        : 'No providers available — the bridge is offline or no extensions are installed.';
     }
     $('#search-more').hidden = true;
     return;
@@ -3155,8 +3190,7 @@ api.onExtensionsChanged((eventName) => {
     await loadSettings();
     applySubtitleStyle(state.settings?.subtitleSize ?? 100, state.settings?.subtitleColor);
   } catch (err) { console.warn('settings load failed', err); }
-  await refreshBridge();
-  await renderSearchScope();
+  await refreshBridge(); // re-renders the search scope too
   window.addEventListener('hashchange', renderRoute);
 
   // Optional: auto-update extensions on launch
