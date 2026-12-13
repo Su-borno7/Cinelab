@@ -1344,14 +1344,17 @@ async function renderHistory() {
   }
 }
 
+let searchSeq = 0; // bumped on every new search so late answers from an old one are dropped
+
 async function runSearch(reset) {
   const query = searchInput.value.trim();
   hideSuggestions();
   $('#search-clear').hidden = !query;
-  if (!query) { resultsGrid.innerHTML = ''; searchMeta.textContent = ''; $('#search-more').hidden = true; $('#search-history').hidden = false; $('#search-filters').hidden = true; renderHistory(); return; }
+  if (!query) { resultsGrid.innerHTML = ''; searchMeta.textContent = ''; searchMeta.title = ''; $('#search-more').hidden = true; $('#search-history').hidden = false; $('#search-filters').hidden = true; renderHistory(); return; }
   $('#search-history').hidden = true;
 
   if (reset) {
+    searchSeq += 1;
     state.searchQuery = query;
     state.searchPage = 1;
     state.searchRawItems = [];
@@ -1363,6 +1366,7 @@ async function runSearch(reset) {
     searchSkeleton();
   }
 
+  const seq = searchSeq;
   let targets = state.providers.filter((p) => state.searchProviders.has(p.internalName));
   if (!reset) targets = targets.filter((p) => state.searchHasNext.get(p.internalName));
   if (!targets.length) {
@@ -1381,23 +1385,32 @@ async function runSearch(reset) {
   state.searchPending = new Set(targets.map((p) => p.internalName));
   const page = state.searchPage;
 
-  await Promise.all(targets.map(async (provider) => {
+  const failedNames = [];
+  await runPool(targets, 8, async (provider) => {
     try {
-      const res = await api.bridge.search(state.searchQuery, provider.internalName, page);
+      const res = await withTimeout(api.bridge.search(state.searchQuery, provider.internalName, page), 30000);
+      if (seq !== searchSeq) return; // a newer search replaced this one
       const items = ((res && res.items) || []).map((item) => ({ ...item, apiName: provider.internalName }));
       state.searchHasNext.set(provider.internalName, !!(res && res.hasNext));
       state.searchRawItems.push(...items);
     } catch (err) {
+      if (seq !== searchSeq) return;
       state.searchErrors += 1;
+      failedNames.push(`${provider.name}: ${cleanBridgeError(err)}`);
       state.searchHasNext.set(provider.internalName, false);
       console.warn('search failed for', provider.internalName, err);
     } finally {
-      state.searchResolved += 1;
-      state.searchPending.delete(provider.internalName);
-      searchMeta.textContent = `${state.searchResolved}/${state.searchTargetCount} providers responded…`;
-      scheduleSearchMerge();
+      if (seq === searchSeq) {
+        state.searchResolved += 1;
+        state.searchPending.delete(provider.internalName);
+        searchMeta.textContent = `${state.searchResolved}/${state.searchTargetCount} providers responded…`;
+        scheduleSearchMerge();
+      }
     }
-  }));
+  });
+  if (seq !== searchSeq) return;
+  // Hovering the status line lists which providers failed and why (kept off the page).
+  searchMeta.title = failedNames.length ? failedNames.join('\n') : '';
   flushSearchMerge(); // final render — "no results" and load-more visibility only decided now
 }
 
