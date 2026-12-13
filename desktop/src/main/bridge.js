@@ -23,12 +23,14 @@ class Bridge {
    *   resourcesPath: process.resourcesPath equivalent (electron app.getPath('exe') dir fallback for dev)
    *   devBridgeDir:  optional path to a gradle installDist folder (dev builds)
    *   userDataDir:   for logs + caches passed to the bridge
+   *   pluginsDir:    absolute folder holding the user's .cs3 plugins; the bridge refuses /reload paths outside it
    *   onLog: (line) => void
    */
-  constructor({ resourcesPath, devBridgeDir, userDataDir, onLog }) {
+  constructor({ resourcesPath, devBridgeDir, userDataDir, pluginsDir, onLog }) {
     this.resourcesPath = resourcesPath;
     this.devBridgeDir = devBridgeDir || null;
     this.userDataDir = userDataDir;
+    this.pluginsDir = pluginsDir || null;
     this.onLog = onLog || (() => {});
     this.proc = null;
     this.port = null;
@@ -126,7 +128,9 @@ class Bridge {
         done(false);
       }, 60000);
       try {
-        this.proc = spawn(java, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CINELAB_BRIDGE_TOKEN: this.token } });
+        const bridgeEnv = { ...process.env, CINELAB_BRIDGE_TOKEN: this.token };
+        if (this.pluginsDir) bridgeEnv.CINELAB_PLUGINS_DIR = this.pluginsDir;
+        this.proc = spawn(java, args, { stdio: ['ignore', 'pipe', 'pipe'], env: bridgeEnv });
       } catch (err) {
         this.lastError = String(err);
         this._log('bridge: spawn failed: ' + this.lastError);

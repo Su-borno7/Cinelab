@@ -516,6 +516,7 @@ app.whenReady().then(async () => {
     resourcesPath: isDev ? __dirname : process.resourcesPath,
     devBridgeDir: isDev ? process.env.CINELAB_BRIDGE_DIR || null : null,
     userDataDir: getUserData(),
+    pluginsDir: getPluginsDir(),
     onLog: (line) => console.log('[bridge]', line),
   });
 

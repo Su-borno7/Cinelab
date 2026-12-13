@@ -57,6 +57,8 @@ object Main {
         val pluginLock = ReentrantReadWriteLock(true)
         // Per-session secret handed over by the desktop app; empty = no check (dev runs).
         val sessionToken = System.getenv("CINELAB_BRIDGE_TOKEN").orEmpty()
+        // Plugin files may only be loaded from this directory (empty = unchecked, dev runs).
+        val pluginsDir = System.getenv("CINELAB_PLUGINS_DIR")?.takeIf { it.isNotBlank() }?.let { File(it).canonicalFile }
         val startNanos = System.nanoTime()
 
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -127,12 +129,18 @@ object Main {
                         @Suppress("UNCHECKED_CAST")
                         val plugins = (body["plugins"] as? List<Map<String, Any?>>) ?: emptyList()
                         val refs = plugins.map { p ->
-                            PluginHost.PluginRef(
-                                internalName = (p["internalName"] as? String)?.takeIf { it.isNotBlank() }
-                                    ?: throw IllegalArgumentException("plugin entry missing internalName"),
-                                filePath = (p["filePath"] as? String)
-                                    ?: throw IllegalArgumentException("plugin entry missing filePath"),
-                            )
+                            val internalName = (p["internalName"] as? String)?.takeIf { it.isNotBlank() }
+                                ?: throw IllegalArgumentException("plugin entry missing internalName")
+                            val filePath = (p["filePath"] as? String)
+                                ?: throw IllegalArgumentException("plugin entry missing filePath")
+                            if (pluginsDir != null) {
+                                val canonical = File(filePath).canonicalFile
+                                val root = pluginsDir.path
+                                if (canonical.path != root && !canonical.path.startsWith(root + File.separator)) {
+                                    throw IllegalArgumentException("refusing to load a plugin outside the plugins directory")
+                                }
+                            }
+                            PluginHost.PluginRef(internalName, filePath)
                         }
                         val (loaded, failed) = pluginLock.writeLock().withLockCompat {
                             host.reload(refs)
