@@ -658,6 +658,117 @@ async function renderSearchScope() {
 const searchInput = $('#search-input');
 const searchMeta = $('#search-meta');
 const resultsGrid = $('#search-results');
+const suggestionList = $('#search-suggestions');
+
+/* ═══════════ suggestions while typing — local history first, TMDB if keyed ═══════════ */
+let suggestionHasKey = null; // cached tmdb status for this renderer session
+let suggestionToken = 0;
+
+async function getSuggestionHasKey() {
+  if (suggestionHasKey !== null) return suggestionHasKey;
+  try {
+    const s = await api.tmdb.status();
+    suggestionHasKey = !!(s && s.hasKey);
+  } catch {
+    suggestionHasKey = false;
+  }
+  return suggestionHasKey;
+}
+
+function hideSuggestions() {
+  suggestionToken += 1;
+  suggestionList.hidden = true;
+  suggestionList.innerHTML = '';
+}
+
+async function updateSuggestions() {
+  const token = ++suggestionToken;
+  const q = searchInput.value.trim();
+  if (q.length < 2) { hideSuggestions(); return; }
+
+  let history = [];
+  try { history = await api.history.list(); } catch { history = []; }
+  if (token !== suggestionToken) return;
+
+  const lower = q.toLowerCase();
+  const local = history.filter((x) => String(x).toLowerCase().includes(lower)).slice(0, 5);
+  const merged = [...local];
+  if (await getSuggestionHasKey()) {
+    if (token !== suggestionToken) return;
+    try {
+      const res = await api.tmdb.search({ query: q });
+      const seen = new Set(merged.map((x) => x.toLowerCase()));
+      for (const item of (res && res.items) || []) {
+        const name = String(item.name || '').trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(name);
+        if (merged.length >= 8) break;
+      }
+    } catch { /* TMDB suggestions are optional — history/local still works */ }
+  }
+  if (merged.length === 0 && history.length) {
+    // Nothing matched and TMDB is absent/unhelpful: offer the recent
+    // searches instead of a blank row (matches the Android fallback).
+    merged.push(...history.slice(0, 5));
+  }
+  if (token !== suggestionToken) return;
+  if (!merged.length) { suggestionList.hidden = true; suggestionList.innerHTML = ''; return; }
+
+  suggestionList.innerHTML = '';
+  for (const text of merged) {
+    const row = el('div', 'suggestion-row');
+    row.setAttribute('role', 'option');
+    row.tabIndex = 0;
+
+    const icon = document.createElement('span');
+    icon.className = 'suggestion-icon';
+    icon.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="5.3"/><line x1="14.9" y1="14.9" x2="20" y2="20"/></svg>';
+    row.appendChild(icon);
+    const label = el('span', 'suggestion-text', text);
+    row.appendChild(label);
+
+    const fill = el('button', 'suggestion-fill');
+    fill.type = 'button';
+    fill.title = 'Fill without searching';
+    fill.setAttribute('aria-label', 'Fill without searching');
+    fill.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 17L7 7"/><path d="M16 8H8v8"/></svg>';
+    fill.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      searchInput.value = text;
+      hideSuggestions();
+      $('#search-clear').hidden = false;
+      searchInput.focus();
+    });
+    row.appendChild(fill);
+
+    row.addEventListener('click', () => {
+      searchInput.value = text;
+      hideSuggestions();
+      runSearch(true);
+    });
+    row.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        searchInput.value = text;
+        hideSuggestions();
+        runSearch(true);
+      }
+    });
+    suggestionList.appendChild(row);
+  }
+  suggestionList.hidden = false;
+}
+
+function searchSkeleton(count = 10) {
+  resultsGrid.innerHTML = '';
+  for (let i = 0; i < count; i++) resultsGrid.appendChild(el('div', 'skeleton-card'));
+}
+
+function clearSkeletonIfShowing() {
+  if (resultsGrid.querySelector('.skeleton-card')) resultsGrid.innerHTML = '';
+}
 
 async function renderHistory() {
   const wrap = $('#search-history');
@@ -678,6 +789,7 @@ async function renderHistory() {
 
 async function runSearch(reset) {
   const query = searchInput.value.trim();
+  hideSuggestions();
   $('#search-clear').hidden = !query;
   if (!query) { resultsGrid.innerHTML = ''; searchMeta.textContent = ''; $('#search-more').hidden = true; $('#search-history').hidden = false; renderHistory(); return; }
   $('#search-history').hidden = true;
@@ -686,8 +798,8 @@ async function runSearch(reset) {
     state.searchQuery = query;
     state.searchPage = 1;
     state.searchDone.clear();
-    resultsGrid.innerHTML = '';
     await api.history.add(query);
+    searchSkeleton();
   }
 
   const targets = state.providers.filter((p) => state.searchProviders.has(p.internalName));
@@ -696,6 +808,7 @@ async function runSearch(reset) {
     resultsGrid.innerHTML = '';
     return;
   }
+  searchMeta.textContent = `Searching ${targets.length} provider${targets.length === 1 ? '' : 's'}…`;
 
   let resolved = 0; let total = 0; let errors = 0;
   let appendedAny = !reset;
@@ -708,6 +821,7 @@ async function runSearch(reset) {
       hasNextByProvider.set(provider.internalName, !!(res && res.hasNext));
       total += items.length;
       for (const item of items) {
+        clearSkeletonIfShowing();
         resultsGrid.appendChild(posterCardNode(item, provider.internalName));
         appendedAny = true;
       }
@@ -721,6 +835,7 @@ async function runSearch(reset) {
   }));
   state.searchDone = hasNextByProvider;
 
+  if (!appendedAny) clearSkeletonIfShowing();
   if (!appendedAny && resultsGrid.children.length === 0) {
     resultsGrid.innerHTML = '';
     searchMeta.textContent = errors === targets.length
@@ -738,8 +853,14 @@ $('#search-more').addEventListener('click', async () => {
   state.searchPage += 1;
   await runSearch(false);
 });
-searchInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') runSearch(true); });
-searchInput.addEventListener('input', debounce(() => { $('#search-clear').hidden = !searchInput.value; }, 150));
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { hideSuggestions(); runSearch(true); }
+  else if (e.key === 'Escape') hideSuggestions();
+});
+searchInput.addEventListener('input', debounce(() => {
+  $('#search-clear').hidden = !searchInput.value;
+  updateSuggestions();
+}, 300));
 $('#search-clear').addEventListener('click', () => { searchInput.value = ''; runSearch(true); searchInput.focus(); });
 
 /* ═══════════ DETAIL screen ═══════════ */

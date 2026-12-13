@@ -362,6 +362,18 @@ input, select, textarea { font-family: inherit; }
 .chip:hover { color: var(--text); border-color: var(--surface-3); }
 .chip.on { background: var(--accent-soft); color: var(--accent); border-color: rgba(229, 9, 20, .45); }
 .search-meta { color: var(--text-faint); font-size: 11px; letter-spacing: .3px; min-height: 18px; margin: 10px 2px 14px; }
+/* ═══════════ search suggestions while typing ═══════════ */
+.suggestion-list { border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--surface-2); box-shadow: var(--shadow-soft); overflow: hidden; margin-bottom: 10px; }
+.suggestion-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; font: inherit; font-size: 14px; color: var(--text); background: transparent; border: 0; text-align: left; cursor: pointer; }
+.suggestion-row:hover { background: var(--accent-soft); }
+.suggestion-icon { flex: 0 0 auto; display: grid; place-items: center; color: var(--text-faint); }
+.suggestion-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.suggestion-fill { flex: 0 0 auto; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text-faint); cursor: pointer; }
+.suggestion-fill:hover { background: var(--surface-3); color: var(--text); }
+/* ═══════════ search skeleton while providers are running ═══════════ */
+.skeleton-card { aspect-ratio: 2/3; border-radius: var(--radius); border: 1px solid var(--border-soft); background: linear-gradient(100deg, var(--surface-2) 20%, var(--surface-3) 40%, var(--surface-2) 60%); background-size: 200% 100%; animation: skeleton-sweep 1.15s ease-in-out infinite; }
+@keyframes skeleton-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .skeleton-card { animation: none; } }
 .history-block { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .history-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 6px 7px 13px; font-size: 11.5px; border-radius: 99px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border); }
 .history-chip:hover { color: var(--text); }

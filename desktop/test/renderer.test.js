@@ -319,3 +319,38 @@ test('library empty state and settings render', async () => {
   assert.ok(doc.querySelectorAll('#settings-body .settings-card').length >= 4);
   assert.match(doc.querySelector('#settings-body').textContent, /Appearance/);
 });
+
+test('typing shows a history suggestion; clicking it runs the search', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  const input = doc.querySelector('#search-input');
+  input.value = 'earlier';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flush();
+  const list = doc.querySelector('#search-suggestions');
+  assert.equal(list.hidden, false, 'suggestion list is visible');
+  assert.match(list.textContent, /earlier search/);
+  list.querySelector('.suggestion-row').click();
+  await flush();
+  assert.equal(input.value, 'earlier search');
+  assert.match(doc.querySelector('#search-meta').textContent, /result/i);
+  assert.equal(doc.querySelector('#search-suggestions').hidden, true, 'suggestions hide after submit');
+});
+
+test('query with no matches falls back to recent searches', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  const input = doc.querySelector('#search-input');
+  input.value = 'zzzqqq';
+  input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  await flush();
+  const list = doc.querySelector('#search-suggestions');
+  assert.equal(list.hidden, false, 'recent-searches fallback is visible');
+  assert.match(list.textContent, /earlier search/);
+});
