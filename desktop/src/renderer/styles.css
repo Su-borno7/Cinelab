@@ -402,7 +402,7 @@ input, select, textarea { font-family: inherit; }
 .detail-meta { display: flex; gap: 16px; align-items: center; color: var(--text-muted); font-size: 12px; letter-spacing: .3px; margin-bottom: 14px; flex-wrap: wrap; }
 .detail-meta b { color: var(--text); font-weight: 700; }
 .score-badge { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-weight: 800; font-size: 13px; }
-.detail-plot { color: var(--text-muted); font-size: 13px; line-height: 1.65; max-width: 640px; margin-bottom: 16px; user-select: text; }
+.detail-plot { white-space: pre-line; color: var(--text-muted); font-size: 13px; line-height: 1.65; max-width: 640px; margin-bottom: 16px; user-select: text; }
 .detail-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 18px; }
 .tag { font-size: 10px; letter-spacing: .6px; text-transform: uppercase; font-weight: 700; padding: 4px 10px; border-radius: 99px; background: var(--surface-2); color: var(--text-muted); border: 1px solid var(--border-soft); }
 .detail-actions { display: flex; gap: 10px; }

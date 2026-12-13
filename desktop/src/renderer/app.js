@@ -571,6 +571,12 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
+/** Providers return descriptions as HTML ("Quality: HDTV<br><br>…"); show them as plain text. */
+function htmlToText(html) {
+  const doc = new DOMParser().parseFromString(String(html || '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n'), 'text/html');
+  return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 /* ═══════════ HOME screen ═══════════ */
 async function renderHome() {
   const body = $('#home-body');
@@ -1636,7 +1642,7 @@ async function renderDetail(provider, url) {
     meta.appendChild(score);
   }
   info.appendChild(meta);
-  if (d.plot) info.appendChild(el('p', 'detail-plot', d.plot));
+  if (d.plot) info.appendChild(el('p', 'detail-plot', htmlToText(d.plot)));
   if (Array.isArray(d.tags) && d.tags.length) {
     const tags = el('div', 'detail-tags');
     for (const tag of d.tags.slice(0, 10)) tags.appendChild(el('span', 'tag', String(tag)));
