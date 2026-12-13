@@ -13,6 +13,7 @@
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const BRIDGE_MAIN_CLASS = 'com.cinelab.bridge.Main';
 
@@ -35,6 +36,8 @@ class Bridge {
     this.lastError = null;
     this._readyPromise = null;
     this.logs = [];
+    // Per-session secret shared with the JVM process; the bridge refuses requests without it
+    this.token = crypto.randomBytes(24).toString('hex');
   }
 
   _log(line) {
@@ -123,7 +126,7 @@ class Bridge {
         done(false);
       }, 60000);
       try {
-        this.proc = spawn(java, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+        this.proc = spawn(java, args, { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CINELAB_BRIDGE_TOKEN: this.token } });
       } catch (err) {
         this.lastError = String(err);
         this._log('bridge: spawn failed: ' + this.lastError);
@@ -188,7 +191,7 @@ class Bridge {
       const res = await fetch(`http://127.0.0.1:${this.port}${route}`, {
         method,
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Cinelab-Token': this.token },
         body: body == null ? undefined : JSON.stringify(body),
       });
       const text = await res.text();

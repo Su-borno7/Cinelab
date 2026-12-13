@@ -55,6 +55,8 @@ object Main {
         // reload() takes the WRITE lock. A single exclusive lock used to serialise every provider
         // call, so with a full provider set most requests timed out while waiting in line.
         val pluginLock = ReentrantReadWriteLock(true)
+        // Per-session secret handed over by the desktop app; empty = no check (dev runs).
+        val sessionToken = System.getenv("CINELAB_BRIDGE_TOKEN").orEmpty()
         val startNanos = System.nanoTime()
 
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -63,7 +65,6 @@ object Main {
         fun json(exchange: HttpExchange, status: Int, body: Any?) {
             val bytes = mapper.writeValueAsBytes(body)
             exchange.responseHeaders.set("Content-Type", "application/json; charset=utf-8")
-            exchange.responseHeaders.set("Access-Control-Allow-Origin", "*")
             exchange.responseHeaders.set("Cache-Control", "no-store")
             exchange.sendResponseHeaders(status, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
@@ -100,6 +101,15 @@ object Main {
             val path = exchange.requestURI?.rawPath ?: "/"
             val method = exchange.requestMethod ?: "GET"
             try {
+                // Only the desktop app (which knows the token) may talk to the bridge.
+                // Without this, any web page could POST to 127.0.0.1:<port>/reload and make
+                // the JVM load arbitrary plugin files.
+                if (exchange.requestHeaders.getFirst("Origin") != null ||
+                    (sessionToken.isNotEmpty() && exchange.requestHeaders.getFirst("X-Cinelab-Token") != sessionToken)
+                ) {
+                    error(exchange, 403, "forbidden")
+                    return
+                }
                 when {
                     method == "GET" && path == "/health" ->
                         json(exchange, 200, mapOf(
