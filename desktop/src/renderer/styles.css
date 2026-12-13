@@ -660,3 +660,11 @@ input, select, textarea { font-family: inherit; }
 .filter-clear { background: none; border: none; color: var(--accent); font-size: 11px; font-weight: 800; cursor: pointer; text-decoration: underline; padding: 6px 4px; font-family: var(--font); }
 .sources-chip { position: absolute; top: 8px; right: 8px; background: rgba(10, 8, 6, .78); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(4px); color: #f5f0e6; font-size: 9px; font-weight: 800; letter-spacing: .6px; border-radius: 999px; padding: 4px 8px; pointer-events: none; text-transform: uppercase; }
 .poster-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* undoable toast (auto jsDelivr switch) */
+.toast-actionable { display: flex; align-items: center; gap: 10px; max-width: 380px; }
+.toast-text { flex: 1; user-select: text; }
+.toast-action-btn { background: var(--accent); border: none; color: #fff; font-size: 11px; font-weight: 800; padding: 6px 12px; border-radius: 6px; cursor: pointer; flex-shrink: 0; }
+.toast-action-btn:disabled { opacity: .6; cursor: default; }
+.toast-dismiss { background: none; border: none; color: var(--text-muted); font-size: 15px; cursor: pointer; padding: 2px 6px; flex-shrink: 0; }
+.toast-dismiss:hover { color: var(--text); }

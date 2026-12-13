@@ -15,6 +15,7 @@ const subscribe = (channel) => (callback) => {
 contextBridge.exposeInMainWorld('cinelab', {
   appInfo: () => invoke('app:info'),
   checkForUpdates: () => invoke('updates:check'),
+  undoJsdelivrAutoSwitch: () => invoke('extensions:undoReachabilitySwitch'),
   openExternal: (url) => invoke('app:openExternal', url),
   showItemInFolder: (target) => invoke('app:showItemInFolder', target),
   openPath: (target) => invoke('app:openPath', target),

@@ -19,6 +19,7 @@ const path = require('path');
 const { fetchJson, fetchBuffer, normalizeRepoUrl } = require('./http');
 const { sha256Hex } = require('./store');
 const { compareVersions } = require('./version');
+const { Reachability, isRawHost, applyJsdelivrProxy } = require('./reachability');
 
 const STATUS_OK = 1;
 const STATUS_SLOW = 2;
@@ -50,13 +51,6 @@ function sanitizeRepoDir(url) {
   return sha256Hex(Buffer.from(String(url))).slice(0, 24);
 }
 
-/** raw.githubusercontent.com → cdn.jsdelivr.net (same rewriting as the Android app's optional toggle). */
-function applyJsdelivrProxy(url, enabled) {
-  if (!enabled) return url;
-  const m = /^https:\/\/raw\.githubusercontent\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)\/(.*)$/.exec(url);
-  return m ? `https://cdn.jsdelivr.net/gh/${m[1]}/${m[2]}@${m[3]}` : url;
-}
-
 function repoStatusOf(status) {
   switch (Number(status)) {
     case STATUS_OK: return 'ok';
@@ -75,24 +69,55 @@ class ExtensionManager {
    *   onChange: (eventName) => void  — notified when the installed set changes
    *   getSettings: () => settings object (for jsdelivr toggle)
    */
-  constructor({ state, pluginsDir, onChange, getSettings }) {
+  constructor({ state, pluginsDir, onChange, getSettings, reachability }) {
     this.state = state;
     this.pluginsDir = pluginsDir;
     this.onChange = onChange || (() => {});
     this.getSettings = getSettings || (() => ({}));
     this._repoCache = new Map(); // url -> {at, repo}
     this._listCache = new Map(); // url -> {at, plugins}
+    this.reachability = reachability || new Reachability({ onAutoProxy: () => this.onChange('reachability-jsdelivr') });
   }
 
-  _jsdelivr(url) {
-    return applyJsdelivrProxy(url, !!this.getSettings().jsdelivrProxy);
+  _userProxy() {
+    return !!this.getSettings().jsdelivrProxy;
+  }
+
+  /**
+   * Effective URL for an outgoing request. jsDelivr is used only when the user
+   * enabled the setting OR raw failed twice in a row (any HTTP response counts
+   * as alive — only timeouts/connection errors move the counter).
+   */
+  _effectiveUrl(url) {
+    return this.reachability.resolveUrl(url, this._userProxy());
+  }
+
+  /**
+   * Fetch through the reachability gate, recording the outcome for raw URLs.
+   * fetcher = fetchJson(url, opts) or fetchBuffer(url, opts). HTTP error
+   * responses (err.status set) count as reachable — the host answered.
+   */
+  async _gatedFetch(url, fetcher, opts) {
+    const target = this._effectiveUrl(url);
+    const raw = isRawHost(target);
+    try {
+      const result = await fetcher(target, opts);
+      if (raw) this.reachability.noteFetchSuccess(url);
+      return result;
+    } catch (err) {
+      if (raw) {
+        if (err && err.status) this.reachability.noteFetchSuccess(url); // host answered — alive
+        else this.reachability.noteFetchNetworkFailure(url);
+      }
+      throw err;
+    }
   }
 
   async fetchRepository(url, { bypassCache = false } = {}) {
     const now = Date.now();
     const cached = this._repoCache.get(url);
     if (!bypassCache && cached && now - cached.at < REPO_CACHE_TTL_MS) return cached.repo;
-    const raw = await fetchJson(this._jsdelivr(url), { timeout: 20000 });
+    const raw = await this._gatedFetch(url, fetchJson, { timeout: 20000 });
     if (!raw || !Array.isArray(raw.pluginLists) || typeof raw.name !== 'string') {
       throw new Error('Not a valid extension repository manifest (missing name/pluginLists)');
     }
@@ -122,7 +147,7 @@ class ExtensionManager {
     if (!bypassCache && cached && now - cached.at < REPO_CACHE_TTL_MS) return cached.plugins;
     let raw;
     try {
-      raw = await fetchJson(this._jsdelivr(listUrl), { timeout: 20000 });
+      raw = await this._gatedFetch(listUrl, fetchJson, { timeout: 20000 });
     } catch (err) {
       throw new Error(`Failed to load plugin list ${listUrl}: ${err.message}`);
     }
@@ -288,7 +313,7 @@ class ExtensionManager {
     const filePath = this._pluginPath(repoUrl, plugin.internalName);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
-    const buffer = await fetchBuffer(this._jsdelivr(downloadUrl), { timeout: 120000, maxBytes: MAX_PLUGIN_BYTES });
+    const buffer = await this._gatedFetch(downloadUrl, fetchBuffer, { timeout: 120000, maxBytes: MAX_PLUGIN_BYTES });
     if (plugin.fileHash && typeof plugin.fileHash === 'string') {
       const expected = plugin.fileHash.replace(/^sha256-/i, '').toLowerCase();
       const actual = sha256Hex(buffer);

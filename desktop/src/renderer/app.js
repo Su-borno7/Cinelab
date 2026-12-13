@@ -102,6 +102,31 @@ function toast(message, type = 'info', timeout = 4200) {
   setTimeout(() => { node.style.opacity = '0'; node.style.transform = 'translateX(24px)'; setTimeout(() => node.remove(), 300); }, timeout);
 }
 
+/**
+ * Undoable action toast (Section 8: auto jsDelivr switch). Stays up until the
+ * user acts or dismisses; the message itself is the undo affordance.
+ */
+function toastWithAction(message, actionLabel, onAction, timeout = 15000) {
+  const root = $('#toast-root');
+  const node = el('div', 'toast info toast-actionable');
+  const text = el('span', 'toast-text', message);
+  const btn = el('button', 'toast-action-btn', actionLabel);
+  btn.type = 'button';
+  const dismiss = () => { node.style.opacity = '0'; node.style.transform = 'translateX(24px)'; setTimeout(() => node.remove(), 300); };
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try { await onAction(); toast('Restoring direct downloads', 'success'); } catch (err) { toast(`Undo failed: ${(err && err.message) || err}`, 'error'); }
+    dismiss();
+  };
+  const close = el('button', 'toast-dismiss', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Dismiss');
+  close.onclick = dismiss;
+  node.append(text, btn, close);
+  root.appendChild(node);
+  setTimeout(dismiss, timeout);
+}
+
 function openModal(buildContent) {
   const root = $('#modal-root');
   const card = $('#modal-card');
@@ -2745,7 +2770,7 @@ async function renderSettings() {
 
   // ── Network / updates ─────────────────────────────────────────────────────
   const network = settingsCard('Network', 'How the app fetches repositories and extensions');
-  network.appendChild(settingRow('jsDelivr proxy', 'Fetch GitHub content through cdn.jsdelivr.net', toggle(!!settings.jsdelivrProxy, (v) => patchSettings({ jsdelivrProxy: v }))));
+  network.appendChild(settingRow('jsDelivr proxy', 'Always fetch GitHub content through cdn.jsdelivr.net (auto-engaged after two consecutive raw.githubusercontent.com failures — undo from the toast)', toggle(!!settings.jsdelivrProxy, (v) => patchSettings({ jsdelivrProxy: v }))));
   network.appendChild(settingRow('Check extension updates on launch', 'Automatically update all enabled extensions at startup', toggle(!!settings.checkUpdatesOnLaunch, (v) => patchSettings({ checkUpdatesOnLaunch: v }))));
   body.appendChild(network);
 
@@ -2909,7 +2934,15 @@ $('#downloads-clear-done').addEventListener('click', async () => {
   renderDownloads();
 });
 
-api.onExtensionsChanged(() => {
+api.onExtensionsChanged((eventName) => {
+  if (eventName === 'reachability-jsdelivr') {
+    toastWithAction(
+      'raw.githubusercontent.com unreachable — extensions will fetch via jsDelivr for now.',
+      'Undo',
+      () => api.undoJsdelivrAutoSwitch(),
+    );
+    return;
+  }
   if (!$('#screen-extensions').hidden) renderInstalled();
   else refreshBridge();
 });

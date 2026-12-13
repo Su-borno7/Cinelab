@@ -17,6 +17,7 @@ const { MediaProxy } = require('./proxy');
 const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
+const { Reachability } = require('./reachability');
 const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
@@ -29,6 +30,8 @@ let bridge = null;
 let proxy = null;
 let downloads = null;
 let sourceHealth = null;
+let reachability = null;
+
 let mainWindow = null;
 
 const isDev = !app.isPackaged;
@@ -149,6 +152,11 @@ function registerIpc() {
       platform: process.platform,
       auto: false,
     });
+  });
+
+  ipcMain.handle('extensions:undoReachabilitySwitch', () => {
+    if (reachability) reachability.undoAutoProxy();
+    return { ok: true };
   });
 
   ipcMain.handle('app:openExternal', (_event, url) => {
@@ -354,11 +362,21 @@ app.whenReady().then(async () => {
   state = new AppState(getUserData());
   sourceHealth = new SourceHealthStore(path.join(getUserData(), 'store'));
 
+  // Reachability of raw.githubusercontent.com is probed in the background (5s
+  // timeout, non-project-owned URL). It never blocks startup; jsDelivr is only
+  // engaged automatically after 2 consecutive failures.
+  reachability = new Reachability({
+    onAutoProxy: () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', 'reachability-jsdelivr');
+    },
+  });
+
   extensions = new ExtensionManager({
     state,
     pluginsDir: getPluginsDir(),
     onChange: (eventName) => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', eventName); },
     getSettings: () => state.getSettings(),
+    reachability,
   });
 
   proxy = new MediaProxy();
@@ -379,7 +397,10 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   seedVerifiedCatalogueRepo();
-  autoCheckUpdates(); // silent unless a newer desktop-v* release exists (respects checkUpdatesOnLaunch)
+  autoCheckUpdates();
+  reachability.probeInBackground().then((ok) => {
+    console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable (1 consecutive failure)'}`);
+  }); // silent unless a newer desktop-v* release exists (respects checkUpdatesOnLaunch)
 
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.
