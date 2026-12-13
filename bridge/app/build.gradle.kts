@@ -16,7 +16,6 @@ dependencies {
     // Bytecode post-processing of the dex2jar output: restore Kotlin value-class
     // member names (dex2jar mangles '-' to '_'). See NameDesanitizer.kt.
     implementation("org.ow2.asm:asm:9.5")
-    implementation("org.ow2.asm:asm-commons:9.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")
