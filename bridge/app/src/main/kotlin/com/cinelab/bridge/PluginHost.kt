@@ -32,6 +32,7 @@ class PluginHost(private val cacheDir: File) {
         val requiresResources: Boolean,
         val providers: List<MainAPI>,
         val plugin: Plugin,
+        val loader: URLClassLoader, // kept so unloadAll() can close it (open jar handles leaked on every reload)
     )
 
     private val mapper = ObjectMapper()
@@ -255,6 +256,7 @@ class PluginHost(private val cacheDir: File) {
             requiresResources = manifest.requiresResources,
             providers = newProviders,
             plugin = plugin,
+            loader = loader,
         )
     }
 
@@ -270,6 +272,7 @@ class PluginHost(private val cacheDir: File) {
                 } catch (t: Throwable) {
                     System.err.println("W/Cinelab: beforeUnload for ${loadedPlugin.internalName} failed: $t")
                 }
+                runCatching { loadedPlugin.loader.close() }
             }
         }
         loaded = emptyList()
