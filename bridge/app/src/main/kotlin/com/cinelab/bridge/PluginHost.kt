@@ -69,7 +69,9 @@ class PluginHost(private val cacheDir: File) {
     /** Translate the dex payload of a .cs3 to a JVM jar, using the on-disk cache. */
     private fun translatedJar(cs3: File): File {
         val sha = sha256Hex(cs3)
-        val target = File(cacheDir, "translated/$sha.jar")
+        // v2: translated classes are post-processed by NameDesanitizer; jars written before
+        // that fix (or before the desktop update that carries it) must not be reused.
+        val target = File(cacheDir, "translated/v2-$sha.jar")
         if (target.exists() && target.length() > 0) return target
         target.parentFile.mkdirs()
         val tmpDir = File(cacheDir, "classes/$sha")
