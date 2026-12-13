@@ -525,6 +525,35 @@ function heroYearLabel(year) {
   return /^(19|20)\d{2}$/.test(y) ? y : null;
 }
 
+/* ═══════════ shared helpers ═══════════ */
+/** Electron prefixes main-process errors with "Error invoking remote method '…': Error:". */
+function cleanBridgeError(err) {
+  const message = String((err && err.message) || err || 'Unknown error')
+    .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+  if (/No provider '.*' is loaded/.test(message)) return 'This provider is not loaded. Reload extensions in the Extensions tab.';
+  if (/timed out/i.test(message)) return 'The provider took too long to answer.';
+  return message;
+}
+
+/** Run `worker` over `items` with at most `limit` in flight at once. */
+async function runPool(items, limit, worker) {
+  let next = 0;
+  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next; next += 1;
+      await worker(items[index], index);
+    }
+  });
+  await Promise.all(lanes);
+}
+
+/** Race a promise against a client-side deadline (the bridge itself has its own timeouts). */
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Provider timed out')), ms); });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 /* ═══════════ HOME screen ═══════════ */
 async function renderHome() {
   const body = $('#home-body');
@@ -567,14 +596,16 @@ async function renderHome() {
     body.appendChild(skeletonSection);
   }
 
-  // Providers load CONCURRENTLY (bounded) instead of one after another —
-  // sections and the hero appear as soon as their provider answers. Navigating
-  // away stops dispatching: the bridge serves interactive calls (load,
-  // loadLinks, search) ahead of the sweep, and in-flight home calls whose
-  // results nobody awaits anymore are ignored.
+  // Providers load a few at a time (bounded). Rows appear as soon as they
+  // arrive, the grey placeholders go away with the first real row, and failures
+  // are collected into ONE folded list at the end instead of many error rows
+  // pushing the real content off screen. Navigating away stops dispatching:
+  // in-flight home calls whose results nobody awaits anymore are ignored.
   const generation = state.homeGeneration;
   const isStale = () => generation !== state.homeGeneration;
-  const HOME_CONCURRENCY = 4;
+  const failures = [];
+  const dropSkeletons = () => $$('.skeleton', body).forEach((n) => n.remove());
+  const HOME_CONCURRENCY = 6;
   let cursor = 0;
   const worker = async () => {
     while (cursor < providers.length) {
@@ -582,19 +613,15 @@ async function renderHome() {
       const provider = providers[cursor];
       cursor += 1;
       try {
-        const res = await api.bridge.home(provider.internalName, 1);
+        const before = body.children.length;
+        const res = await withTimeout(api.bridge.home(provider.internalName, 1), 45000);
         if (isStale()) return; // user moved on — don't grow a screen we can't see
         const lists = (res && res.lists) || [];
-        renderHomeSections(body, provider, lists);
+        renderHomeSections(body, provider, lists, failures);
+        if (body.children.length > before) dropSkeletons();
       } catch (err) {
         if (isStale()) return;
-        const row = el('div', 'section-row');
-        const head = el('div', 'section-row-head');
-        head.appendChild(el('div', 'section-row-title', provider.name));
-        const errNode = el('span', 'row-error', `Failed: ${err.message || err}`);
-        head.appendChild(errNode);
-        row.appendChild(head);
-        body.appendChild(row);
+        failures.push({ provider, message: cleanBridgeError(err) });
       }
       if (!isStale()) renderHero(); // progressive: the banner shows up as soon as any item is ready
     }
@@ -602,19 +629,40 @@ async function renderHome() {
   try {
     await Promise.all(Array.from({ length: Math.min(HOME_CONCURRENCY, providers.length) }, () => worker()));
   } finally {
-    $$('.skeleton', body).forEach((n) => n.remove());
+    dropSkeletons();
+    if (failures.length) renderHomeFailures(body, failures);
     renderHero();
     state.homeLoaded = true;
   }
 }
 
-function renderHomeSections(body, provider, lists) {
+/** Folded, plain-language list of providers whose home sections failed — with a Retry button. */
+function renderHomeFailures(body, failures) {
+  const details = el('details', 'home-failures');
+  details.appendChild(el('summary', null, `${failures.length} provider${failures.length === 1 ? '' : 's'} could not load — tap to see why`));
+  for (const f of failures) {
+    const line = el('div', 'home-failure-line');
+    line.appendChild(el('strong', null, f.provider.name));
+    line.appendChild(el('span', null, ` — ${f.message}`));
+    details.appendChild(line);
+  }
+  const retry = el('button', 'btn btn-ghost', 'Retry');
+  retry.addEventListener('click', () => renderHome());
+  details.appendChild(retry);
+  body.appendChild(details);
+}
+
+function renderHomeSections(body, provider, lists, failures) {
   for (const list of lists) {
     if (list.error) {
+      if (failures) {
+        failures.push({ provider, message: `${list.name ? list.name + ': ' : ''}${cleanBridgeError(list.error)}` });
+        continue;
+      }
       const row = el('div', 'section-row');
       const head = el('div', 'section-row-head');
       head.appendChild(el('div', 'section-row-title', `${list.name || 'Section'} · ${provider.name}`));
-      head.appendChild(el('span', 'row-error', list.error));
+      head.appendChild(el('span', 'row-error', cleanBridgeError(list.error)));
       row.appendChild(head);
       body.appendChild(row);
       continue;
