@@ -27,6 +27,20 @@ const STATUS_BETA = 3;
 
 const REPO_CACHE_TTL_MS = 15 * 60 * 1000;
 
+/** HTTPS-only guard for every URL taken from a remote manifest. */
+function assertHttpsUrl(url, what = 'plugin') {
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    throw new Error(`Invalid ${what} URL: ${url}`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Refusing non-HTTPS ${what} URL: ${url}`);
+  }
+  return parsed.href;
+}
+
 function sanitizeFileName(name) {
   const base = String(name || 'plugin').replace(/[/\\:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
   return base.length ? base : 'plugin';
@@ -82,13 +96,21 @@ class ExtensionManager {
     if (!raw || !Array.isArray(raw.pluginLists) || typeof raw.name !== 'string') {
       throw new Error('Not a valid extension repository manifest (missing name/pluginLists)');
     }
+    const pluginLists = [];
+    for (const entry of raw.pluginLists) {
+      try {
+        pluginLists.push(assertHttpsUrl(String(entry), 'plugin list'));
+      } catch (err) {
+        console.warn('[extensions] skipping non-HTTPS plugin list in manifest:', err.message);
+      }
+    }
     const repo = {
       url,
       name: String(raw.name),
       description: raw.description != null ? String(raw.description) : '',
       iconUrl: raw.iconUrl != null ? String(raw.iconUrl) : null,
       manifestVersion: Number(raw.manifestVersion || 1),
-      pluginLists: raw.pluginLists.map((u) => String(u)),
+      pluginLists,
     };
     this._repoCache.set(url, { at: now, repo });
     return repo;
@@ -108,6 +130,12 @@ class ExtensionManager {
     const plugins = [];
     for (const item of list) {
       if (!item || typeof item.url !== 'string' || typeof item.name !== 'string') continue;
+      try {
+        assertHttpsUrl(item.url, 'plugin');
+      } catch (err) {
+        console.warn('[extensions] skipping plugin with non-HTTPS url:', err.message);
+        continue;
+      }
       plugins.push({
         url: item.url,
         status: Number.isFinite(item.status) ? item.status : STATUS_OK,
@@ -240,15 +268,27 @@ class ExtensionManager {
     } catch { /* best effort */ }
   }
 
-  async install(plugin, repoUrl) {
-    if (!plugin || typeof plugin.url !== 'string' || !plugin.internalName) {
+  async install(pluginRef, repoUrl) {
+    if (!pluginRef || typeof repoUrl !== 'string' || !repoUrl) {
       throw new Error('Invalid plugin reference');
     }
+    // The download URL and metadata always come from the repository manifest,
+    // never from the caller: a compromised renderer (or a hand-crafted IPC
+    // payload) must not be able to point the installer at an arbitrary URL.
+    // The manifest is re-fetched fresh so a stale list cannot be replayed.
+    const internalName = String(pluginRef.internalName || pluginRef.id || '');
+    if (!internalName) throw new Error('Invalid plugin reference');
+    const { plugins } = await this.fetchRepoPlugins(repoUrl, { bypassCache: true });
+    const plugin = plugins.find((p) => p.internalName === internalName);
+    if (!plugin) {
+      throw new Error(`Plugin ${internalName} was not found in repository ${repoUrl}. Refresh the list and try again.`);
+    }
+    const downloadUrl = assertHttpsUrl(plugin.url, 'plugin');
     const repo = this.state.repoList().find((r) => r.url === repoUrl);
     const filePath = this._pluginPath(repoUrl, plugin.internalName);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
-    const buffer = await fetchBuffer(this._jsdelivr(plugin.url), { timeout: 120000, maxBytes: MAX_PLUGIN_BYTES });
+    const buffer = await fetchBuffer(this._jsdelivr(downloadUrl), { timeout: 120000, maxBytes: MAX_PLUGIN_BYTES });
     if (plugin.fileHash && typeof plugin.fileHash === 'string') {
       const expected = plugin.fileHash.replace(/^sha256-/i, '').toLowerCase();
       const actual = sha256Hex(buffer);
@@ -374,4 +414,4 @@ class ExtensionManager {
 
 const MAX_PLUGIN_BYTES = 128 * 1024 * 1024;
 
-module.exports = { ExtensionManager, sanitizeFileName, applyJsdelivrProxy, STATUS_OK, STATUS_SLOW, STATUS_DOWN, STATUS_BETA };
+module.exports = { ExtensionManager, sanitizeFileName, applyJsdelivrProxy, assertHttpsUrl, STATUS_OK, STATUS_SLOW, STATUS_DOWN, STATUS_BETA };

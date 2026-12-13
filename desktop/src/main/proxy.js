@@ -5,16 +5,29 @@
  * Streaming hosts frequently require Referer/Origin headers and serve HLS
  * playlists whose segments only work from the playlist's context. Browsers
  * forbid setting those on <video>, so all media goes through
- * http://127.0.0.1:<port>/media?u=<url>&h=<base64url(json headers)>.
+ * http://127.0.0.1:<port>/media?u=<url>&t=<token>&h=<base64url(json headers)>.
  *
  * - streams (mp4/mkv/dash/…): piped with Range support (seeking works)
  * - HLS playlists: fetched whole, rewritten so every segment/key/map URL is
  *   itself proxied (relative URLs resolved against the playlist URL)
+ *
+ * Security model (the proxy listens only on 127.0.0.1, but any local process —
+ * or any website open in a browser — can reach loopback, so it is not open):
+ * - every /media request must carry the per-run random token (`t`), which is
+ *   only handed to the renderer via the `proxy:media` IPC;
+ * - Host must match 127.0.0.1/localhost on our port (blocks DNS-rebinding);
+ * - Origin, when present, must come from the app itself (file:// / null /
+ *   loopback) — arbitrary web origins are refused;
+ * - the upstream fetch gets a *header-only* timeout (no total stream timeout);
+ *   when the client disconnects the upstream request is aborted.
  */
 const http = require('http');
+const crypto = require('crypto');
 
-function proxify(url, headersB64) {
-  return `/media?u=${encodeURIComponent(url)}${headersB64 ? `&h=${headersB64}` : ''}`;
+const HEADER_TIMEOUT_MS = 15000;
+
+function proxify(url, headersB64, token) {
+  return `/media?u=${encodeURIComponent(url)}${headersB64 ? `&h=${headersB64}` : ''}${token ? `&t=${token}` : ''}`;
 }
 
 function isPlaylistContent(contentType, target) {
@@ -42,10 +55,19 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
   return headers;
 }
 
+function safeTokenEqual(a, b) {
+  const bufA = Buffer.from(String(a || ''));
+  const bufB = Buffer.from(String(b || ''));
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
 class MediaProxy {
-  constructor() {
+  constructor(options = {}) {
     this.server = null;
     this.port = null;
+    this.token = crypto.randomBytes(24).toString('base64url');
+    this.headerTimeoutMs = Number.isFinite(options.headerTimeoutMs) ? options.headerTimeoutMs : HEADER_TIMEOUT_MS;
   }
 
   start() {
@@ -53,7 +75,8 @@ class MediaProxy {
     return new Promise((resolve, reject) => {
       this.server = http.createServer((req, res) => {
         this._handle(req, res).catch((err) => {
-          if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
+          if (res.destroyed || res.writableEnded) return; // client went away — do not write after close
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
           res.end(`Upstream error: ${err && err.message ? err.message : err}`);
         });
       });
@@ -77,10 +100,34 @@ class MediaProxy {
     const h = headers && Object.keys(headers).length
       ? Buffer.from(JSON.stringify(headers)).toString('base64url')
       : '';
-    return `http://127.0.0.1:${this.port}${proxify(target, h)}`;
+    return `http://127.0.0.1:${this.port}${proxify(target, h, this.token)}`;
+  }
+
+  /** DNS-rebinding guard: Host must name the loopback endpoint we bound. */
+  _hostAllowed(req) {
+    const host = req.headers.host;
+    if (!host) return true; // HTTP/1.0-style request without Host — nothing to rebind against
+    const expected127 = `127.0.0.1:${this.port}`;
+    const expectedLocal = `localhost:${this.port}`;
+    return host === expected127 || host === expectedLocal;
+  }
+
+  /** App-only guard: reject cross-origin requests from arbitrary web pages. */
+  _originAllowed(req) {
+    const origin = req.headers.origin;
+    if (!origin || origin === 'null') return true; // media fetches from file:// / blob pages send null
+    try {
+      const u = new URL(origin);
+      if (u.protocol === 'file:') return true;
+      return u.hostname === '127.0.0.1' || u.hostname === 'localhost';
+    } catch {
+      return false;
+    }
   }
 
   async _handle(req, res) {
+    if (!this._hostAllowed(req)) { res.writeHead(403); return res.end('forbidden host'); }
+    if (!this._originAllowed(req)) { res.writeHead(403); return res.end('forbidden origin'); }
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/media') return this._serveMedia(req, res, url);
     if (url.pathname === '/ping') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
@@ -88,6 +135,10 @@ class MediaProxy {
   }
 
   async _serveMedia(req, res, url) {
+    if (!safeTokenEqual(url.searchParams.get('t'), this.token)) {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
     const target = url.searchParams.get('u');
     if (!target || !/^https?:\/\//i.test(target)) {
       res.writeHead(400); return res.end('invalid url');
@@ -102,11 +153,26 @@ class MediaProxy {
       headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
     }
 
-    const upstream = await fetch(target, { headers, redirect: 'follow', signal: AbortSignal.timeout(45000) });
+    // Abort the upstream when the *headers* have not arrived in time — and
+    // never during a healthy (possibly hours-long) body stream. The timer is
+    // cleared as soon as fetch resolves; the signal also fires when the client
+    // disconnects, so a closed player stops the upstream load.
+    const controller = new AbortController();
+    const headerTimer = setTimeout(
+      () => controller.abort(new Error(`Upstream headers timed out after ${this.headerTimeoutMs}ms`)),
+      this.headerTimeoutMs,
+    );
+    res.on('close', () => controller.abort(new Error('Client disconnected')));
+    let upstream;
+    try {
+      upstream = await fetch(target, { headers, redirect: 'follow', signal: controller.signal });
+    } finally {
+      clearTimeout(headerTimer);
+    }
 
     if (isPlaylistContent(upstream.headers.get('content-type'), target)) {
       const text = await upstream.text();
-      const rewritten = rewritePlaylist(text, target, headersB64);
+      const rewritten = rewritePlaylist(text, target, headersB64, this.token);
       res.writeHead(upstream.status === 200 ? 200 : upstream.status, filterResponseHeaders(upstream, { playlist: true }));
       return res.end(rewritten);
     }
@@ -130,7 +196,7 @@ class MediaProxy {
 }
 
 /** Rewrite an m3u8 so every referenced URL goes through the proxy again. */
-function rewritePlaylist(text, baseUrl, headersB64) {
+function rewritePlaylist(text, baseUrl, headersB64, token) {
   const lines = String(text).split(/\r?\n/);
   const out = [];
   for (const line of lines) {
@@ -139,7 +205,7 @@ function rewritePlaylist(text, baseUrl, headersB64) {
     if (trimmed.startsWith('#')) {
       if (/URI="/.test(line)) {
         out.push(line.replace(/URI="([^"]+)"/g, (_, uri) => {
-          try { return `URI="${proxify(new URL(uri, baseUrl).href, headersB64)}"`; } catch { return `URI="${uri}"`; }
+          try { return `URI="${proxify(new URL(uri, baseUrl).href, headersB64, token)}"`; } catch { return `URI="${uri}"`; }
         }));
       } else {
         out.push(line);
@@ -147,7 +213,7 @@ function rewritePlaylist(text, baseUrl, headersB64) {
       continue;
     }
     try {
-      out.push(proxify(new URL(trimmed, baseUrl).href, headersB64));
+      out.push(proxify(new URL(trimmed, baseUrl).href, headersB64, token));
     } catch {
       out.push(line);
     }
@@ -155,4 +221,4 @@ function rewritePlaylist(text, baseUrl, headersB64) {
   return out.join('\n');
 }
 
-module.exports = { MediaProxy, rewritePlaylist, proxify };
+module.exports = { MediaProxy, rewritePlaylist, proxify, safeTokenEqual, HEADER_TIMEOUT_MS };

@@ -15,10 +15,32 @@ class Store {
   }
 
   _load() {
+    let raw = null;
     try {
-      return JSON.parse(fs.readFileSync(this.file, 'utf8'));
-    } catch {
+      raw = fs.readFileSync(this.file, 'utf8');
+    } catch (err) {
+      if (err && err.code === 'ENOENT') return {}; // fresh profile — nothing to back up
+      // Unreadable for any other reason: keep the file aside instead of
+      // silently overwriting whatever is in it on the next save.
+      this._backupCorrupt(err);
       return {};
+    }
+    try {
+      return JSON.parse(raw);
+    } catch (err) {
+      this._backupCorrupt(err);
+      return {};
+    }
+  }
+
+  /** Move an unreadable store file aside as <file>.corrupt-<timestamp> so it is never overwritten. */
+  _backupCorrupt(cause) {
+    try {
+      const backup = `${this.file}.corrupt-${Date.now()}`;
+      fs.renameSync(this.file, backup);
+      console.warn(`[store] could not parse ${this.file} (${cause && cause.message ? cause.message : cause}); moved aside to ${backup}`);
+    } catch (err) {
+      console.warn(`[store] could not parse ${this.file} and backup failed:`, err && err.message ? err.message : err);
     }
   }
 
@@ -238,4 +260,4 @@ class AppState {
   }
 }
 
-module.exports = { AppState, sha256Hex, DEFAULT_SETTINGS };
+module.exports = { AppState, Store, sha256Hex, DEFAULT_SETTINGS };
