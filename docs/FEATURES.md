@@ -91,6 +91,17 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   and watch positions from a Cinelab/CloudStream backup file. Accounts, settings and
   tokens are never imported; unknown keys are ignored and counted; an exact-count summary
   is shown.
+- **Hardening (review follow-up)** — the update throttle only advances after a valid
+  answer from GitHub (200 with a release list, or 304 with a valid cached baseline), never
+  on 5xx/rate-limit/garbage responses; the jsDelivr auto-switch engages only after two
+  failures **separated in time** (≥ 60 s apart, persisted across launches) and the undo
+  pins raw for good; `checkUpdatesOnLaunch` now defaults to on (fresh installs only);
+  `openPath`/`showItemInFolder` are confined to the download and app-data folders and
+  refuse executables; `sandbox: true` plus a `will-navigate` guard; `settings:set` accepts
+  only known keys; TMDB/Trakt/AnimeSkip credentials never leave the main process
+  (`settings:get` returns `secretSet` booleans); downloads write with back-pressure,
+  delete partial files on failure, and persist interrupted downloads across restarts with
+  one-click retry; fatal playback errors resume the fallback source at the exact position.
 - Renderer issues fixed along the way: per-session proxy tokens with Host/Origin checks,
   extension installs resolving from a fresh HTTPS manifest (never the caller-supplied
   URL), corrupt store files backed up aside instead of overwritten, and timeouts on
