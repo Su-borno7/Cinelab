@@ -48,7 +48,15 @@ const state = {
   searchProviders: new Set(),
   searchQuery: '',
   searchPage: 1,
-  searchDone: new Map(),  // provider internalName -> hasNext
+  searchHasNext: new Map(),   // provider internalName -> hasNext (last page fetched)
+  searchRawItems: [],         // accumulated raw items across pages/providers (merged via unify)
+  searchPending: new Set(),   // providers still resolving for the in-flight search
+  searchErrors: 0,
+  searchResolved: 0,
+  searchTargetCount: 0,
+  searchHealth: null,         // {health, lastWorking} snapshot used for ranking during one search
+  searchFilter: { bucket: null, year: null }, // client-side chips (movie|series|anime, year)
+  searchYears: [],            // distinct years in the current unfiltered merge (year-select options)
   detailCurrent: null,    // { provider, url, cacheKey, session }
   detailSessions: new Map(), // url -> session (one session per title, keyed by every source url)
   libraryCache: [],
@@ -346,6 +354,41 @@ function posterUrl(item, sizePx) {
 }
 
 /* ═══════════ poster cards ═══════════ */
+/**
+ * Unified search card: displays the cleaned title, keeps the merged source
+ * list on the node for goDetail, and shows an "N sources" chip when more than
+ * one provider carries the title.
+ */
+function unifiedCardNode(card) {
+  const unifyApi = window.CinelabUnify;
+  const cleaned = unifyApi ? unifyApi.cleanDisplayTitle(card.name) : null;
+  const displayName = cleaned || card.name || 'Untitled';
+  const node = posterCardNode({ ...card, name: displayName, _sources: card.sources }, card.apiName);
+  const sources = Array.isArray(card.sources) ? card.sources : [];
+  if (sources.length > 1) {
+    node.appendChild(el('div', 'sources-chip', `${sources.length} sources`));
+  }
+  return node;
+}
+
+/** Client-side filter bucket. Series covers cartoon/AsianDrama/documentary per brief. */
+function filterBucketOf(type) {
+  const t = String(type || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (t === 'movie' || t === 'film') return 'movie';
+  if (t === 'tvseries' || t === 'series' || t === 'tvshow' || t === 'show' || t === 'cartoon' || t === 'asiandrama' || t === 'documentary') return 'series';
+  if (t === 'anime' || t === 'animemovie' || t === 'animeseries') return 'anime';
+  return null; // unknown types stay visible in every bucket (parser quirks must not hide results)
+}
+
+function passesSearchFilter(card, bucket, year) {
+  if (bucket) {
+    const b = filterBucketOf(card.type);
+    if (b !== null && b !== bucket) return false;
+  }
+  if (year != null && (card.year == null || Number(card.year) !== year)) return false;
+  return true;
+}
+
 function posterCardNode(item, provider) {
   const card = el('div', 'poster-card');
   card.tabIndex = 0;
@@ -907,8 +950,108 @@ function searchSkeleton(count = 10) {
   for (let i = 0; i < count; i++) resultsGrid.appendChild(el('div', 'skeleton-card'));
 }
 
-function clearSkeletonIfShowing() {
-  if (resultsGrid.querySelector('.skeleton-card')) resultsGrid.innerHTML = '';
+const searchMergeTimerMs = 150; // streaming re-merge debounce (Android: combine with ~150 ms)
+let searchMergeTimer = null;
+function scheduleSearchMerge() {
+  clearTimeout(searchMergeTimer);
+  searchMergeTimer = setTimeout(() => { searchMergeTimer = null; renderSearchGrid(); }, searchMergeTimerMs);
+}
+function flushSearchMerge() {
+  clearTimeout(searchMergeTimer);
+  searchMergeTimer = null;
+  renderSearchGrid();
+}
+function healthRankFn() {
+  const healthApi = window.CinelabSourceHealth;
+  const h = state.searchHealth;
+  if (!healthApi || !h) return undefined;
+  return (sources, key) => healthApi.rankSources(sources, key, h.health || {}, h.lastWorking || {});
+}
+
+function syncFilterChips() {
+  $$('#search-filters .filter-chip').forEach((chip) => {
+    chip.setAttribute('aria-pressed', String(chip.getAttribute('data-filter') === state.searchFilter.bucket));
+  });
+  $('#filter-clear').hidden = !state.searchFilter.bucket && state.searchFilter.year == null;
+}
+
+function refreshYearOptions(years) {
+  state.searchYears = years;
+  const select = $('#filter-year');
+  const current = state.searchFilter.year;
+  select.innerHTML = '<option value="">All years</option>';
+  for (const y of years) {
+    const opt = document.createElement('option');
+    opt.value = String(y); opt.textContent = String(y);
+    select.appendChild(opt);
+  }
+  if (current != null && years.includes(current)) {
+    select.value = String(current);
+  } else {
+    select.value = '';
+    state.searchFilter.year = null;
+  }
+}
+
+function clearSearchFilters() {
+  state.searchFilter = { bucket: null, year: null };
+  syncFilterChips();
+  refreshYearOptions(state.searchYears || []);
+  $('#filter-year').value = '';
+  syncFilterChips();
+  renderSearchGrid();
+}
+
+function showFilterEmptyState(hiddenCount) {
+  const wrap = el('div', 'empty-state');
+  wrap.appendChild(el('h2', null, 'No matches for these filters'));
+  wrap.appendChild(el('p', null, `${hiddenCount} result${hiddenCount === 1 ? '' : 's'} hidden — change or clear the filters to see them.`));
+  const clear = el('button', 'btn btn-accent', 'Clear filters');
+  clear.onclick = clearSearchFilters;
+  wrap.appendChild(clear);
+  resultsGrid.appendChild(wrap);
+}
+
+function renderSearchGrid() {
+  const unifyApi = window.CinelabUnify;
+  resultsGrid.innerHTML = '';
+  let cards = [];
+  try {
+    cards = unifyApi ? unifyApi.unify(state.searchRawItems, { query: state.searchQuery, rankSources: healthRankFn() }) : [];
+  } catch (err) {
+    console.warn('search merge failed', err);
+    cards = [];
+  }
+  const pending = state.searchPending ? state.searchPending.size : 0;
+  const final = pending === 0;
+  const { bucket, year } = state.searchFilter;
+  const visible = cards.filter((card) => passesSearchFilter(card, bucket, year));
+
+  for (const card of visible) resultsGrid.appendChild(unifiedCardNode(card));
+  const placeholders = Math.min(pending, 6); // skeleton placeholders while providers resolve
+  for (let i = 0; i < placeholders; i += 1) resultsGrid.appendChild(el('div', 'skeleton-card'));
+
+  if (!final) {
+    searchMeta.textContent = `Searching… ${state.searchResolved}/${state.searchTargetCount} providers responded`;
+    return;
+  }
+
+  // All providers finished — "no results" is only allowed from here on.
+  const years = [...new Set(cards.map((c) => c.year).filter((y) => y != null))].sort((a, b) => b - a);
+  refreshYearOptions(years);
+  syncFilterChips();
+
+  if (cards.length === 0) {
+    searchMeta.textContent = state.searchErrors > 0 && state.searchErrors >= state.searchTargetCount
+      ? 'All providers failed — the bridge may be offline or the extensions broken.'
+      : 'No results.';
+  } else if (visible.length === 0) {
+    searchMeta.textContent = `0 of ${cards.length} result${cards.length === 1 ? '' : 's'} match the filters`;
+    showFilterEmptyState(cards.length);
+  } else {
+    searchMeta.textContent = `${visible.length} result${visible.length === 1 ? '' : 's'} from ${state.searchTargetCount} provider${state.searchTargetCount === 1 ? '' : 's'}${visible.length !== cards.length ? ` · ${cards.length - visible.length} filtered out` : ''}${state.searchErrors ? ` · ${state.searchErrors} failed` : ''}`;
+  }
+  $('#search-more').hidden = ![...state.searchHasNext.values()].some(Boolean);
 }
 
 async function renderHistory() {
@@ -932,77 +1075,134 @@ async function runSearch(reset) {
   const query = searchInput.value.trim();
   hideSuggestions();
   $('#search-clear').hidden = !query;
-  if (!query) { resultsGrid.innerHTML = ''; searchMeta.textContent = ''; $('#search-more').hidden = true; $('#search-history').hidden = false; renderHistory(); return; }
+  if (!query) { resultsGrid.innerHTML = ''; searchMeta.textContent = ''; $('#search-more').hidden = true; $('#search-history').hidden = false; $('#search-filters').hidden = true; renderHistory(); return; }
   $('#search-history').hidden = true;
 
   if (reset) {
     state.searchQuery = query;
     state.searchPage = 1;
-    state.searchDone.clear();
+    state.searchRawItems = [];
+    state.searchHasNext = new Map();
+    state.searchErrors = 0;
+    try { state.searchHealth = api.sourceHealth ? await api.sourceHealth.getAll() : null; } catch { state.searchHealth = null; }
     await api.history.add(query);
+    $('#search-filters').hidden = false; // filter chips appear only once a search has run
     searchSkeleton();
   }
 
-  const targets = state.providers.filter((p) => state.searchProviders.has(p.internalName));
+  let targets = state.providers.filter((p) => state.searchProviders.has(p.internalName));
+  if (!reset) targets = targets.filter((p) => state.searchHasNext.get(p.internalName));
   if (!targets.length) {
-    searchMeta.textContent = 'No providers selected — enable some above.';
-    resultsGrid.innerHTML = '';
+    if (reset) {
+      resultsGrid.innerHTML = '';
+      searchMeta.textContent = 'No providers selected — enable some above.';
+    }
+    $('#search-more').hidden = true;
     return;
   }
-  searchMeta.textContent = `Searching ${targets.length} provider${targets.length === 1 ? '' : 's'}…`;
+  if (reset) state.searchErrors = 0;
+  state.searchTargetCount = targets.length;
+  state.searchResolved = 0;
+  state.searchPending = new Set(targets.map((p) => p.internalName));
+  const page = state.searchPage;
 
-  let resolved = 0; let total = 0; let errors = 0;
-  let appendedAny = !reset;
-
-  const hasNextByProvider = new Map();
   await Promise.all(targets.map(async (provider) => {
     try {
-      const res = await api.bridge.search(query, provider.internalName, state.searchPage);
-      const items = (res && res.items) || [];
-      hasNextByProvider.set(provider.internalName, !!(res && res.hasNext));
-      total += items.length;
-      for (const item of items) {
-        clearSkeletonIfShowing();
-        resultsGrid.appendChild(posterCardNode(item, provider.internalName));
-        appendedAny = true;
-      }
+      const res = await api.bridge.search(state.searchQuery, provider.internalName, page);
+      const items = ((res && res.items) || []).map((item) => ({ ...item, apiName: provider.internalName }));
+      state.searchHasNext.set(provider.internalName, !!(res && res.hasNext));
+      state.searchRawItems.push(...items);
     } catch (err) {
-      errors += 1;
+      state.searchErrors += 1;
+      state.searchHasNext.set(provider.internalName, false);
       console.warn('search failed for', provider.internalName, err);
     } finally {
-      resolved += 1;
-      searchMeta.textContent = `${resolved}/${targets.length} providers responded…`;
+      state.searchResolved += 1;
+      state.searchPending.delete(provider.internalName);
+      searchMeta.textContent = `${state.searchResolved}/${state.searchTargetCount} providers responded…`;
+      scheduleSearchMerge();
     }
   }));
-  state.searchDone = hasNextByProvider;
-
-  if (!appendedAny) clearSkeletonIfShowing();
-  if (!appendedAny && resultsGrid.children.length === 0) {
-    resultsGrid.innerHTML = '';
-    searchMeta.textContent = errors === targets.length
-      ? 'All providers failed — the bridge may be offline or the extensions broken.'
-      : 'No results.';
-  } else {
-    searchMeta.textContent = `${total} result${total === 1 ? '' : 's'} from ${targets.length} provider${targets.length === 1 ? '' : 's'}${errors ? ` · ${errors} failed` : ''}`;
-  }
-  const anyNext = [...hasNextByProvider.values()].some(Boolean);
-  $('#search-more').hidden = !anyNext;
+  flushSearchMerge(); // final render — "no results" and load-more visibility only decided now
 }
 
 $('#search-go').addEventListener('click', () => runSearch(true));
 $('#search-more').addEventListener('click', async () => {
   state.searchPage += 1;
-  await runSearch(false);
+  await runSearch(false); // per-provider: only providers that reported hasNext are queried
 });
 searchInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { hideSuggestions(); runSearch(true); }
-  else if (e.key === 'Escape') hideSuggestions();
+  else if (e.key === 'Escape') {
+    if (searchInput.value) { searchInput.value = ''; runSearch(true); searchInput.focus(); }
+    else { hideSuggestions(); searchInput.blur(); }
+  }
 });
 searchInput.addEventListener('input', debounce(() => {
   $('#search-clear').hidden = !searchInput.value;
   updateSuggestions();
 }, 300));
 $('#search-clear').addEventListener('click', () => { searchInput.value = ''; runSearch(true); searchInput.focus(); });
+
+$$('#search-filters .filter-chip').forEach((chip) => {
+  chip.addEventListener('click', () => {
+    const bucket = chip.getAttribute('data-filter');
+    state.searchFilter.bucket = state.searchFilter.bucket === bucket ? null : bucket;
+    syncFilterChips();
+    renderSearchGrid();
+  });
+});
+$('#filter-year').addEventListener('change', (e) => {
+  state.searchFilter.year = e.target.value ? Number(e.target.value) : null;
+  syncFilterChips();
+  renderSearchGrid();
+});
+$('#filter-clear').addEventListener('click', clearSearchFilters);
+
+/* Arrow keys move focus between cards in the results grid. */
+resultsGrid.addEventListener('keydown', (e) => {
+  const card = e.target.closest && e.target.closest('.poster-card');
+  if (!card) return;
+  const cards = [...resultsGrid.querySelectorAll('.poster-card')];
+  const index = cards.indexOf(card);
+  if (index === -1) return;
+  let columns = 1;
+  try { columns = Math.max(1, getComputedStyle(resultsGrid).gridTemplateColumns.split(' ').filter(Boolean).length); } catch { /* jsdom */ }
+  let target = null;
+  if (e.key === 'ArrowRight') target = index + 1;
+  else if (e.key === 'ArrowLeft') target = index - 1;
+  else if (e.key === 'ArrowDown') target = index + columns;
+  else if (e.key === 'ArrowUp') target = index - columns;
+  if (target !== null && cards[target]) { e.preventDefault(); cards[target].focus(); }
+});
+
+/* Global shortcuts: `/` or Ctrl/Cmd+K focuses search, Escape closes modal/suggestions. */
+function goAndFocusSearch() {
+  navigate('#/search');
+  renderRoute(); // sync — guarantees the screen is visible before focusing
+  searchInput.focus();
+}
+
+document.addEventListener('keydown', (e) => {
+  const t = e.target;
+  const tag = t && t.tagName;
+  const inField = tag === 'INPUT' || tag === 'TEXTAREA' || (t && t.isContentEditable);
+  if (!inField && e.key === '/') {
+    e.preventDefault();
+    goAndFocusSearch();
+    return;
+  }
+  if (!inField && (e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault();
+    goAndFocusSearch();
+    return;
+  }
+  if (e.key === 'Escape' && !inField) {
+    const root = $('#modal-root');
+    if (root && !root.hidden) closeModal();
+    else hideSuggestions();
+  }
+});
 
 /* ═══════════ DETAIL screen ═══════════ */
 const detailScreen = $('#screen-detail');

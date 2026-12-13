@@ -647,3 +647,16 @@ input, select, textarea { font-family: inherit; }
 .health-dot.amber { background: #fbbf24; box-shadow: 0 0 6px rgba(251, 191, 36, .5); }
 .health-dot.red { background: #f87171; box-shadow: 0 0 6px rgba(248, 113, 113, .5); }
 .health-dot.grey { background: #6b7280; }
+
+/* ═══════════ search filter chips ═══════════ */
+.search-filters { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 2px; }
+.filter-label { font-size: 10px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-faint); }
+.filter-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.filter-chip { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-size: 11px; font-weight: 700; color: var(--text-muted); cursor: pointer; font-family: var(--font); }
+.filter-chip:hover { border-color: var(--accent); color: var(--text); }
+.filter-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.filter-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.filter-select { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; color: var(--text-muted); font-size: 11px; font-weight: 700; padding: 6px 10px; font-family: var(--font); }
+.filter-clear { background: none; border: none; color: var(--accent); font-size: 11px; font-weight: 800; cursor: pointer; text-decoration: underline; padding: 6px 4px; font-family: var(--font); }
+.sources-chip { position: absolute; top: 8px; right: 8px; background: rgba(10, 8, 6, .78); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(4px); color: #f5f0e6; font-size: 9px; font-weight: 800; letter-spacing: .6px; border-radius: 999px; padding: 4px 8px; pointer-events: none; text-transform: uppercase; }
+.poster-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

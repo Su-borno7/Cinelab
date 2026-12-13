@@ -134,16 +134,28 @@
       <div class="screen-head search-head">
         <div class="search-box">
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.8" cy="10.8" r="5.3"/><line x1="14.9" y1="14.9" x2="20" y2="20"/></svg>
-          <input id="search-input" type="text" placeholder="Search movies, series, anime…" autocomplete="off" spellcheck="false" autofocus>
-          <button class="search-clear" id="search-clear" title="Clear" hidden>
+          <input id="search-input" type="text" placeholder="Search movies, series, anime…" autocomplete="off" spellcheck="false" autofocus aria-label="Search titles">
+          <button class="search-clear" id="search-clear" title="Clear" aria-label="Clear search" hidden>
             <svg viewBox="0 0 24 24" width="16" height="16"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </button>
         </div>
         <button class="btn btn-accent" id="search-go">Search</button>
       </div>
       <div class="scope-chips" id="search-scope"></div>
+      <div class="search-filters" id="search-filters" hidden>
+        <span class="filter-label" id="filter-label">Filter</span>
+        <div class="filter-chips" role="group" aria-labelledby="filter-label">
+          <button class="filter-chip" data-filter="movie" aria-pressed="false">Movies</button>
+          <button class="filter-chip" data-filter="series" aria-pressed="false">Series</button>
+          <button class="filter-chip" data-filter="anime" aria-pressed="false">Anime</button>
+          <select id="filter-year" class="filter-select" aria-label="Filter by year">
+            <option value="">All years</option>
+          </select>
+        </div>
+        <button class="filter-clear" id="filter-clear" hidden>Clear filters</button>
+      </div>
       <div class="suggestion-list" id="search-suggestions" role="listbox" hidden></div>
-      <div class="search-meta" id="search-meta"></div>
+      <div class="search-meta" id="search-meta" role="status" aria-live="polite"></div>
       <div class="history-block" id="search-history"></div>
       <div class="results-grid" id="search-results"></div>
       <div class="load-more-wrap"><button class="btn btn-ghost" id="search-more" hidden>Load more results</button></div>

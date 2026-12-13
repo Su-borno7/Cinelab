@@ -255,6 +255,100 @@ test('movie detail Play resolves links and opens the player overlay', async () =
   assert.ok(doc.querySelectorAll('#player-video track').length >= 1);
 });
 
+test('unified results: two providers with the same title merge into one card with an N-sources chip, and filter chips narrow client-side', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  // make the single fake provider return the same title twice (as two "sources" would)
+  const originalSearch = fake.api.bridge.search;
+  fake.api.bridge.search = async (query, provider, page) => ({
+    provider, query, page, hasNext: false,
+    items: [
+      { name: 'Moonrise Kingdom', url: 'https://example.com/moonrise-a', type: 'Movie', posterUrl: 'https://img.example.com/a.jpg', year: 2012 },
+      { name: 'Moonrise Kingdom (2012)', url: 'https://example.com/moonrise-b', type: 'Movie', posterUrl: null, year: 2012 },
+      { name: 'Moonrise Kingdom', url: 'https://example.com/moonrise-c', type: 'TvSeries', posterUrl: null, year: 2009 },
+    ],
+  });
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'moonrise';
+  doc.querySelector('#search-go').click();
+  await flush();
+  let cards = doc.querySelectorAll('#search-results .poster-card');
+  assert.equal(cards.length, 2, 'movie cluster merges (year-equal), series stays separate');
+  const merged = [...cards].find((c) => c.textContent.includes('Moonrise Kingdom') && c.querySelector('.sources-chip'));
+  assert.ok(merged, 'merged card carries an N-sources chip');
+  assert.match(merged.querySelector('.sources-chip').textContent, /2 sources/);
+  // Movies filter hides the series card
+  const moviesChip = [...doc.querySelectorAll('#search-filters .filter-chip')].find((c) => c.getAttribute('data-filter') === 'movie');
+  moviesChip.click();
+  await flush();
+  cards = doc.querySelectorAll('#search-results .poster-card');
+  assert.equal(cards.length, 1);
+  assert.match(doc.querySelector('#search-meta').textContent, /1 filtered out/);
+  // Series filter empties the grid → filter empty state + Clear filters
+  const seriesChip = [...doc.querySelectorAll('#search-filters .filter-chip')].find((c) => c.getAttribute('data-filter') === 'series');
+  seriesChip.click();
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-results .poster-card').length, 1, 'series-only view shows only the series card');
+  assert.equal(moviesChip.getAttribute('aria-pressed'), 'false');
+  assert.equal(seriesChip.getAttribute('aria-pressed'), 'true');
+  // Series chip toggles off → back to both clusters, Clear filters hides
+  seriesChip.click();
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-results .poster-card').length, 2);
+  assert.equal(doc.querySelector('#filter-clear').hidden, true, 'clear button hides once no filter is set');
+  // Set the movie filter again and clear it with the Clear filters button
+  moviesChip.click();
+  await flush();
+  const clearBtn = doc.querySelector('#filter-clear');
+  assert.equal(clearBtn.hidden, false);
+  clearBtn.click();
+  await flush();
+  assert.equal(doc.querySelectorAll('#search-results .poster-card').length, 2);
+  assert.equal(doc.querySelector('#search-filters .filter-chip').getAttribute('aria-pressed'), 'false');
+  fake.api.bridge.search = originalSearch;
+});
+
+test('filter chips row is hidden until a search runs', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  assert.equal(doc.querySelector('#search-filters').hidden, true);
+  doc.querySelector('#search-input').value = 'q';
+  doc.querySelector('#search-go').click();
+  await flush();
+  assert.equal(doc.querySelector('#search-filters').hidden, false);
+});
+
+test('grid keyboard arrows move focus between cards', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'test';
+  doc.querySelector('#search-go').click();
+  await flush();
+  const cards = doc.querySelectorAll('#search-results .poster-card');
+  cards[0].focus();
+  const evt = new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true });
+  cards[0].dispatchEvent(evt);
+  assert.equal(doc.activeElement, cards[1]);
+});
+
+test('slash shortcut focuses search from outside fields, and does not fire while typing in the input', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const home = doc.querySelector('#screen-home');
+  home.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
+  await flush();
+  assert.equal(doc.activeElement, doc.querySelector('#search-input'));
+  // Now inside the input: `/` must type a slash, not re-trigger anything
+  const input = doc.querySelector('#search-input');
+  input.dispatchEvent(new window.KeyboardEvent('keydown', { key: '/', bubbles: true }));
+  assert.equal(doc.activeElement, input, 'focus stays in the input while typing /');
+});
+
 test('tv-series detail lists episodes and episode Play passes the episode number', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
