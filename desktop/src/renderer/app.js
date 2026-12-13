@@ -363,7 +363,7 @@ function updateBridgeBar() {
   if (!dot || !text) return;
   if (state.bridgeOk) {
     dot.className = 'bridge-dot ok';
-    text.textContent = `Bridge connected — ${state.providers.length} provider${state.providers.length === 1 ? '' : 's'} loaded from ${new Set(state.providers.map((p) => p.internalName)).size} extension(s)`;
+    text.textContent = `Bridge connected — ${state.providers.length} provider${state.providers.length === 1 ? '' : 's'} loaded from ${new Set(state.providers.map((p) => p.pluginInternalName || p.internalName)).size} extension(s)`;
   } else {
     dot.className = 'bridge-dot err';
     text.textContent = 'Bridge offline — extension content is unavailable. Check that a JRE is bundled or install Java 21+.';
