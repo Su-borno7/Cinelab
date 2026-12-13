@@ -156,8 +156,10 @@ object Serialize {
         "headers" to s.headers,
     )
 
-    fun provider(internalName: String, p: MainAPI): Map<String, Any?> = mapOf(
-        "internalName" to internalName,
+    /** `id` is what the app sends back to address this provider (see providersJson in Main). */
+    fun provider(pluginInternalName: String, id: String, p: MainAPI): Map<String, Any?> = mapOf(
+        "internalName" to id,
+        "pluginInternalName" to pluginInternalName,
         "name" to p.name,
         "mainUrl" to p.mainUrl,
         "lang" to p.lang,

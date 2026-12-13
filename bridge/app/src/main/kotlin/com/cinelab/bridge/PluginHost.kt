@@ -44,9 +44,27 @@ class PluginHost(private val cacheDir: File) {
     val allProviders: List<MainAPI>
         get() = loaded.flatMap { it.providers }
 
-    fun findProvider(nameOrMainUrl: String): MainAPI? =
-        allProviders.firstOrNull { it.name.equals(nameOrMainUrl, ignoreCase = true) }
-            ?: allProviders.firstOrNull { it.mainUrl.trimEnd('/') == nameOrMainUrl.trimEnd('/') }
+    /**
+     * Resolve what the app sends: "<plugin>::<provider name>" (plugins with
+     * several providers), the plugin name (plugins with a single provider —
+     * and, as a last resort, the first provider of a multi-provider plugin),
+     * a provider name or its main URL.
+     */
+    fun findProvider(key: String): MainAPI? {
+        val now = loaded
+        if (key.contains("::")) {
+            val plugin = key.substringBefore("::")
+            val name = key.substringAfter("::")
+            now.firstOrNull { it.internalName == plugin }
+                ?.providers?.firstOrNull { it.name.equals(name, ignoreCase = true) }
+                ?.let { return it }
+        }
+        now.firstOrNull { it.internalName == key && it.providers.size == 1 }?.providers?.firstOrNull()?.let { return it }
+        val all = now.flatMap { it.providers }
+        return all.firstOrNull { it.name.equals(key, ignoreCase = true) }
+            ?: all.firstOrNull { it.mainUrl.trimEnd('/') == key.trimEnd('/') }
+            ?: now.firstOrNull { it.internalName == key }?.providers?.firstOrNull()
+    }
 
     /** Translate the dex payload of a .cs3 to a JVM jar, using the on-disk cache. */
     private fun translatedJar(cs3: File): File {

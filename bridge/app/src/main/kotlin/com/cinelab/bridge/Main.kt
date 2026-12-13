@@ -133,7 +133,13 @@ object Main {
 
         fun providersJson(): List<Map<String, Any?>> =
             host.loaded.flatMap { loadedPlugin ->
-                loadedPlugin.providers.map { Serialize.provider(loadedPlugin.internalName, it) }
+                // A plugin can register several providers (DhakaFlix 7/9/12/14, 9kMovies Info/Org…).
+                // The plugin name alone cannot address one of them, so those get "<plugin>::<name>".
+                val multi = loadedPlugin.providers.size > 1
+                loadedPlugin.providers.map {
+                    val id = if (multi) "${loadedPlugin.internalName}::${it.name}" else loadedPlugin.internalName
+                    Serialize.provider(loadedPlugin.internalName, id, it)
+                }
             }
 
         fun handle(exchange: HttpExchange) {
