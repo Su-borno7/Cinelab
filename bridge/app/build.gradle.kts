@@ -13,6 +13,10 @@ dependencies {
     implementation(project(":cs-library"))
     implementation(project(":android-shim"))
     implementation("de.femtopedia.dex2jar:dex-translator:2.4.38")
+    // Bytecode post-processing of the dex2jar output: restore Kotlin value-class
+    // member names (dex2jar mangles '-' to '_'). See NameDesanitizer.kt.
+    implementation("org.ow2.asm:asm:9.5")
+    implementation("org.ow2.asm:asm-commons:9.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin:2.13.1")
@@ -20,6 +24,8 @@ dependencies {
     // bytecode verification matches what the Android runtime tolerates for
     // dex2jar output (missing reference types).
     testImplementation(kotlin("test"))
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 application {

@@ -58,24 +58,44 @@ class PluginHost(private val cacheDir: File) {
         if (tmpDir.exists()) tmpDir.deleteRecursively()
         tmpDir.mkdirs()
         var found = 0
+        var classEntries = 0
         ZipInputStream(cs3.inputStream().buffered()).use { zip ->
             var entry = zip.nextEntry
             while (entry != null) {
                 val name = entry.name
-                if (!entry.isDirectory && Regex("classes(\\d*)?\\.dex").matches(File(name).name)) {
-                    val dexBytes = zip.readBytes()
-                    val dexFile = File(tmpDir, File(name).name)
-                    dexFile.writeBytes(dexBytes)
-                    com.googlecode.d2j.dex.Dex2jar.from(dexFile)
-                        .withExceptionHandler(com.googlecode.d2j.dex.BaseDexExceptionHandler())
-                        .topoLogicalSort()
-                        .to(tmpDir.toPath()) // directory: writes <class>.class files
-                    found++
+                if (!entry.isDirectory) {
+                    when {
+                        Regex("classes(\\d*)?\\.dex").matches(File(name).name) -> {
+                            val dexBytes = zip.readBytes()
+                            val dexFile = File(tmpDir, File(name).name)
+                            dexFile.writeBytes(dexBytes)
+                            com.googlecode.d2j.dex.Dex2jar.from(dexFile)
+                                .withExceptionHandler(com.googlecode.d2j.dex.BaseDexExceptionHandler())
+                                .topoLogicalSort()
+                                .to(tmpDir.toPath()) // directory: writes <class>.class files
+                            found++
+                        }
+                        // Some community repositories ship plain JVM .class files
+                        // instead of dex; copy them through untouched.
+                        name.endsWith(".class") -> {
+                            val targetFile = File(tmpDir, name)
+                            targetFile.parentFile.mkdirs()
+                            targetFile.writeBytes(zip.readBytes())
+                            classEntries++
+                        }
+                    }
                 }
                 entry = zip.nextEntry
             }
         }
-        if (found == 0) throw IllegalStateException("No classes.dex found in ${cs3.name}")
+        if (found == 0 && classEntries == 0) {
+            throw IllegalStateException("No classes.dex (or .class files) found in ${cs3.name}")
+        }
+        if (found > 0) {
+            // dex2jar mangles Kotlin value-class member names; restore them or
+            // every intrinsic crossing into kotlin-stdlib links to a missing method.
+            NameDesanitizer.desanitizeTree(tmpDir)
+        }
         // jar the translated .class files
         jarDir(tmpDir, target)
         tmpDir.deleteRecursively()
