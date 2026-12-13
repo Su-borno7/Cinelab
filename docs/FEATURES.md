@@ -50,9 +50,51 @@ Cinelab for Android (`com.cinelab.app`):
 - Built and tested by GitHub Actions on every push to `android/**`; tagged `android-v*`
   releases are signed and attached automatically by `release-android.yml`.
 
-## Cinelab for PC (`desktop-v1.0.6`)
+## Cinelab for PC (`desktop-v1.0.10`)
 
 An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build):
+
+### What changed in 1.0.10
+
+- **Unified search** — results from every enabled provider are merged into one card per
+  title (Unicode-safe normalisation, typo-tolerant relevance, provider years as strong
+  signals, live/audio/media type buckets for grouping, best poster/year kept). Merged
+  cards carry an **"N sources"** chip; sources are ranked by measured quality. Search
+  streams in with skeleton placeholders and re-merges with a ~150 ms debounce; "No
+  results" only appears once every provider has answered. Client-side **Movies / Series /
+  Anime / year** filter chips (Series includes cartoons, Asian dramas and documentaries)
+  with a "Clear filters" empty state; **Load more** queries only providers with more
+  pages. Keyboard: `/` or **Ctrl/Cmd+K** focuses search (never while typing), arrows move
+  between cards, Enter opens, Escape clears.
+- **Source health & ranking** — the detail screen auto-loads the best-ranked source for a
+  title. A **Source** button opens a picker with a green/amber/red/grey health dot per
+  provider, measured success rate and average load time; picking one is remembered for
+  that title. Automatic fallback: when a detail load fails, a stream can't be resolved, or
+  playback errors fatally, the app switches to the next-ranked source ("Switching to a
+  faster source…"), never loops A↔B, and reports cleanly when every source is exhausted.
+- **Home hero** — "My List" button shares the same library key as the detail screen;
+  titles are cleaned for display ("The English Patient" stays intact); type/year labels
+  render only from reliable provider data; **NSFW picks are excluded unless adult content
+  is enabled in Settings → Content**. The hero slowly auto-rotates (7 s) and pauses on
+  background tabs, off-screen, hover and reduced-motion.
+- **Update check** — fixed macOS asset matching (`.dmg`, was AppImage); 10 s timeout as
+  the first step; ETag/If-None-Match caching and the ≥24 h throttle live in
+  `update-check.json` (never in settings); auto-check stays quiet for 304/rate-limit/
+  network errors; Settings shows the exact outcome (including error text); a newer
+  release offers Download / Later / Skip this version. The desktop release workflow now
+  refuses to tag a version ≤ the last released desktop tag.
+- **Extension reachability probe** — `raw.githubusercontent.com` is probed (5 s timeout)
+  at startup in the background; any HTTP response counts as alive. jsDelivr rewriting is
+  engaged **only after two consecutive failures** and is undoable from an in-app toast;
+  the `jsdelivrProxy` setting stays as an explicit override.
+- **Android backup import** — Settings → Android backup restores library, search history
+  and watch positions from a Cinelab/CloudStream backup file. Accounts, settings and
+  tokens are never imported; unknown keys are ignored and counted; an exact-count summary
+  is shown.
+- Renderer issues fixed along the way: per-session proxy tokens with Host/Origin checks,
+  extension installs resolving from a fresh HTTPS manifest (never the caller-supplied
+  URL), corrupt store files backed up aside instead of overwritten, and timeouts on
+  upstream fetches.
 
 ### Watching
 
