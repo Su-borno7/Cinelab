@@ -1,29 +1,38 @@
 'use strict';
 /**
- * Cinelab — reachability probe for raw.githubusercontent.com (port of the
- * Android "is the host reachable before trusting it" idea).
+ * Cinelab — reachability probe for raw.githubusercontent.com.
  *
- * Behaviour contract:
+ * Semantics (agreed with review):
  *  - Probe a stable, non-project-owned raw.githubusercontent URL with a 5 s
- *    timeout. ANY HTTP response — whatever the status — counts as reachable.
- *    Only timeouts / connection errors count as failure.
- *  - The probe (and every failure observed on real raw fetches) feeds one
- *    consecutive-failure counter. raw is only considered unreachable after
- *    FAILURES_BEFORE_PROXY (2) consecutive failures; a success resets it.
- *  - Automatic jsDelivr rewriting happens ONLY after those 2 consecutive
- *    failures — never preemptively. The user's jsdelivrProxy setting stays:
- *    when it is ON, jsDelivr is always used (explicit opt-in, unchanged).
- *    Auto-switching can be undone (undoForceRaw) which pins raw for the session.
+ *    timeout, at startup, in the background. ANY HTTP response — whatever the
+ *    status — counts as reachable. Only timeouts / connection errors fail.
+ *  - Failures only count toward the automatic jsDelivr switch when they are
+ *    SEPARATED IN TIME (default: 60 s apart). A burst of failures inside one
+ *    launch is one incident: the probe failing and a fetch failing 2 s later
+ *    must NOT flip the proxy. The canonical double-failure is "two launches in
+ *    a row" (or two network incidents ≥ 60 s apart).
+ *  - The counter, the last-failure timestamp, the auto-proxy decision and a
+ *    user's explicit undo are persisted in `<userData>/reachability.json`, so
+ *    the state survives restarts (corrupt file moved aside, never overwritten).
+ *  - The user's jsdelivrProxy setting always wins (explicit opt-in), as before.
+ *  - Auto-switching is undone via undoAutoProxy(): pins raw for the session AND
+ *    persists the undo, so the auto-switch stays off until the user re-enables
+ *    it via the setting (or deletes the state file).
  *  - The probe never blocks startup — call probeInBackground() and forget it.
+ *
+ * Passing `stateFile: null` (or omitting it) keeps the state purely in memory —
+ * used by tests.
  */
-const DESKTOP_UA =
-  'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
+const fs = require('fs');
+const path = require('path');
+
+const DESKTOP_UA = 'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
 
 const PROBE_URL = 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore';
 const PROBE_TIMEOUT_MS = 5_000;
 const FAILURES_BEFORE_PROXY = 2;
+const FAILURE_SEPARATION_MS = 60_000;
 
-/** raw.githubusercontent.com URL pointing at githubusercontent content that may go through jsDelivr. */
 function applyJsdelivrProxy(url, enabled) {
   if (!enabled) return url;
   const m = /^https:\/\/raw\.githubusercontent\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+)\/(.*)$/.exec(url);
@@ -38,55 +47,95 @@ function isRawHost(url) {
   }
 }
 
+function readStateFile(file) {
+  if (!file) return { consecutiveFailures: 0, lastFailureAt: 0, forceRaw: false, autoProxied: false };
+  try {
+    const raw = fs.readFileSync(file, 'utf8');
+    const parsed = JSON.parse(raw);
+    return {
+      consecutiveFailures: Number.isFinite(parsed && parsed.consecutiveFailures) ? parsed.consecutiveFailures : 0,
+      lastFailureAt: Number.isFinite(parsed && parsed.lastFailureAt) ? parsed.lastFailureAt : 0,
+      forceRaw: !!(parsed && parsed.forceRaw),
+      autoProxied: !!(parsed && parsed.autoProxied),
+    };
+  } catch (err) {
+    if (err && err.code !== 'ENOENT') {
+      try { fs.renameSync(file, `${file}.corrupt-${Date.now()}`); } catch { /* keep whatever is there */ }
+      console.warn('[reachability] corrupt state file moved aside:', err.message || err);
+    }
+    return { consecutiveFailures: 0, lastFailureAt: 0, forceRaw: false, autoProxied: false };
+  }
+}
+
+function writeStateFile(file, state) {
+  if (!file) return;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify(state, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    console.warn('[reachability] could not persist state:', err.message || err);
+  }
+}
+
 class Reachability {
   /**
    * @param {object} [opts]
-   *   fetchImpl: fetch-like (defaults to global fetch) — injected for tests
-   *   onAutoProxy: () => void — fired once when the counter crosses the threshold
-   *   probeUrl / timeoutMs: override knobs for tests
+   *   fetchImpl: fetch-like (defaults to global fetch)
+   *   stateFile: path for persistence — omit/null for memory-only (tests)
+   *   onAutoProxy: () => void — fired once per auto-switch engagement
+   *   separationMs / timeoutMs / probeUrl / failuresBeforeProxy: knobs (tests)
+   *   now: () => ms epoch (tests)
    */
-  constructor({ fetchImpl, onAutoProxy, probeUrl = PROBE_URL, timeoutMs = PROBE_TIMEOUT_MS, failuresBeforeProxy = FAILURES_BEFORE_PROXY } = {}) {
+  constructor({ fetchImpl, stateFile = null, onAutoProxy, probeUrl = PROBE_URL, timeoutMs = PROBE_TIMEOUT_MS, failuresBeforeProxy = FAILURES_BEFORE_PROXY, separationMs = FAILURE_SEPARATION_MS, now = () => Date.now() } = {}) {
     this.fetch = fetchImpl || (typeof fetch === 'function' ? fetch.bind(globalThis) : null);
     this.probeUrl = probeUrl;
     this.timeoutMs = timeoutMs;
     this.failuresBeforeProxy = failuresBeforeProxy;
+    this.separationMs = separationMs;
+    this.now = now;
+    this.stateFile = stateFile;
     this.onAutoProxy = onAutoProxy || (() => {});
-    this.consecutiveFailures = 0;
-    this.forceRaw = false;      // user undid the auto switch — pin raw for the session
-    this.autoProxied = false;   // true once we auto-switched (for reporting/tests)
+    const persisted = readStateFile(stateFile);
+    this.consecutiveFailures = persisted.consecutiveFailures;
+    this.lastFailureAt = persisted.lastFailureAt;
+    this.forceRaw = persisted.forceRaw;
+    this.autoProxied = persisted.autoProxied;
     this.lastProbeAt = 0;
-    this.lastProbeOk = null;    // null = never probed
+    this.lastProbeOk = null;
   }
 
-  /** One probe. ANY HTTP response → true; timeout/connection error → false. Never throws. */
-  async probeOnce() {
-    if (!this.fetch) { this.lastProbeOk = false; this.lastProbeAt = Date.now(); return false; }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error(`probe timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
-    try {
-      const res = await this.fetch(this.probeUrl, {
-        signal: controller.signal,
-        redirect: 'follow',
-        headers: { 'User-Agent': DESKTOP_UA, Accept: '*/*' },
-      });
-      // Release the socket immediately — the status alone is the answer.
-      try { if (res.body && typeof res.body.cancel === 'function') await res.body.cancel(); } catch { /* ignore */ }
-      this._noteResult(true);
-      return true;
-    } catch {
-      this._noteResult(false);
+  _state() {
+    return {
+      consecutiveFailures: this.consecutiveFailures,
+      lastFailureAt: this.lastFailureAt,
+      forceRaw: this.forceRaw,
+      autoProxied: this.autoProxied,
+    };
+  }
+
+  _persist() {
+    writeStateFile(this.stateFile, this._state());
+  }
+
+  /** Record a network-level failure. Folds bursts: a failure younger than separationMs is the same incident. */
+  noteFetchNetworkFailure(url) {
+    if (!isRawHost(url)) return;
+    this._noteFailure();
+  }
+
+  _noteFailure() {
+    const now = this.now();
+    if (this.lastFailureAt && now - this.lastFailureAt < this.separationMs) {
+      this.lastProbeOk = false; // burst folded — the incident counts once
       return false;
-    } finally {
-      clearTimeout(timer);
     }
-  }
-
-  _noteResult(ok) {
-    this.lastProbeAt = Date.now();
-    this.lastProbeOk = ok;
-    if (ok) { this.consecutiveFailures = 0; return; }
     this.consecutiveFailures += 1;
+    this.lastFailureAt = now;
     this._maybeAutoProxy();
+    this._persist();
+    return true;
   }
 
   _maybeAutoProxy() {
@@ -97,32 +146,48 @@ class Reachability {
     }
   }
 
-  /**
-   * Fire the probe without awaiting it — call during startup. Resolves when
-   * the probe completes but nothing depends on the result synchronously.
-   */
+  /** Any answered HTTP response resets the consecutive-failure accounting. */
+  noteFetchSuccess(url) {
+    if (url && !isRawHost(url)) return;
+    this.consecutiveFailures = 0;
+    this.lastFailureAt = 0;
+    this.lastProbeOk = true;
+    this._persist();
+  }
+
+  /** One probe. ANY HTTP response → true; timeout/connection error → false. Never throws. */
+  async probeOnce() {
+    if (!this.fetch) { this.lastProbeAt = this.now(); this.lastProbeOk = false; return false; }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error(`probe timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
+    try {
+      const res = await this.fetch(this.probeUrl, {
+        signal: controller.signal,
+        redirect: 'follow',
+        headers: { 'User-Agent': DESKTOP_UA, Accept: '*/*' },
+      });
+      try { if (res.body && typeof res.body.cancel === 'function') await res.body.cancel(); } catch { /* ignore */ }
+      this.lastProbeOk = true;
+      this.noteFetchSuccess(null); // any HTTP response resets the counter
+      return true;
+    } catch {
+      this.lastProbeOk = false;
+      this.lastProbeAt = this.now();
+      this._noteFailure();
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   probeInBackground() {
     return this.probeOnce().catch(() => false);
-  }
-
-  /** Record the outcome of a real raw.githubusercontent.com fetch. */
-  noteFetchSuccess(url) {
-    if (!isRawHost(url)) return;
-    this.consecutiveFailures = 0;
-    this.lastProbeOk = true;
-  }
-
-  /** Network-level failure (NOT an HTTP error response) for a raw URL. */
-  noteFetchNetworkFailure(url) {
-    if (!isRawHost(url)) return;
-    this.consecutiveFailures += 1;
-    this._maybeAutoProxy();
   }
 
   /** True when requests to raw should be routed through jsDelivr right now. */
   shouldUseJsdelivr(userProxySetting) {
     if (userProxySetting) return true;           // explicit opt-in — always wins
-    if (this.forceRaw) return false;             // user undid the auto switch
+    if (this.forceRaw) return false;             // user undid the auto switch (persisted)
     return this.consecutiveFailures >= this.failuresBeforeProxy;
   }
 
@@ -131,11 +196,25 @@ class Reachability {
     return applyJsdelivrProxy(url, this.shouldUseJsdelivr(userProxySetting));
   }
 
-  /** Undo the auto switch — pins raw.githubusercontent.com for this session. */
+  /** Undo the auto switch — pins raw.githubusercontent.com and persists the undo. */
   undoAutoProxy() {
     this.forceRaw = true;
     this.consecutiveFailures = 0;
+    this.lastFailureAt = 0;
+    this._persist();
     return true;
+  }
+
+  /** Snapshot for diagnostics/tests. */
+  status() {
+    return {
+      consecutiveFailures: this.consecutiveFailures,
+      lastFailureAt: this.lastFailureAt,
+      forceRaw: this.forceRaw,
+      autoProxied: this.autoProxied,
+      lastProbeAt: this.lastProbeAt,
+      lastProbeOk: this.lastProbeOk,
+    };
   }
 }
 
@@ -146,4 +225,5 @@ module.exports = {
   PROBE_URL,
   PROBE_TIMEOUT_MS,
   FAILURES_BEFORE_PROXY,
+  FAILURE_SEPARATION_MS,
 };

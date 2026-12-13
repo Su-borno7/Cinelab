@@ -407,6 +407,7 @@ app.whenReady().then(async () => {
   // timeout, non-project-owned URL). It never blocks startup; jsDelivr is only
   // engaged automatically after 2 consecutive failures.
   reachability = new Reachability({
+    stateFile: path.join(getUserData(), 'reachability.json'),
     onAutoProxy: () => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', 'reachability-jsdelivr');
     },
@@ -440,7 +441,8 @@ app.whenReady().then(async () => {
   seedVerifiedCatalogueRepo();
   autoCheckUpdates();
   reachability.probeInBackground().then((ok) => {
-    console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable (1 consecutive failure)'}`);
+    const s = reachability.status();
+    console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable'} — consecutive failures: ${s.consecutiveFailures}${s.forceRaw ? ', auto-proxy undone by user (raw pinned)' : ''}${s.autoProxied ? ', jsDelivr auto-active' : ''}`);
   }); // silent unless a newer desktop-v* release exists (respects checkUpdatesOnLaunch)
 
   // Load the enabled extension set in the background; the renderer starts on
