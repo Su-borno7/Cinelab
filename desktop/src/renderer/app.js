@@ -221,6 +221,43 @@ function rememberDetailSession(session) {
   }
 }
 
+/**
+ * Automatic source fallback (Android fallbackToNextSource analogue). The failed
+ * provider is recorded as tried (anything that actually failed), then the
+ * next-ranked source for this title is selected and the detail screen is
+ * reloaded on it. Returns true when a fallback load was started — callers must
+ * then return without posting their own failure UI (the screen stays in the
+ * loading state).
+ */
+async function fallbackToNextSource(failedProvider, detailUrl) {
+  const session = state.detailSessions.get(detailUrl);
+  if (!session) return false;
+  const cacheKey = window.CinelabUnify
+    ? window.CinelabUnify.cacheKeyOf(session.title || detailUrl)
+    : String(detailUrl);
+  let health = {}; let lastWorking = {};
+  try {
+    const all = api.sourceHealth ? await api.sourceHealth.getAll() : null;
+    health = all?.health || {};
+    lastWorking = all?.lastWorking || {};
+  } catch { /* keep first-seen order */ }
+  const ranked = window.CinelabSourceHealth
+    ? window.CinelabSourceHealth.rankSources(session.sources, cacheKey, health, lastWorking)
+    : session.sources.slice();
+  const priorTried = session.tried; // failures from earlier attempts, excluding the current one
+  session.tried = new Set([...priorTried, failedProvider]);
+  const next = window.CinelabSourceFallback
+    ? window.CinelabSourceFallback.nextSource(ranked, failedProvider, priorTried)
+    : null;
+  if (!next) return false;
+  // One-shot: the next renderDetail honours this pick even if re-ranking would choose otherwise.
+  session.fallbackTo = next.apiName;
+  if (session.pickedSource === failedProvider) session.pickedSource = null; // the manual pick just failed
+  toast('Switching to a faster source…', 'info');
+  renderDetail(next.apiName, next.url);
+  return true;
+}
+
 function detailSourcesFor(provider, item) {
   if (item && Array.isArray(item._sources) && item._sources.length) return item._sources;
   return [{
@@ -1000,7 +1037,12 @@ async function renderDetail(provider, url) {
   const picked = session.pickedSource && ranked.some((s) => s.apiName === session.pickedSource)
     ? session.pickedSource
     : null;
-  const chosen = picked ? ranked.find((s) => s.apiName === picked) : ranked[0];
+  const fallbackPick = session.fallbackTo && ranked.some((s) => s.apiName === session.fallbackTo)
+    ? session.fallbackTo
+    : null;
+  delete session.fallbackTo; // one-shot — never leaks into later renders or sessions
+  const forcedName = fallbackPick || picked; // fallback outranks the manual pick (which has just failed)
+  const chosen = forcedName ? ranked.find((s) => s.apiName === forcedName) : ranked[0];
   provider = chosen.apiName;
   url = chosen.url;
   state.detailCurrent = { provider, url, cacheKey, session, ranked };
@@ -1011,6 +1053,10 @@ async function renderDetail(provider, url) {
     d = await api.bridge.load(provider, url);
   } catch (err) {
     try { api.sourceHealth?.record({ provider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
+    // Automatic fallback: switch to the next-ranked source for this title.
+    // Renders another detail attempt; it returns true when one was started.
+    const switched = await fallbackToNextSource(provider, url);
+    if (switched) return;
     detailScreen.innerHTML = '';
     const wrap = el('div', 'empty-state');
     wrap.appendChild(el('h2', null, 'Couldn’t load this title'));
@@ -1281,6 +1327,12 @@ const player = {
   activeSkipSegment: null,
 };
 const video = $('#player-video');
+video.addEventListener('error', () => {
+  // Fatal error on the native engine. HLS/DASH engines surface their own
+  // fatal errors through their libraries; this is the catch-all.
+  if (player.hls || player.dash) return;
+  handleFatalPlayback();
+});
 
 function playerHeaders(link) {
   const headers = Object.assign({}, link.headers || {});
@@ -1337,12 +1389,19 @@ async function playEpisode(provider, url, d, ep, button) {
 async function startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList }) {
   if (button) { button.disabled = true; }
   toast('Resolving stream…', 'info', 2500);
+  const session = state.detailSessions.get(detailUrl) || null;
+  const noteFailureAndSwitch = async (failedProvider) => {
+    try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
+    if (!session) return false;
+    return fallbackToNextSource(failedProvider, detailUrl);
+  };
   try {
     const res = await api.bridge.loadLinks(provider, data, episode && episode.episode != null ? String(episode.episode) : null);
     const links = (res && res.links) || [];
     const subtitles = (res && res.subtitles) || [];
     if (!links.length) {
-      toast('No playable streams found. Try another source.', 'error');
+      if (await noteFailureAndSwitch(provider)) return;
+      toast('No playable streams found on any source.', 'error');
       return;
     }
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList });
@@ -1352,10 +1411,30 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       posterUrl: entry?.posterUrl || null, type: entry?.type || null,
     });
   } catch (err) {
+    if (await noteFailureAndSwitch(provider)) return;
     toast(`Stream resolution failed: ${err.message || err}`, 'error');
   } finally {
     if (button) button.disabled = false;
   }
+}
+
+/**
+ * Fatal playback failure handler. Records the failed provider and switches the
+ * whole detail screen to the next-ranked source for this title (Android's
+ * fallback is at the details level; link resolution happens per provider).
+ * Fires at most once per player session; a manual source pick earlier in the
+ * attempt does not protect a failing source — it counts as tried too.
+ */
+function handleFatalPlayback() {
+  if ($('#player-overlay').hidden || player.failureHandled) return;
+  player.failureHandled = true;
+  const failedProvider = player.provider;
+  const detailUrl = player.detailUrl;
+  try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
+  closePlayer();
+  fallbackToNextSource(failedProvider, detailUrl).then((switched) => {
+    if (!switched) toast('This stream failed on every source — choose a source.', 'error', 6000);
+  });
 }
 
 function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList }) {
@@ -1367,6 +1446,7 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   player.skipSegments = [];
   player.skippedSkipSegments = new Set();
   player.activeSkipSegment = null;
+  player.failureHandled = false; // one fallback decision per player session
   $('#pc-skip').hidden = true;
   player.links = links;
   player.subtitles = subtitles;
@@ -1518,12 +1598,13 @@ async function attachSource(link) {
     player.hls.loadSource(src);
     player.hls.attachMedia(v);
     player.hls.on(Hls.Events.ERROR, (_evt, data) => {
-      if (data && data.fatal) toast(`Playback error (${data.details || 'fatal'}) — try another source`, 'error');
+      if (data && data.fatal) handleFatalPlayback();
     });
   } else if (isDash && window.dashjs) {
     engine = 'dash.js';
     player.dash = window.dashjs.MediaPlayer().create();
     player.dash.initialize(v, src, true);
+    try { player.dash.on('error', () => handleFatalPlayback()); } catch { /* dash event name may differ across versions */ }
   } else {
     v.src = src;
   }

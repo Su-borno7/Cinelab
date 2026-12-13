@@ -45,7 +45,8 @@ function makeFakeApi() {
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [] };
+  const healthState = { health: {}, lastWorking: {} };
   const api = {
     appInfo: async () => ({
       version: '1.0.0-test', platform: 'linux', packaged: false,
@@ -131,7 +132,7 @@ function makeFakeApi() {
       search: async (query, provider, page) => ({
         provider, query, page, hasNext: false, items: [homeItem(11), homeItem(12)],
       }),
-      load: async (provider, url) => (url.includes('series') ? seriesLoad : movieLoad),
+      load: async (provider, url) => { calls.load += 1; if (!url.includes('series') && calls.failLoads) throw new Error('provider exploded'); return url.includes('series') ? seriesLoad : movieLoad; },
       loadLinks: async (provider, data, episode) => {
         calls.loadLinks += 1;
         calls.lastEpisode = episode;
@@ -153,8 +154,8 @@ function makeFakeApi() {
     progress: { get: async () => null, set: async () => ({}), clear: async () => {} },
     history: { list: async () => ['earlier search'], add: async () => ['earlier search'], clear: async () => {} },
     sourceHealth: {
-      getAll: async () => ({ health: {}, lastWorking: {} }),
-      record: async () => ({}),
+      getAll: async () => healthState,
+      record: async (p) => { calls.recordArgs.push(p); return {}; },
       getLastWorking: async () => null,
       setLastWorking: async () => true,
     },
@@ -166,12 +167,16 @@ function makeFakeApi() {
       onUpdate: () => () => {},
     },
   };
-  return { api, calls, homeItem };
+  return { api, calls, homeItem, healthState };
 }
 
 async function flush(times = 30) {
   for (let i = 0; i < times; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
+
+const unifyJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'unify.js'), 'utf8');
+const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceHealth.js'), 'utf8');
+const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
 
 async function boot() {
   const dom = new JSDOM(html, {
@@ -185,6 +190,9 @@ async function boot() {
   window.HTMLMediaElement.prototype.load = function load() {};
   const fake = makeFakeApi();
   window.cinelab = fake.api;
+  window.eval(unifyJs);
+  window.eval(sourceHealthJs);
+  window.eval(sourceFallbackJs);
   window.eval(appJs);
   await flush();
   return { dom, window, fake };
@@ -359,4 +367,48 @@ test('query with no matches falls back to recent searches', async () => {
   const list = doc.querySelector('#search-suggestions');
   assert.equal(list.hidden, false, 'recent-searches fallback is visible');
   assert.match(list.textContent, /earlier search/);
+});
+
+test('detail load failure (no other source) shows exhaustion UI with Choose source', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.calls.failLoads = true;
+  fake.calls.recordArgs.length = 0;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const screen = doc.querySelector('#screen-detail');
+  assert.match(screen.textContent, /load this title/);
+  const choose = [...screen.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Choose source');
+  assert.ok(choose, 'exhaustion screen must offer a Choose source button');
+  assert.ok(fake.calls.recordArgs.some((r) => r && r.ok === false), 'failure must be recorded in health stats');
+  // The picker opens from the exhaustion screen
+  choose.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false);
+  assert.match(modal.textContent, /fakeprovider/);
+});
+
+test('source picker lists the provider with health dot, stats and Best source tag', async () => {
+  const { window, fake } = await boot();
+  fake.healthState.health = { fakeprovider: { successes: 12, failures: 0, totalLoadMs: 12000 } };
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const srcBtn = [...doc.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Source'));
+  assert.ok(srcBtn, 'detail screen must carry a Source button');
+  srcBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false);
+  const rows = modal.querySelectorAll('.source-picker-row');
+  assert.equal(rows.length, 1);
+  assert.match(modal.textContent, /Best source/);
+  assert.match(modal.textContent, /93% success/);
+  assert.match(modal.textContent, /1\.0s avg/);
+  assert.ok(modal.querySelector('.health-dot.green'), 'healthy provider gets a green dot');
+  const loads = fake.calls.load;
+  rows[0].click();
+  await flush();
+  assert.equal(fake.calls.load > loads, true, 'picking a source reloads the detail');
 });
