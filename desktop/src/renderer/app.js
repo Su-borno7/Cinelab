@@ -539,7 +539,8 @@ async function renderHome() {
   }
   empty.hidden = true;
 
-  // Skeleton rows while loading
+  // Skeleton rows while loading — removed as soon as every provider settles
+  // (or the slowest one times out) and the hero is refreshed progressively.
   for (let i = 0; i < 2; i += 1) {
     const skeletonSection = el('div', 'section-row');
     skeletonSection.appendChild(el('div', 'skeleton', ''));
@@ -547,24 +548,38 @@ async function renderHome() {
     body.appendChild(skeletonSection);
   }
 
-  for (const provider of providers) {
-    try {
-      const res = await api.bridge.home(provider.internalName, 1);
-      const lists = (res && res.lists) || [];
-      renderHomeSections(body, provider, lists);
-    } catch (err) {
-      const row = el('div', 'section-row');
-      const head = el('div', 'section-row-head');
-      head.appendChild(el('div', 'section-row-title', provider.name));
-      const errNode = el('span', 'row-error', `Failed: ${err.message || err}`);
-      head.appendChild(errNode);
-      row.appendChild(head);
-      body.appendChild(row);
+  // Providers load CONCURRENTLY (bounded) instead of one after another —
+  // sections and the hero appear as soon as their provider answers, and one
+  // slow provider can no longer stall the whole screen.
+  const HOME_CONCURRENCY = 4;
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < providers.length) {
+      const provider = providers[cursor];
+      cursor += 1;
+      try {
+        const res = await api.bridge.home(provider.internalName, 1);
+        const lists = (res && res.lists) || [];
+        renderHomeSections(body, provider, lists);
+      } catch (err) {
+        const row = el('div', 'section-row');
+        const head = el('div', 'section-row-head');
+        head.appendChild(el('div', 'section-row-title', provider.name));
+        const errNode = el('span', 'row-error', `Failed: ${err.message || err}`);
+        head.appendChild(errNode);
+        row.appendChild(head);
+        body.appendChild(row);
+      }
+      renderHero(); // progressive: the banner shows up as soon as any item is ready
     }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(HOME_CONCURRENCY, providers.length) }, () => worker()));
+  } finally {
+    $$('.skeleton', body).forEach((n) => n.remove());
+    renderHero();
+    state.homeLoaded = true;
   }
-  $$('.skeleton', body).forEach((n) => n.remove());
-  renderHero();
-  state.homeLoaded = true;
 }
 
 function renderHomeSections(body, provider, lists) {
