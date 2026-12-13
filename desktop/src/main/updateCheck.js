@@ -170,17 +170,19 @@ async function checkForUpdates(options = {}) {
   };
 
   if (res.status === 304) {
-    advance({ etag: cache.etag });
     const last = cache.lastResult;
     if (last && typeof last.version === 'string') {
+      // 304 with a valid cached baseline — the conditional request round-trip succeeded.
+      advance({ etag: cache.etag });
       return evaluate(last, currentVersion, skippedVersion, auto);
     }
+    // 304 with no baseline is not a valid answer — leave the throttle alone.
     return { status: 'unknown', message: 'GitHub reported no changes (304) but there is no cached release baseline yet.' };
   }
 
   if (!res.ok) {
-    // GitHub answered — the check counts as completed. Network-level failures do not reach here.
-    advance({ etag: cache.etag, lastResult: cache.lastResult || null });
+    // An answered-but-failed check (5xx, rate limit, …) must NOT advance the
+    // 24h throttle — one transient failure must not mute update checks for a day.
     return { status: 'error', message: `GitHub returned HTTP ${res.status}` };
   }
 
@@ -188,13 +190,12 @@ async function checkForUpdates(options = {}) {
   try {
     releases = await res.json();
   } catch (err) {
-    advance({ etag: cache.etag, lastResult: cache.lastResult || null });
     return { status: 'error', message: 'GitHub returned a non-JSON response' };
   }
 
   if (!Array.isArray(releases)) {
-    // API error payload (rate limit, abuse detection, …): answered, so advance.
-    advance({ etag: etagHeader || cache.etag, lastResult: cache.lastResult || null });
+    // API error payload (rate limit, abuse detection, …): not a valid release
+    // listing — the throttle must not advance.
     const detail = releases && typeof releases.message === 'string' ? ` (${releases.message})` : '';
     return { status: 'error', message: `GitHub returned an unexpected response — likely rate-limited${detail}` };
   }

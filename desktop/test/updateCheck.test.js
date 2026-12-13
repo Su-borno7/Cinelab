@@ -116,22 +116,22 @@ test('network failure: error returned, throttle NOT advanced', async () => {
   assert.equal(retry.status, 'error');
 });
 
-test('GitHub answered with HTTP 500: error recorded, throttle advances (it counts as a completed check)', async () => {
+test('GitHub answered with HTTP 500: error returned, throttle does NOT advance (transient failures must not mute checks)', async () => {
   const dir = tmpDir();
   const fetchImpl = async () => ({ ok: false, status: 500, headers: { get: () => null } });
   const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 77_000 });
   assert.equal(res.status, 'error');
   assert.match(res.message, /500/);
-  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 77_000);
+  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, undefined);
 });
 
-test('non-array response (rate limit object): error mentions rate limit, throttle advances, auto stays quiet', async () => {
+test('non-array response (rate limit object): error mentions rate limit, throttle does NOT advance', async () => {
   const dir = tmpDir();
   const fetchImpl = async () => okJson({ message: 'API rate limit exceeded', documentation_url: 'https://docs.github.com/...' });
   const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => 88_000, auto: true });
   assert.equal(res.status, 'error');
   assert.match(res.message, /rate-limited/i);
-  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 88_000);
+  assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, undefined);
 });
 
 test('304 flow: baseline stored on first check, reused on 304 (no re-download), throttle advances', async () => {
@@ -151,7 +151,7 @@ test('304 flow: baseline stored on first check, reused on 304 (no re-download), 
   assert.equal(readCache(path.join(dir, 'update-check.json')).lastCheckAt, 10_000 + THROTTLE_MS + 1);
 });
 
-test('304 without a baseline returns unknown instead of guessing', async () => {
+test('304 without a valid baseline: unknown outcome AND throttle does not advance', async () => {
   const dir = tmpDir();
   const file = path.join(dir, 'update-check.json');
   fs.writeFileSync(file, JSON.stringify({ etag: '"x"' }));
@@ -161,6 +161,7 @@ test('304 without a baseline returns unknown instead of guessing', async () => {
     now: () => 999_000,
   });
   assert.equal(res.status, 'unknown');
+  assert.equal(readCache(file).lastCheckAt, undefined, '304 without baseline must not advance the throttle');
 });
 
 test('skipped version silences auto checks but not manual ones', async () => {
