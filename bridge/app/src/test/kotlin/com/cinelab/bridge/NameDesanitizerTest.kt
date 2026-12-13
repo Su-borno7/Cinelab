@@ -33,8 +33,9 @@ class NameDesanitizerTest {
     private fun methodNames(bytes: ByteArray): Set<String> {
         val names = mutableSetOf<String>()
         ClassReader(bytes).accept(object : org.objectweb.asm.ClassVisitor(Opcodes.ASM9) {
-            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<String>?) {
+            override fun visitMethod(access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?): org.objectweb.asm.MethodVisitor? {
                 names.add(name)
+                return null
             }
         }, 0)
         return names
