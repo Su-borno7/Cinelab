@@ -583,6 +583,20 @@ function providerDisplayName(id) {
   return (p && p.name) || id;
 }
 
+/** Words that say nothing about whether two titles are related. */
+const TITLE_STOP_WORDS = new Set(['the', 'a', 'an', 'of', 'and', 'or', 'in', 'on', 'to', 'part', 'movie', 'film', 'season']);
+/**
+ * True when a recommendation shares at least one meaningful word with the title.
+ * Providers sometimes return generic or unrelated lists; better to show nothing.
+ * Only judged when the title has usable words — otherwise the list is kept.
+ */
+function sharesWordWithTitle(candidate, title) {
+  const words = (value) => String(value || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !TITLE_STOP_WORDS.has(w));
+  const titleWords = new Set(words(title));
+  if (!titleWords.size) return true;
+  return words(candidate).some((w) => titleWords.has(w));
+}
+
 /* ═══════════ HOME screen ═══════════ */
 async function renderHome() {
   const body = $('#home-body');
@@ -1642,11 +1656,16 @@ async function renderDetail(provider, url) {
 
   const meta = el('div', 'detail-meta');
   if (d.year) meta.appendChild(el('span', null, String(d.year)));
-  if (d.duration) meta.appendChild(el('span', null, `${d.duration} min`));
+  const duration = Number(d.duration);
+  const isMovieKind = String(d.kind || d.type || '').toLowerCase().includes('movie');
+  if (d.duration && Number.isFinite(duration) && duration > 0 && !(isMovieKind && duration > 600)) {
+    meta.appendChild(el('span', null, `${duration} min`));
+  }
   if (d.contentRating) meta.appendChild(el('span', null, String(d.contentRating)));
-  if (d.score != null) {
+  const scoreValue = Number(d.score);
+  if (d.score != null && Number.isFinite(scoreValue) && scoreValue >= 1 && scoreValue <= 10) {
     const score = el('span', 'score-badge');
-    score.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.7 1.5 6.8L12 17.2 5.9 20.5l1.5-6.8L2.2 9l6.9-.7z"/></svg> ${Number(d.score).toFixed(1)}`;
+    score.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor"><path d="M12 2l2.9 6.3 6.9.7-5.2 4.7 1.5 6.8L12 17.2 5.9 20.5l1.5-6.8L2.2 9l6.9-.7z"/></svg> ${scoreValue.toFixed(1)}`;
     meta.appendChild(score);
   }
   info.appendChild(meta);
@@ -1740,7 +1759,8 @@ async function renderDetail(provider, url) {
   }
 
   // ── recommendations ───────────────────────────────────────────────────────
-  const recs = withoutAdultItems(Array.isArray(d.recommendations) ? d.recommendations : []);
+  const recs = withoutAdultItems(Array.isArray(d.recommendations) ? d.recommendations : [])
+    .filter((item) => sharesWordWithTitle(item && item.name, d.name));
   if (recs.length) {
     const sec = el('div', 'detail-section');
     sec.appendChild(el('div', 'detail-section-title', 'More like this'));
