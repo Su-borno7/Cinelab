@@ -912,7 +912,7 @@ function renderHero() {
   myList.type = 'button';
   const syncMyList = async () => {
     try {
-      const entry = (await api.library.list()).find((e) => e.key === libraryKey);
+      const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
       myList.textContent = entry ? 'In library' : 'My List';
       myList.classList.toggle('btn-accent', !!entry);
       myList.classList.toggle('btn-ghost', !entry);
@@ -920,12 +920,12 @@ function renderHero() {
   };
   myList.addEventListener('click', async () => {
     try {
-      const existing = (await api.library.list()).find((e) => e.key === libraryKey);
+      const existing = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
       if (existing) {
         await api.library.remove(libraryKey);
         toast('Removed from library');
       } else {
-        await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, type: item.type || null });
+        await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, type: item.type || null, hidden: false });
         toast('Added to library', 'success');
       }
     } catch { toast('Library unavailable', 'error'); }
@@ -1759,19 +1759,19 @@ async function renderDetail(provider, url) {
   const libraryKey = `${provider}:${url}`;
   const libraryBtn = el('button', 'btn btn-ghost', 'Add to library');
   const syncLibraryBtn = async () => {
-    const entry = (await api.library.list()).find((e) => e.key === libraryKey);
+    const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
     libraryBtn.textContent = entry ? 'In library' : 'Add to library';
     libraryBtn.classList.toggle('btn-accent', !!entry);
     libraryBtn.classList.toggle('btn-ghost', !entry);
   };
   await syncLibraryBtn();
   libraryBtn.onclick = async () => {
-    const entry = (await api.library.list()).find((e) => e.key === libraryKey);
+    const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
     if (entry) {
       await api.library.remove(libraryKey);
       toast('Removed from library');
     } else {
-      await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, type: d.type });
+      await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, type: d.type, hidden: false });
       toast('Added to library', 'success');
     }
     syncLibraryBtn();
@@ -2037,10 +2037,12 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       return;
     }
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList });
-    // Remember resume info on the library entry for "continue watching".
+    // Remember resume info so "continue watching" can find the entry — but mark it
+    // `hidden`: played titles must NOT show up in the user's library/bookmarks
+    // (the library screen and the My List/In library buttons all filter it out).
     await api.library.upsert({
       key: `${provider}:${detailUrl}`, provider, url: detailUrl, name: title,
-      posterUrl: entry?.posterUrl || null, type: entry?.type || null,
+      posterUrl: entry?.posterUrl || null, type: entry?.type || null, hidden: true,
     });
   } catch (err) {
     if (await noteFailureAndSwitch(provider)) return;
@@ -2424,7 +2426,7 @@ document.addEventListener('keydown', (e) => {
 async function refreshLibraryButton() {
   const btn = $('#pc-library');
   const key = `${player.provider}:${player.detailUrl}`;
-  const entry = (await api.library.list()).find((e) => e.key === key);
+  const entry = (await api.library.list()).find((e) => e.key === key && !e.hidden);
   btn.classList.toggle('active', !!entry);
   player.inLibrary = !!entry;
 }
@@ -2434,7 +2436,7 @@ $('#pc-library').addEventListener('click', async () => {
     await api.library.remove(key);
     toast('Removed from library');
   } else {
-    await api.library.upsert({ key, provider: player.provider, url: player.detailUrl, name: player.title, posterUrl: null, type: null });
+    await api.library.upsert({ key, provider: player.provider, url: player.detailUrl, name: player.title, posterUrl: null, type: null, hidden: false });
     toast('Added to library', 'success');
   }
   refreshLibraryButton();
@@ -2502,7 +2504,7 @@ async function renderLibrary() {
   const host = $('#library-bookmarks');
   const clearBtn = $('#library-clear');
   host.innerHTML = '';
-  const items = withoutAdultItems(await api.library.list());
+  const items = withoutAdultItems(await api.library.list()).filter((e) => !e.hidden);
   $('#library-empty').hidden = items.length > 0;
   clearBtn.hidden = items.length === 0;
   if (items.length) {
