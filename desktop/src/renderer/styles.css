@@ -709,3 +709,37 @@ input, select, textarea { font-family: inherit; }
 .home-loading { display: flex; align-items: center; gap: 12px; padding: 34px 8px; color: var(--text-muted); font-size: 12.5px; }
 .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* silent-audio banner in the player — shown when the in-app analyser sees a playing but soundless stream */
+.silence-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 88px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(92vw, 560px);
+  padding: 10px 12px 10px 16px;
+  border-radius: 12px;
+  background: rgba(18, 18, 20, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  color: var(--text, #f5f5f5);
+  font-size: 13px;
+  line-height: 1.35;
+  z-index: 5;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+.silence-banner[hidden] { display: none; }
+.silence-dismiss {
+  background: none;
+  border: none;
+  color: var(--text-muted, #aaa);
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.silence-dismiss:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }

@@ -2582,6 +2582,8 @@ async function attachSource(link) {
     v.src = src;
   }
   $('#pc-engine').textContent = engine;
+  silenceWatchReset();
+  ensureAudioProbe().catch(() => { /* analyser is optional — playback never depends on it */ });
 
   const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
   let resume = 0;
@@ -2611,6 +2613,7 @@ async function closePlayer() {
     video.removeAttribute('src');
     video.load();
     $('#player-overlay').hidden = true;
+    silenceWatchStop();
     $('#pc-skip').hidden = true;
     player.skipSegments = [];
     player.activeSkipSegment = null;
@@ -2718,6 +2721,99 @@ volumeInput.addEventListener('input', () => {
 });
 video.addEventListener('volumechange', () => { persistVolumeState(); paintVolume(); });
 paintVolume();
+
+/* ── External player ─────────────────────────────────────────────────────
+ * Escape hatch for streams whose audio (or container) Chromium cannot decode
+ * (AC3 / E-AC3 / DTS on Linux, MKV anywhere). Opens the exact resolved URL in
+ * the OS default handler — VLC or similar plays everything — with no headers,
+ * so it works best for links that embed their token (api_key) in the URL. */
+const externalBtn = $('#pc-external');
+function openCurrentExternally() {
+  const url = player.current && player.current.url ? player.current.url : null;
+  if (!url) { toast('Nothing playing.', 'info'); return; }
+  api.openExternal(url);
+  toast('Opening in your system player…', 'info', 3000);
+}
+externalBtn.addEventListener('click', openCurrentExternally);
+
+/* ── Silent-audio detection ───────────────────────────────────────────────
+ * Some HLS remuxes ship h264 video Chromium happily decodes with an AC3/DTS
+ * audio track it silently cannot. Nothing errors out; the video just plays
+ * mute forever. We route the element through an analyser only AFTER the
+ * AudioContext confirms it is running (wiring a suspended context would
+ * silence playback outright). If the analyser sees peak-flatlined samples for
+ * ~8 s of active playback while unmuted, we surface a dismissible banner
+ * offering the external player. Detection never blocks or switches playback. */
+const silenceBanner = $('#silence-banner');
+const SILENT_PEAK = 4;         // time-domain byte samples sit at 128 ± deviation; <4 ≈ true silence
+const SILENT_SAMPLES_REQUIRED = 8;
+let audioProbe = null;         // singleton: createMediaElementSource may only be called once per element
+let silentSamples = 0;
+let silenceSnoozed = false;    // user dismissed the banner — stay quiet until the source changes
+
+async function ensureAudioProbe() {
+  if (audioProbe) { try { await audioProbe.ctx.resume(); } catch { /* leave as-is */ } return audioProbe.ctx.state === 'running' ? audioProbe : null; }
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    const ctx = new AC({ latencyHint: 'playback' });
+    try { await ctx.resume(); } catch { /* blocked — fall through to the state check */ }
+    if (ctx.state !== 'running') return null; // do NOT wire the graph: a suspended context would mute the video
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0;
+    const tap = ctx.createMediaElementSource(video);
+    const gain = ctx.createGain();
+    tap.connect(analyser);
+    analyser.connect(gain);
+    gain.connect(ctx.destination);
+    audioProbe = { ctx, analyser, tap, gain };
+    return audioProbe;
+  } catch {
+    return null;
+  }
+}
+
+function silenceWatchReset() {
+  silentSamples = 0;
+  silenceSnoozed = false;
+  if (silenceBanner) silenceBanner.hidden = true;
+}
+function silenceWatchStop() {
+  if (silenceBanner) silenceBanner.hidden = true;
+}
+
+let lastSilenceCheck = 0;
+// timeupdate fires ~4x/s while playing — no timers needed (jsdom-safe, and zero cost while idle/paused).
+video.addEventListener('timeupdate', () => {
+  const now = Date.now();
+  if (now - lastSilenceCheck < 900) return;
+  lastSilenceCheck = now;
+  if (!silenceBanner || silenceSnoozed) return;
+  const overlayEl = $('#player-overlay');
+  const active = overlayEl && !overlayEl.hidden
+    && !video.paused && !video.ended && video.readyState >= 2
+    && !video.muted && video.volume > 0;
+  if (!active) { silentSamples = 0; return; }
+  if (!audioProbe || audioProbe.ctx.state !== 'running') return; // analyser unavailable — stay quiet
+  const buf = new Uint8Array(audioProbe.analyser.fftSize);
+  audioProbe.analyser.getByteTimeDomainData(buf);
+  let peak = 0;
+  for (let i = 0; i < buf.length; i += 1) {
+    const dev = Math.abs(buf[i] - 128);
+    if (dev > peak) peak = dev;
+  }
+  if (peak >= SILENT_PEAK) {
+    silentSamples = 0;
+    if (!silenceBanner.hidden) silenceBanner.hidden = true;
+    return;
+  }
+  silentSamples += 1;
+  if (silentSamples >= SILENT_SAMPLES_REQUIRED && silenceBanner.hidden) silenceBanner.hidden = false;
+});
+
+$('#silence-external').addEventListener('click', openCurrentExternally);
+$('#silence-dismiss').addEventListener('click', () => { silenceBanner.hidden = true; silenceSnoozed = true; });
 
 video.addEventListener('play', () => { setPlayIcon(true); pokeHud(); });
 video.addEventListener('pause', () => { setPlayIcon(false); clearTimeout(player.hideTimer); overlay.classList.remove('hud-hidden'); saveProgressNow(); });

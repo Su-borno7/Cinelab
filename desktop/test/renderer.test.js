@@ -47,7 +47,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [] };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [] };
   const healthState = { health: {}, lastWorking: {} };
   const libraryStore = new Map();
   const api = {
@@ -57,7 +57,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       electron: 'v45', chromium: 'c140', node: 'v22',
       bridge: { java: true, bridgePayload: true, running: true, port: 12345, lastError: null },
     }),
-    openExternal: async () => {},
+    openExternal: async (url) => { calls.openExternalUrls.push(url); },
     showItemInFolder: async () => {},
     openPath: async () => '',
     pickDownloadDir: async () => '/tmp/cinelab-downloads',
@@ -605,6 +605,27 @@ test('subtitle converter turns SRT into WebVTT and strips ASS override tags', as
   assert.match(assVtt, /Hi there, world\nline two/);
   assert.doesNotMatch(assVtt, /\{/);
   assert.equal(toWebVtt(''), null);
+});
+
+test('player opens the stream in the external player on demand', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  assert.ok(playButtons.length, 'a Play button exists on the detail screen');
+  playButtons[0].click();
+  await flush();
+  await flush();
+  const overlay = doc.querySelector('#player-overlay');
+  assert.equal(overlay.hidden, false, 'player overlay is open');
+  const banner = doc.querySelector('#silence-banner');
+  assert.ok(banner, 'silence banner element exists');
+  assert.equal(banner.hidden, true, 'banner starts hidden');
+  const ext = doc.querySelector('#pc-external');
+  assert.ok(ext, 'external-player button exists');
+  ext.click();
+  assert.deepEqual(fake.calls.openExternalUrls, ['https://cdn.example.com/video.m3u8']);
 });
 
 test('Download all queues every episode after confirmation', async () => {
