@@ -713,7 +713,7 @@ test('bridge-ready after boot fills in the provider list and Home without naviga
   assert.doesNotMatch(doc.querySelector('#home-sub').textContent, /Latest from/);
   fake.setBridgeUp(true);
   fake.handlers.extChanged('bridge-ready');
-  await flush();
+  await flush(150); // the bridge-ready chain does two provider refreshes + a full Home sweep
   assert.match(doc.querySelector('#bridge-text').textContent, /1 provider/);
   assert.match(doc.querySelector('#home-sub').textContent, /Latest from 1 extension/);
 });
@@ -733,7 +733,7 @@ test('play/pause icons toggle the hidden attribute during playback', async () =>
   const playButton = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
   assert.ok(playButton, 'detail screen carries a Play button');
   playButton.click();
-  await flush();
+  await flush(60);
   const video = doc.querySelector('#player-video');
   const play = doc.querySelector('#pc-play .ic-play');
   const pause = doc.querySelector('#pc-play .ic-pause');
