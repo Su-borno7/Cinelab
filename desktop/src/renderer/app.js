@@ -592,21 +592,6 @@ function htmlToText(html) {
 }
 
 /** Display name for a provider id — some providers are addressed as "<plugin>::<name>". */
-/** Floating back affordance for the detail screen (the one screen not in the sidebar).
- *  history.back() returns to search/home; falls back to #/home when there is nothing to pop. */
-function detailBackButton() {
-  const back = el('button', 'detail-back', null);
-  back.type = 'button';
-  back.title = 'Back';
-  back.setAttribute('aria-label', 'Back');
-  back.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  back.addEventListener('click', () => {
-    if (window.history.length > 1) window.history.back();
-    else window.location.hash = '#/home';
-  });
-  return back;
-}
-
 function providerDisplayName(id) {
   const p = state.providers.find((x) => x.internalName === id);
   return (p && p.name) || id;
@@ -1752,7 +1737,6 @@ async function renderDetail(provider, url) {
   ]);
 
   detailScreen.innerHTML = '';
-  detailScreen.appendChild(detailBackButton());
   const hero = el('div', 'detail-hero');
   const backdropDiv = el('div', 'detail-backdrop');
   if (backdropSrc) backdropDiv.style.backgroundImage = `url("${backdropSrc.replace(/"/g, '%22')}")`;
@@ -3517,6 +3501,13 @@ function applySubtitleStyle(sizePct, color) {
 }
 
 /* ═══════════ wiring: shell, top bar, navigation ═══════════ */
+// Global back button — visible on every screen. history.back() walks the hash
+// stack; on a fresh start there is nothing to pop, so land on Home instead.
+const goBack = () => {
+  if (window.history.length > 1) window.history.back();
+  else window.location.hash = '#/home';
+};
+$('#tb-back').addEventListener('click', goBack);
 $('#tb-min').addEventListener('click', () => api.window.minimize());
 $('#tb-close').addEventListener('click', () => api.window.close());
 const maxBtn = $('#tb-max');

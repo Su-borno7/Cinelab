@@ -120,6 +120,7 @@ input, select, textarea { font-family: inherit; }
 .nav-item:hover { color: var(--text); }
 .nav-item.active { color: var(--accent); }
 .nav-item.active::after { transform: scaleX(1); }
+.tb-back { -webkit-app-region: no-drag; }
 .topbar-right { display: flex; align-items: center; gap: 10px; height: 100%; -webkit-app-region: no-drag; }
 .nav-settings { padding: 0 12px; }
 .nav-settings span { display: none; }
@@ -690,17 +691,6 @@ input, select, textarea { font-family: inherit; }
 .home-failures summary { cursor: pointer; font-weight: 700; color: var(--text); }
 .home-failure-line { margin: 8px 0; font-size: 12.5px; line-height: 1.5; }
 .home-failures .btn { margin-top: 10px; }
-
-/* detail screen back button */
-.screen-detail { position: relative; }
-.detail-back {
-  position: absolute; top: 14px; left: 14px; z-index: 6;
-  width: 42px; height: 42px; display: grid; place-items: center;
-  border-radius: 50%; color: #FFFFFF;
-  background: rgba(10, 8, 6, .55); border: 1px solid rgba(255, 255, 255, .22);
-  transition: background .15s, border-color .15s;
-}
-.detail-back:hover { background: rgba(229, 9, 20, .35); border-color: rgba(229, 9, 20, .55); }
 
 /* player volume bar */
 .pc-volume { width: 84px; accent-color: var(--accent); cursor: pointer; background: transparent; }
