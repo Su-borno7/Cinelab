@@ -1086,7 +1086,15 @@ async function renderExplore(reset = true) {
     more.hidden = exploreState.page >= exploreState.totalPages;
   } catch (err) {
     status.hidden = false;
-    status.textContent = (err && err.message) || 'Explore failed to load.';
+    status.textContent = '';
+    const msg = cleanBridgeError(err);
+    const friendly = /fetch failed|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|ECONNRESET|getaddrinfo|No such host|network/i.test(msg)
+      ? 'Couldn’t reach TMDB — check your internet connection, then try again.'
+      : msg;
+    status.appendChild(el('span', null, friendly));
+    const retry = el('button', 'btn btn-ghost explore-retry', 'Try again');
+    retry.addEventListener('click', () => renderExplore(true));
+    status.appendChild(retry);
     more.hidden = true;
   } finally {
     exploreState.loading = false;
