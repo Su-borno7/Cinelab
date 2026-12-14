@@ -289,13 +289,15 @@ function registerIpc() {
     return result;
   });
 
-  ipcMain.handle('transcode:url', (_event, target, headers, ssSec) => {
+  ipcMain.handle('transcode:url', (_event, target, headers, ssSec, opts) => {
     if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
       throw new Error('Only http(s) URLs can be transcoded');
     }
     if (!proxy || !proxy.transcode) throw new Error('Transcode sidecar is not available in this build');
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
-    return proxy.transcodeUrlFor(target, safeHeaders, ssSec);
+    const audioIndex = opts && Number.isInteger(opts.audioIndex) ? opts.audioIndex : 0;
+    const reEncodeVideo = !!(opts && opts.reEncodeVideo);
+    return proxy.transcodeUrlFor(target, safeHeaders, ssSec, { audioIndex, reEncodeVideo });
   });
 
   ipcMain.handle('updates:skip', (_event, version) => {

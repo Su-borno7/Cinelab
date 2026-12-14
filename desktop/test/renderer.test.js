@@ -187,9 +187,11 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     onUpdateReady: (cb) => { updateHandlers.ready = cb; return () => {}; },
     transcodeAvailable: async () => !!optsFfmpeg,
     transcodeProbe: async () => { calls.transcodeProbeCalls += 1; return probeResult; },
-    transcodeUrl: async (url, headers, ssSec) => {
-      calls.transcodeUrlCalls.push({ url, ss: ssSec || 0 });
-      return `http://127.0.0.1:9999/transcode?u=${encodeURIComponent(url)}&ss=${Math.floor(ssSec || 0)}`;
+    transcodeUrl: async (url, headers, ssSec, opts) => {
+      const audioIndex = opts && Number.isInteger(opts.audioIndex) ? opts.audioIndex : 0;
+      const reEncodeVideo = !!(opts && opts.reEncodeVideo);
+      calls.transcodeUrlCalls.push({ url, ss: ssSec || 0, audioIndex, reEncodeVideo });
+      return `http://127.0.0.1:9999/transcode?u=${encodeURIComponent(url)}&ss=${Math.floor(ssSec || 0)}${audioIndex ? `&a=${audioIndex}` : ''}${reEncodeVideo ? '&venc=1' : ''}`;
     },
     library: {
       list: async () => [...libraryStore.values()],
@@ -745,6 +747,67 @@ test('m3u8 with uncertain audio starts natively — the probe never blocks Play'
   assert.match(video.getAttribute('src') || '', /\/media\?u=/, 'HLS plays through the native path');
   assert.doesNotMatch(video.getAttribute('src') || '', /\/transcode\?u=/);
   assert.equal(fake.calls.transcodeProbeCalls, 0, 'no remote ffprobe for adaptive streams');
+});
+
+test('HEVC video routes through the transcoder with a re-encode request', async () => {
+  // HEVC/10-bit/MPEG-4 in an MP4 remux still plays as a black frame in Chromium —
+  // the sidecar re-encodes to h264 when the probe says the video is undecodable.
+  const probe = { durationSec: 3600, audioCodec: 'aac', videoCodec: 'hevc', audioStreams: [{ audioIndex: 0, codec: 'aac', language: 'eng', title: null }] };
+  const { window, fake } = await boot({ ffmpeg: true, probe, linkUrl: 'https://cdn.example.com/movie.mp4' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  assert.match(video.getAttribute('src') || '', /\/transcode\?u=/, 'HEVC goes through the sidecar even with AAC audio');
+  assert.match(video.getAttribute('src') || '', /venc=1/, 're-encode flag rides on the transcode URL');
+  assert.equal(fake.calls.transcodeUrlCalls.length, 1);
+  assert.equal(fake.calls.transcodeUrlCalls[0].reEncodeVideo, true);
+});
+
+test('dual-audio stream shows the track picker and restarts with the second track', async () => {
+  const probe = {
+    durationSec: 3600, audioCodec: 'eac3', videoCodec: 'h264',
+    audioStreams: [
+      { audioIndex: 0, codec: 'eac3', language: 'hin', title: 'Hindi Dub' },
+      { audioIndex: 1, codec: 'eac3', language: 'eng', title: null },
+    ],
+  };
+  const { window, fake } = await boot({ ffmpeg: true, probe, linkUrl: 'https://cdn.example.com/movie.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  // Picker appears on the sidecar path with >1 audio stream, labelled with the current language
+  const audioBtn = doc.querySelector('#pc-audio');
+  assert.equal(audioBtn.hidden, false, 'audio picker visible in transcode mode');
+  assert.equal(doc.querySelector('#pc-audio-mark').textContent, 'HIN');
+  assert.equal(fake.calls.transcodeUrlCalls.length, 1);
+  assert.equal(fake.calls.transcodeUrlCalls[0].audioIndex, 0);
+  // Open the menu and pick English
+  audioBtn.click();
+  const menu = doc.querySelector('#pc-audio-menu');
+  assert.equal(menu.hidden, false, 'menu opens');
+  assert.equal(menu.querySelectorAll('.pc-audio-item').length, 2);
+  assert.match(menu.textContent, /HIN—|Hindi Dub/);
+  const engItem = [...menu.querySelectorAll('.pc-audio-item')].find((b) => /ENG/.test(b.textContent));
+  assert.ok(engItem, 'English track listed');
+  engItem.click();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, 2, 'track switch restarts the transcode');
+  assert.equal(fake.calls.transcodeUrlCalls[1].audioIndex, 1);
+  const video = doc.querySelector('#player-video');
+  assert.match(video.getAttribute('src') || '', /a=1/, 'second track selected via -map 0:a:1');
+  assert.equal(doc.querySelector('#pc-audio-mark').textContent, 'ENG');
 });
 
 test('update:available shows a background-download toast, not a modal', async () => {

@@ -308,6 +308,7 @@
     </button>
   </div>
 
+  <div class="pc-audio-menu" id="pc-audio-menu" hidden></div>
   <div class="player-panel" id="player-panel" hidden>
     <div class="panel-head">Sources</div>
     <div class="panel-list" id="player-sources-list"></div>
@@ -336,6 +337,7 @@
         <svg class="ic-mute" viewBox="0 0 24 24" width="20" height="20" hidden><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
       </button>
       <input type="range" class="pc-volume" id="pc-volume" min="0" max="1" step="0.01" value="1" aria-label="Volume" />
+      <button class="pbtn pbtn-text pc-audio-btn" id="pc-audio" title="Audio track" aria-label="Choose audio track" hidden><span id="pc-audio-mark">AA</span></button>
       <button class="pbtn pbtn-text" id="pc-speed" title="Playback speed">1.0×</button>
       <button class="pbtn" id="pc-download" title="Download this stream">
         <svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 4.5v10M8.4 11.1 12 14.7 15.6 11.1M4.8 15v2.6a2 2 0 0 0 2 2h10.4a2 2 0 0 0 2-2V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>

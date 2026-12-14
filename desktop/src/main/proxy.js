@@ -81,12 +81,16 @@ class MediaProxy {
   }
 
   /** URL for the /transcode route (same token gate as /media). */
-  transcodeUrlFor(target, headers, ssSec) {
+  transcodeUrlFor(target, headers, ssSec, opts) {
     const h = headers && Object.keys(headers).length
       ? Buffer.from(JSON.stringify(headers)).toString('base64url')
       : '';
     const ss = Number.isFinite(Number(ssSec)) && Number(ssSec) > 0 ? Math.floor(Number(ssSec)) : 0;
-    return `http://127.0.0.1:${this.port}/transcode?u=${encodeURIComponent(target)}&ss=${ss}${h ? `&h=${h}` : ''}&t=${this.token}`;
+    const a = opts && Number.isInteger(opts.audioIndex) && opts.audioIndex > 0 && opts.audioIndex <= 15 && opts.audioIndex === Math.floor(opts.audioIndex)
+      ? `&a=${Math.floor(opts.audioIndex)}`
+      : '';
+    const venc = opts && opts.reEncodeVideo ? '&venc=1' : '';
+    return `http://127.0.0.1:${this.port}/transcode?u=${encodeURIComponent(target)}&ss=${ss}${h ? `&h=${h}` : ''}${a}${venc}&t=${this.token}`;
   }
 
   start() {
@@ -182,7 +186,10 @@ class MediaProxy {
       return res.end('too many transcodes running');
     }
     const ss = Number(url.searchParams.get('ss') || '0');
-    const args = buildFfmpegArgs({ url: target, headers, ss: Number.isFinite(ss) ? ss : 0 });
+    const audioRaw = Number(url.searchParams.get('a') || '0');
+    const audioIndex = Number.isInteger(audioRaw) && audioRaw >= 0 && audioRaw <= 15 ? audioRaw : 0;
+    const reEncodeVideo = url.searchParams.get('venc') === '1';
+    const args = buildFfmpegArgs({ url: target, headers, ss: Number.isFinite(ss) ? ss : 0, audioIndex, reEncodeVideo });
     const spawnImpl = this.transcode.spawnImpl || spawn;
     let child;
     try {

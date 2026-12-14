@@ -743,3 +743,17 @@ input, select, textarea { font-family: inherit; }
   border-radius: 6px;
 }
 .silence-dismiss:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+
+/* ── audio track picker (dual-audio rips, sidecar path) ── */
+.pc-audio-btn { min-width: 40px; }
+#pc-audio-mark { font-size: 11px; font-weight: 800; letter-spacing: .8px; }
+.pc-audio-menu {
+  position: absolute; bottom: 76px; right: 8px; width: 270px; max-height: 42vh; overflow-y: auto;
+  background: rgba(24, 24, 24, .96); border: 1px solid rgba(229, 9, 20, .25); border-radius: var(--radius);
+  padding: 8px; z-index: 6; box-shadow: var(--shadow);
+}
+.pc-audio-item { display: flex; align-items: baseline; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: var(--radius-sm); color: #FFFFFF; background: transparent; border: 1px solid transparent; }
+.pc-audio-item strong { font-size: 12px; font-weight: 700; }
+.pc-audio-item small { margin-left: auto; color: rgba(255, 255, 255, .5); font-size: 9.5px; letter-spacing: .8px; }
+.pc-audio-item:hover { background: rgba(255, 255, 255, .06); }
+.pc-audio-item.on { border-color: rgba(229, 9, 20, .5); background: var(--accent-soft); }

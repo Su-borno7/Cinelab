@@ -41,6 +41,33 @@ test('inputArgs: CRLF in header values is stripped (no arg injection)', () => {
   assert.deepEqual(lines, ['Referer: https://ex.com/ X-Evil: yes'], 'value is flattened into exactly one header line');
 });
 
+test('buildFfmpegArgs: dual-audio select maps 0:a:N and re-encodes undecodable video', () => {
+  const dual = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', audioIndex: 1 });
+  assert.ok(dual.includes('0:a:1?'), 'second audio stream mapped');
+  assert.equal(dual[dual.indexOf('-c:v') + 1], 'copy', 'video still copied by default');
+  const re = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', reEncodeVideo: true });
+  assert.ok(re.includes('libx264') && re.includes('veryfast') && re.includes('23') && re.includes('yuv420p'), 'HEVC gets libx264 veryfast crf 23 yuv420p');
+  assert.ok(!re.includes('copy'), 'video not copied when re-encoding');
+  assert.ok(re.includes('0:a:0?'), 'default audio track unchanged');
+});
+
+test('parseProbeJson: audioStreams carry index, codec, language, title', () => {
+  const ok = transcode.parseProbeJson(JSON.stringify({
+    streams: [
+      { codec_type: 'video', codec_name: 'hevc' },
+      { codec_type: 'audio', codec_name: 'eac3', tags: { language: 'hin', title: 'Hindi Dub' } },
+      { codec_type: 'audio', codec_name: 'aac', tags: { language: 'eng' } },
+    ],
+    format: { duration: '100' },
+  }));
+  assert.deepEqual(ok.audioStreams, [
+    { audioIndex: 0, codec: 'eac3', language: 'hin', title: 'Hindi Dub' },
+    { audioIndex: 1, codec: 'aac', language: 'eng', title: null },
+  ]);
+  assert.equal(ok.audioCodec, 'eac3', 'first track still the reported audioCodec');
+  assert.equal(ok.videoCodec, 'hevc');
+});
+
 test('pickPlaybackMode truth table', () => {
   assert.equal(transcode.pickPlaybackMode('https://ex.com/x.mkv', { audioCodec: 'aac' }), 'transcode');
   assert.equal(transcode.pickPlaybackMode('https://ex.com/x.mkv?a=b#c', null), 'transcode');
@@ -48,6 +75,9 @@ test('pickPlaybackMode truth table', () => {
   assert.equal(transcode.pickPlaybackMode('https://ex.com/v/master.m3u8', { audioCodec: 'eac3' }), 'transcode');
   assert.equal(transcode.pickPlaybackMode('https://ex.com/v/master.m3u8', { audioCodec: 'aac' }), 'legacy');
   assert.equal(transcode.pickPlaybackMode('https://ex.com/movie.mp4', null), 'legacy');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/movie.mp4', { audioCodec: 'aac', videoCodec: 'hevc' }), 'transcode', 'HEVC video needs the transcoder');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/movie.mp4', { audioCodec: 'aac', videoCodec: 'h264' }), 'legacy', 'h264 copies through fine');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/movie.mp4', { audioCodec: 'aac', videoCodec: 'mpeg4' }), 'transcode', 'MPEG-4 video needs the transcoder');
 });
 
 test('parseProbeJson: extracts duration and codecs, rejects garbage', () => {
@@ -131,6 +161,23 @@ test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through', async
   assert.equal(calls[0].cmd, '/fake/ffmpeg');
   assert.ok(calls[0].args.includes('-ss'), 'offset forwarded to ffmpeg');
   assert.equal(calls[0].args[calls[0].args.indexOf('-ss') + 1], '90');
+});
+
+test('/transcode: a=1&venc=1 select the second audio track and re-encode video', async (t) => {
+  const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0, { audioIndex: 1, reEncodeVideo: true });
+  assert.match(url, /a=1/, 'audio index in the URL');
+  assert.match(url, /venc=1/, 're-encode flag in the URL');
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  const args = calls[0].args.join(' ');
+  assert.match(args, /0:a:1\?/, 'ffmpeg maps the second audio stream');
+  assert.match(args, /libx264/, 'ffmpeg re-encodes the video');
+  assert.doesNotMatch(args, /-c:v copy/, 'video is not copied');
 });
 
 test('/transcode: ffmpeg producing nothing yields 502', async (t) => {

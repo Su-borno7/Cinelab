@@ -31,6 +31,11 @@ const UNSUPPORTED_AUDIO = new Set([
 /** Container extensions Chromium cannot demux as a direct URL. */
 const UNSUPPORTED_CONTAINER = /\.(mkv|avi|wmv|flv|asf|mpg|mpeg|ts|m2ts|mts|vob|3gp|ogm|divx)(\?|#|$)/i;
 
+/** Video codec names (ffprobe codec_name) Chromium cannot decode — these get a libx264 re-encode. */
+const REENCODE_VIDEO = new Set([
+  'hevc', 'h265', 'mpeg4', 'vc1', 'wmv3', 'msmpeg4v3', 'msvideo1', 'h263', 'ffv1', 'prores',
+]);
+
 /** ffprobe/ffmpeg input flags built from the same header dictionary the proxy uses. */
 function inputArgs(url, headers = {}) {
   // Only network protocols: a hostile HLS/DASH playlist could otherwise point ffmpeg at
@@ -58,14 +63,21 @@ function inputArgs(url, headers = {}) {
  * Remux to fragmented MP4 with AAC audio, copying video when possible.
  * `-ss` before `-i` = fast seek (keyframe-aligned by the streamer).
  */
-function buildFfmpegArgs({ url, headers, ss = 0 } = {}) {
+function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo = false } = {}) {
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin'];
   args.push(...inputArgs(url, headers));
   const offset = Number.isFinite(ss) && ss > 0 ? Math.floor(ss) : 0;
   if (offset > 0) args.push('-ss', String(offset));
+  const audio = Number.isInteger(audioIndex) && audioIndex >= 0 && audioIndex <= 15 ? audioIndex : 0;
   args.push('-i', String(url));
-  args.push('-map', '0:v:0', '-map', '0:a:0?');
-  args.push('-c:v', 'copy');
+  args.push('-map', '0:v:0', '-map', `0:a:${audio}?`);
+  if (reEncodeVideo) {
+    // HEVC/10-bit/MPEG-4-class video: Chromium shows a black frame for these even after a
+    // remux, so re-encode (the BtbN GPL build ships libx264). ~2-4× realtime on a modern CPU.
+    args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
+  } else {
+    args.push('-c:v', 'copy');
+  }
   args.push('-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '160k', '-ac', '2');
   // (no +faststart: it rewrites the file afterwards and a pipe cannot be rewritten)
   args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof');
@@ -77,7 +89,7 @@ function buildFfprobeArgs({ url, headers } = {}) {
   const args = ['-v', 'error', '-nostdin'];
   args.push(...inputArgs(url, headers));
   args.push('-print_format', 'json');
-  args.push('-show_entries', 'format=duration:stream=codec_type,codec_name');
+  args.push('-show_entries', 'format=duration:stream=codec_type,codec_name:stream_tags=language,title');
   args.push('-i', String(url));
   return args;
 }
@@ -88,19 +100,31 @@ function parseProbeJson(raw) {
   try { doc = JSON.parse(raw); } catch { return null; }
   if (!doc || typeof doc !== 'object') return null;
   const streams = Array.isArray(doc.streams) ? doc.streams : [];
-  const audio = streams.find((s) => s && s.codec_type === 'audio');
-  const video = streams.find((s) => s && s.codec_type === 'video');
+    const video = streams.find((s) => s && s.codec_type === 'video');
   const durRaw = doc.format && doc.format.duration;
   const durationSec = Number.isFinite(Number(durRaw)) && Number(durRaw) > 0 ? Number(durRaw) : null;
-  const audioCodec = audio && audio.codec_name ? String(audio.codec_name).toLowerCase() : null;
+  const audios = streams.filter((s) => s && s.codec_type === 'audio');
+  const audioStreams = audios.map((s, i) => ({
+    audioIndex: i,
+    codec: s.codec_name ? String(s.codec_name).toLowerCase() : null,
+    language: s.tags && s.tags.language ? String(s.tags.language).toLowerCase().trim() : null,
+    title: s.tags && s.tags.title ? String(s.tags.title).trim() : null,
+  }));
+  const audioCodec = audioStreams.length ? audioStreams[0].codec : null;
   const videoCodec = video && video.codec_name ? String(video.codec_name).toLowerCase() : null;
-  return { durationSec, audioCodec, videoCodec };
+  return { durationSec, audioCodec, videoCodec, audioStreams };
 }
 
 /** Is this audio codec decodable by Chromium? */
 function isUnsupportedAudio(codec) {
   if (!codec) return false;
   return UNSUPPORTED_AUDIO.has(String(codec).toLowerCase());
+}
+
+/** Is this video codec decodable by Chromium? */
+function isUnsupportedVideo(codec) {
+  if (!codec) return false;
+  return REENCODE_VIDEO.has(String(codec).toLowerCase());
 }
 
 /** Does this URL/container need the transcoder regardless of codec info? */
@@ -115,6 +139,7 @@ function isUnsupportedContainer(url) {
 function pickPlaybackMode(url, probe) {
   if (isUnsupportedContainer(url)) return 'transcode';
   if (probe && isUnsupportedAudio(probe.audioCodec)) return 'transcode';
+  if (probe && isUnsupportedVideo(probe.videoCodec)) return 'transcode';
   return 'legacy';
 }
 
@@ -204,6 +229,8 @@ function probeRemote(ffprobePath, { url, headers, timeoutMs = 20000, spawnImpl =
 module.exports = {
   UNSUPPORTED_AUDIO,
   UNSUPPORTED_CONTAINER,
+  REENCODE_VIDEO,
+  isUnsupportedVideo,
   inputArgs,
   buildFfmpegArgs,
   buildFfprobeArgs,

@@ -2109,6 +2109,9 @@ const player = {
   title: '',
   progressKey: null,
   transcode: null,          // { offsetSec, durationSec } while the ffmpeg sidecar generates the stream
+  audioTracks: [],          // audio streams from the last probe (for the dual-audio picker)
+  audioIndex: 0,            // chosen audio stream (0-based, -map 0:a:N)
+  reEncodeVideo: false,     // probe said video codec is undecodable — ffmpeg re-encodes to h264
   lastProbe: null,          // most recent ffprobe result for the current link (session)
   transcodeAutoTried: false, // watchdog already restarted this source via transcode once
   hideTimer: null,
@@ -2175,10 +2178,14 @@ async function probeWithBudget(link) {
   try { return await Promise.race([probeLink(link), budget]); } finally { clearTimeout(timer); }
 }
 const UNSUPPORTED_AUDIO_RE = /^(ac-?3|e-?a?c-?3|eac3|dts|dca|truehd|mlp|wma)/i;
+/** Video Chromium cannot decode — re-encode through libx264 instead of copying. */
+const REENCODE_VIDEO_RE = /^(hevc|h265|mpeg4|vc1|wmv3|msmpeg4v3|msvideo1|h263|ffv1|prores)/i;
 function pickPlaybackMode(url, probe) {
   if (UNSUPPORTED_CONTAINER_RE.test(String(url || ''))) return 'transcode';
   const audio = probe && probe.audioCodec ? String(probe.audioCodec) : '';
   if (audio && UNSUPPORTED_AUDIO_RE.test(audio)) return 'transcode';
+  const videoCodec = probe && probe.videoCodec ? String(probe.videoCodec) : '';
+  if (videoCodec && REENCODE_VIDEO_RE.test(videoCodec)) return 'transcode';
   return 'legacy';
 }
 window.CinelabTranscode = { pickPlaybackMode };
@@ -2206,7 +2213,7 @@ async function restartTranscodeAt(absSec) {
   if (!link) return;
   const offset = Math.max(0, Math.floor(Number(absSec) || 0));
   let url = null;
-  try { url = await api.transcodeUrl(link.url, playerHeaders(link), offset); }
+  try { url = await api.transcodeUrl(link.url, playerHeaders(link), offset, { audioIndex: player.audioIndex || 0, reEncodeVideo: player.reEncodeVideo }); }
   catch (err) { toast(`Audio transcoder unavailable: ${err && err.message ? err.message : err}`, 'error', 5000); return; }
   const wasPaused = video.paused;
   if (player.hls) { player.hls.destroy(); player.hls = null; }
@@ -2215,6 +2222,7 @@ async function restartTranscodeAt(absSec) {
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null };
+  renderAudioTrackButton();
   video.removeAttribute('src');
   video.load();
   video.src = url;
@@ -2226,6 +2234,48 @@ async function restartTranscodeAt(absSec) {
   video.play().catch(() => {});
 }
 
+function audioTrackLabel(track, i) {
+  const lang = track && track.language ? String(track.language).toUpperCase() : `Track ${i + 1}`;
+  return track && track.title ? `${lang} — ${track.title}` : lang;
+}
+function hideAudioMenu() {
+  const m = $('#pc-audio-menu');
+  if (m) m.hidden = true;
+}
+function renderAudioTrackButton() {
+  const btn = $('#pc-audio');
+  const mark = $('#pc-audio-mark');
+  if (!btn || !mark) return;
+  const tracks = Array.isArray(player.audioTracks) ? player.audioTracks : [];
+  const current = tracks[player.audioIndex] || tracks[0] || null;
+  mark.textContent = current && current.language ? String(current.language).slice(0, 3).toUpperCase() : 'AA';
+  // Track selection only exists on the ffmpeg sidecar path (native playback decodes what it decodes).
+  btn.hidden = !(player.transcode && tracks.length > 1);
+  if (btn.hidden) hideAudioMenu();
+}
+function toggleAudioMenu() {
+  const m = $('#pc-audio-menu');
+  if (!m) return;
+  if (!m.hidden) { hideAudioMenu(); return; }
+  m.innerHTML = '';
+  const tracks = Array.isArray(player.audioTracks) ? player.audioTracks : [];
+  tracks.forEach((t, i) => {
+    const item = el('button', `pc-audio-item${i === player.audioIndex ? ' on' : ''}`);
+    item.type = 'button';
+    item.appendChild(el('strong', null, audioTrackLabel(t, i)));
+    item.appendChild(el('small', null, String(t.codec || 'audio').toUpperCase()));
+    item.addEventListener('click', () => {
+      hideAudioMenu();
+      if (i === player.audioIndex) return;
+      player.audioIndex = i;
+      renderAudioTrackButton();
+      restartTranscodeAt(absoluteCurrentSec());
+      toast(`Audio: ${audioTrackLabel(t, i)}`, 'info', 2500);
+    });
+    m.appendChild(item);
+  });
+  m.hidden = false;
+}
 function playerHeaders(link) {
   const headers = Object.assign({}, link.headers || {});
   const hasReferer = Object.keys(headers).some((k) => k.toLowerCase() === 'referer');
@@ -2689,7 +2739,12 @@ async function attachSource(link) {
   v.load();
   player.transcode = null;
   player.lastProbe = null;
+  player.audioTracks = [];
+  player.audioIndex = 0;
+  player.reEncodeVideo = false;
   player.transcodeAutoTried = false;
+  hideAudioMenu();
+  renderAudioTrackButton();
 
   const headers = playerHeaders(link);
 
@@ -2697,6 +2752,9 @@ async function attachSource(link) {
   const available = await transcodeAvailable();
   const probe = available ? await probeWithBudget(link) : null;
   player.lastProbe = probe;
+  player.audioTracks = probe && Array.isArray(probe.audioStreams) ? probe.audioStreams : [];
+  player.audioIndex = 0;
+  player.reEncodeVideo = !!(probe && probe.videoCodec && REENCODE_VIDEO_RE.test(String(probe.videoCodec)));
   const mode = available ? pickPlaybackMode(link.url, probe) : 'legacy';
 
   const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
@@ -2762,6 +2820,11 @@ async function closePlayer() {
     $('#player-overlay').hidden = true;
     player.transcode = null;
     player.lastProbe = null;
+    player.audioTracks = [];
+    player.audioIndex = 0;
+    player.reEncodeVideo = false;
+    hideAudioMenu();
+    renderAudioTrackButton();
     player.transcodeAutoTried = false;
     silenceWatchStop();
     $('#pc-skip').hidden = true;
@@ -2824,6 +2887,7 @@ $('#pc-download').addEventListener('click', () => {
   const label = `${player.title}${player.episode ? ` ${episodeSummary(player.episode)}` : ''}`;
   queueDownload(player.current, label, player.provider, null);
 });
+$('#pc-audio').addEventListener('click', (e) => { e.stopPropagation(); toggleAudioMenu(); });
 $('#pc-skip').addEventListener('click', () => {
   const seg = player.activeSkipSegment;
   if (!seg) return;
