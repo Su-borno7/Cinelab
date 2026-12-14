@@ -55,6 +55,10 @@
         "to": "jre"
       },
       {
+        "from": "build/ffmpeg",
+        "to": "ffmpeg"
+      },
+      {
         "from": "resources/tmdb.key",
         "to": "tmdb.key"
       }

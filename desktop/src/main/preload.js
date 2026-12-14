@@ -99,6 +99,9 @@ contextBridge.exposeInMainWorld('cinelab', {
   },
 
   mediaUrl: (target, headers) => invoke('proxy:media', target, headers),
+  transcodeAvailable: () => invoke('transcode:available'),
+  transcodeProbe: (target, headers) => invoke('transcode:probe', target, headers),
+  transcodeUrl: (target, headers, ssSec) => invoke('transcode:url', target, headers, ssSec),
 
   library: {
     list: () => invoke('library:list'),

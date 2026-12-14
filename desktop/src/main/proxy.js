@@ -10,6 +10,10 @@
  * - streams (mp4/mkv/dash/…): piped with Range support (seeking works)
  * - HLS playlists: fetched whole, rewritten so every segment/key/map URL is
  *   itself proxied (relative URLs resolved against the playlist URL)
+ * - /transcode: piped through the bundled static ffmpeg — h264 copied, audio
+ *   re-encoded to AAC (fragmented MP4). For containers Chromium cannot demux
+ *   (MKV/AVI/TS…) and AC3/E-AC3/DTS tracks it cannot decode. Seek = restart
+ *   with -ss offset; the client treats the stream as non-seekable.
  *
  * Security model (the proxy listens only on 127.0.0.1, but any local process —
  * or any website open in a browser — can reach loopback, so it is not open):
@@ -23,6 +27,8 @@
  */
 const http = require('http');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { buildFfmpegArgs } = require('./transcode');
 
 const HEADER_TIMEOUT_MS = 15000;
 
@@ -68,6 +74,17 @@ class MediaProxy {
     this.port = null;
     this.token = crypto.randomBytes(24).toString('base64url');
     this.headerTimeoutMs = Number.isFinite(options.headerTimeoutMs) ? options.headerTimeoutMs : HEADER_TIMEOUT_MS;
+    // { ffmpegPath, spawnImpl? } — ffmpegPath null/'' → /transcode answers 503.
+    this.transcode = options.transcode && options.transcode.ffmpegPath ? options.transcode : null;
+  }
+
+  /** URL for the /transcode route (same token gate as /media). */
+  transcodeUrlFor(target, headers, ssSec) {
+    const h = headers && Object.keys(headers).length
+      ? Buffer.from(JSON.stringify(headers)).toString('base64url')
+      : '';
+    const ss = Number.isFinite(Number(ssSec)) && Number(ssSec) > 0 ? Math.floor(Number(ssSec)) : 0;
+    return `http://127.0.0.1:${this.port}/transcode?u=${encodeURIComponent(target)}&ss=${ss}${h ? `&h=${h}` : ''}&t=${this.token}`;
   }
 
   start() {
@@ -130,8 +147,81 @@ class MediaProxy {
     if (!this._originAllowed(req)) { res.writeHead(403); return res.end('forbidden origin'); }
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/media') return this._serveMedia(req, res, url);
+    if (url.pathname === '/transcode') return this._serveTranscode(req, res, url);
     if (url.pathname === '/ping') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
     res.writeHead(404); res.end('not found');
+  }
+
+  /**
+   * Pipe the target through ffmpeg as fragmented MP4 with AAC audio.
+   * Non-seekable 200 stream: the client re-requests with ?ss=<sec> to seek.
+   * If ffmpeg dies before producing a single byte, 502 with the stderr tail.
+   */
+  async _serveTranscode(req, res, url) {
+    if (!safeTokenEqual(url.searchParams.get('t'), this.token)) {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
+    const target = url.searchParams.get('u');
+    if (!target || !/^https?:\/\//i.test(target)) {
+      res.writeHead(400); return res.end('invalid url');
+    }
+    if (!this.transcode) {
+      res.writeHead(503, { 'Content-Type': 'text/plain' });
+      return res.end('transcode unavailable');
+    }
+    const headersB64 = url.searchParams.get('h') || '';
+    let headers = {};
+    if (headersB64) {
+      try { headers = JSON.parse(Buffer.from(headersB64, 'base64url').toString('utf8')); } catch { headers = {}; }
+    }
+    const ss = Number(url.searchParams.get('ss') || '0');
+    const args = buildFfmpegArgs({ url: target, headers, ss: Number.isFinite(ss) ? ss : 0 });
+    const spawnImpl = this.transcode.spawnImpl || spawn;
+    let child;
+    try {
+      child = spawnImpl(this.transcode.ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      res.writeHead(503, { 'Content-Type': 'text/plain' });
+      return res.end(`transcode unavailable: ${err && err.message ? err.message : err}`);
+    }
+
+    let stderrTail = '';
+    child.stderr && child.stderr.on('data', (d) => { stderrTail = (stderrTail + d).slice(-2000); });
+    // The client going away (closing the player, seeking via restart) kills ffmpeg.
+    res.on('close', () => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
+
+    let started = false;
+    try {
+      for await (const chunk of child.stdout) {
+        if (!started) {
+          started = true;
+          res.writeHead(200, {
+            'Content-Type': 'video/mp4',
+            'Cache-Control': 'no-store',
+            'Accept-Ranges': 'none',
+            'Access-Control-Allow-Origin': '*',
+          });
+        }
+        if (!res.write(chunk)) {
+          // bounded backpressure: give up waiting for drain if the client finished or was destroyed
+          await new Promise((resolve) => {
+            const done = () => { res.removeListener('drain', done); res.removeListener('close', done); resolve(); };
+            res.once('drain', done);
+            res.once('close', done);
+          });
+        }
+        if (res.destroyed) break;
+      }
+    } catch { /* stream broke mid-way — handled by the started flag below */ }
+
+    if (!started) {
+      const tail = stderrTail.split(/\r?\n/).filter((l) => l.trim()).slice(-1)[0] || 'no output from ffmpeg';
+      if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
+      res.end(`Transcode failed: ${tail}`);
+      return;
+    }
+    res.end();
   }
 
   async _serveMedia(req, res, url) {

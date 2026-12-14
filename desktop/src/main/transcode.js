@@ -1,0 +1,214 @@
+'use strict';
+/**
+ * Cinelab — on-the-fly stream transcoding (ffmpeg sidecar).
+ *
+ * Chromium cannot demux Matroska/AVI/MPEG-TS containers and cannot decode
+ * AC3/E-AC3/DTS audio — BDIX sources are exactly that (MKV rips whose audio
+ * "plays" as silence next to a working h264 picture). The only way to sound in
+ * the app is to decode somewhere else, so the installer carries a static
+ * ffmpeg (see release-desktop.yml — downloaded at package time like the JRE,
+ * never committed) and the loopback proxy streams a fragmented MP4 with AAC
+ * audio produced by it.
+ *
+ * Seek model: the transcoded stream can't be byte-ranged (it doesn't exist
+ * yet), so seeking restarts the pipeline with `-ss <sec>` before the input;
+ * the renderer keeps a transcode offset and adds it back when displaying and
+ * persisting position. ffmpeg handles http(s) inputs with reconnect flags and
+ * issues its own range requests; seeking into an m3u8 input works the same.
+ *
+ * Nothing in this file spawns anything unless asked. Tests inject fakes.
+ */
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+
+/** Audio codec names (ffprobe codec_name) that Chromium will never decode. */
+const UNSUPPORTED_AUDIO = new Set([
+  'ac3', 'eac3', 'dts', 'dca', 'truehd', 'mlp',
+  'wma', 'wmav2', 'wmapro', 'wmalossless',
+]);
+
+/** Container extensions Chromium cannot demux as a direct URL. */
+const UNSUPPORTED_CONTAINER = /\.(mkv|avi|wmv|flv|asf|mpg|mpeg|ts|m2ts|mts|vob|3gp|ogm|divx)(\?|#|$)/i;
+
+/** ffprobe/ffmpeg input flags built from the same header dictionary the proxy uses. */
+function inputArgs(url, headers = {}) {
+  const args = [];
+  if (/^https?:\/\//i.test(url)) {
+    args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
+  }
+  const ua = headers['User-Agent'] || headers['user-agent'] ||
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+  args.push('-user_agent', String(ua).replace(/[\r\n]/g, ''));
+  const headerLines = [];
+  for (const [key, value] of Object.entries(headers || {})) {
+    if (/^user-agent$/i.test(key)) continue;
+    const k = String(key).replace(/[\r\n:]/g, '').trim();
+    const v = String(value).replace(/[\r\n]+/g, ' ').trim();
+    if (!k || !v) continue;
+    headerLines.push(`${k}: ${v}`);
+  }
+  if (headerLines.length) args.push('-headers', headerLines.join('\r\n') + '\r\n');
+  return args;
+}
+
+/**
+ * Remux to fragmented MP4 with AAC audio, copying video when possible.
+ * `-ss` before `-i` = fast seek (keyframe-aligned by the streamer).
+ */
+function buildFfmpegArgs({ url, headers, ss = 0 } = {}) {
+  const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin'];
+  args.push(...inputArgs(url, headers));
+  const offset = Number.isFinite(ss) && ss > 0 ? Math.floor(ss) : 0;
+  if (offset > 0) args.push('-ss', String(offset));
+  args.push('-i', String(url));
+  args.push('-map', '0:v:0', '-map', '0:a:0?');
+  args.push('-c:v', 'copy');
+  args.push('-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '160k', '-ac', '2');
+  args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof+faststart');
+  args.push('-f', 'mp4', 'pipe:1');
+  return args;
+}
+
+function buildFfprobeArgs({ url, headers } = {}) {
+  const args = ['-v', 'error', '-nostdin'];
+  args.push(...inputArgs(url, headers));
+  args.push('-print_format', 'json');
+  args.push('-show_entries', 'format=duration:stream=codec_type,codec_name');
+  args.push('-i', String(url));
+  return args;
+}
+
+/** ffprobe JSON → { durationSec, audioCodec, videoCodec } | null */
+function parseProbeJson(raw) {
+  let doc = null;
+  try { doc = JSON.parse(raw); } catch { return null; }
+  if (!doc || typeof doc !== 'object') return null;
+  const streams = Array.isArray(doc.streams) ? doc.streams : [];
+  const audio = streams.find((s) => s && s.codec_type === 'audio');
+  const video = streams.find((s) => s && s.codec_type === 'video');
+  const durRaw = doc.format && doc.format.duration;
+  const durationSec = Number.isFinite(Number(durRaw)) && Number(durRaw) > 0 ? Number(durRaw) : null;
+  const audioCodec = audio && audio.codec_name ? String(audio.codec_name).toLowerCase() : null;
+  const videoCodec = video && video.codec_name ? String(video.codec_name).toLowerCase() : null;
+  return { durationSec, audioCodec, videoCodec };
+}
+
+/** Is this audio codec decodable by Chromium? */
+function isUnsupportedAudio(codec) {
+  if (!codec) return false;
+  return UNSUPPORTED_AUDIO.has(String(codec).toLowerCase());
+}
+
+/** Does this URL/container need the transcoder regardless of codec info? */
+function isUnsupportedContainer(url) {
+  return UNSUPPORTED_CONTAINER.test(String(url || ''));
+}
+
+/**
+ * Decide how to play a link. `probe` is the parsed ffprobe result (may be null).
+ * Returns 'transcode' | 'legacy'. 'legacy' keeps the zero-copy hls.js/native path.
+ */
+function pickPlaybackMode(url, probe) {
+  if (isUnsupportedContainer(url)) return 'transcode';
+  if (probe && isUnsupportedAudio(probe.audioCodec)) return 'transcode';
+  return 'legacy';
+}
+
+/**
+ * Resolve the ffmpeg/ffprobe binaries.
+ * packaged: <resourcesPath>/ffmpeg/ffmpeg[.exe] (plus ffprobe sibling)
+ * dev: CINELAB_FFMPEG env var, else bare 'ffmpeg' on PATH (availability is
+ * verified by spawning -version, so a missing binary just disables transcode).
+ */
+function resolveFfmpegPaths({ isPackaged, resourcesPath, env = process.env, platform = process.platform } = {}) {
+  const exe = (name) => (platform === 'win32' ? `${name}.exe` : name);
+  if (env.CINELAB_FFMPEG) {
+    const ff = env.CINELAB_FFMPEG;
+    const ffprobe = env.CINELAB_FFPROBE || path.join(path.dirname(ff), exe('ffprobe'));
+    return { ffmpeg: ff, ffprobe };
+  }
+  if (isPackaged && resourcesPath) {
+    const dir = path.join(resourcesPath, 'ffmpeg');
+    return { ffmpeg: path.join(dir, exe('ffmpeg')), ffprobe: path.join(dir, exe('ffprobe')) };
+  }
+  return { ffmpeg: exe('ffmpeg'), ffprobe: exe('ffprobe') }; // PATH lookup
+}
+
+/** Quick `ffmpeg -version` probe — is the sidecar usable? Never throws. */
+function ffmpegAvailable(ffmpegPath, { timeoutMs = 4000, spawnImpl = spawn } = {}) {
+  return new Promise((resolve) => {
+    try {
+      const child = spawnImpl(ffmpegPath, ['-hide_banner', '-version'], { stdio: 'ignore' });
+      const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(false); }, timeoutMs);
+      child.on('error', () => { clearTimeout(timer); resolve(false); });
+      child.on('close', (code) => { clearTimeout(timer); resolve(code === 0); });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+/**
+ * Probe a remote stream (duration + codecs). Never throws; returns
+ * { durationSec, audioCodec, videoCodec } or { error: 'message' }.
+ */
+function probeRemote(ffprobePath, { url, headers, timeoutMs = 20000, spawnImpl = spawn } = {}) {
+  return new Promise((resolve) => {
+    const args = buildFfprobeArgs({ url, headers });
+    let child;
+    try {
+      child = spawnImpl(ffprobePath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      resolve({ error: String((err && err.message) || err) });
+      return;
+    }
+    let stdout = '';
+    let stderrTail = '';
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      finish({ error: `ffprobe timed out after ${Math.round(timeoutMs / 1000)}s` });
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    child.stdout.on('data', (d) => {
+      stdout += d;
+      if (stdout.length > 512 * 1024) { // hostile/echoing response — bail
+        child.kill('SIGKILL');
+        finish({ error: 'ffprobe output too large' });
+      }
+    });
+    child.stderr.on('data', (d) => { stderrTail = (stderrTail + d).slice(-4000); });
+    child.on('error', (err) => finish({ error: String((err && err.message) || err) }));
+    child.on('close', (code) => {
+      if (code !== 0) {
+        const tail = stderrTail.split(/\r?\n/).filter((l) => l.trim()).slice(-1)[0] || `exit ${code}`;
+        finish({ error: `ffprobe failed: ${tail}` });
+        return;
+      }
+      const parsed = parseProbeJson(stdout);
+      finish(parsed || { error: 'ffprobe returned unparseable output' });
+    });
+  });
+}
+
+module.exports = {
+  UNSUPPORTED_AUDIO,
+  UNSUPPORTED_CONTAINER,
+  inputArgs,
+  buildFfmpegArgs,
+  buildFfprobeArgs,
+  parseProbeJson,
+  isUnsupportedAudio,
+  isUnsupportedContainer,
+  pickPlaybackMode,
+  resolveFfmpegPaths,
+  ffmpegAvailable,
+  probeRemote,
+};

@@ -16,7 +16,9 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null } = {}) {
+  const optsFfmpeg = ffmpeg;
+  const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
   const bridgeState = { up: !failInitialProviders };
   const settings = {
@@ -47,7 +49,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [] };
   const updateHandlers = { available: null, ready: null };
   const healthState = { health: {}, lastWorking: {} };
   const libraryStore = new Map();
@@ -167,6 +169,12 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
     mediaUrl: async (url) => `http://127.0.0.1:9999/media?u=${encodeURIComponent(url)}`,
     onUpdateAvailable: (cb) => { updateHandlers.available = cb; return () => {}; },
     onUpdateReady: (cb) => { updateHandlers.ready = cb; return () => {}; },
+    transcodeAvailable: async () => !!optsFfmpeg,
+    transcodeProbe: async () => probeResult,
+    transcodeUrl: async (url, headers, ssSec) => {
+      calls.transcodeUrlCalls.push({ url, ss: ssSec || 0 });
+      return `http://127.0.0.1:9999/transcode?u=${encodeURIComponent(url)}&ss=${Math.floor(ssSec || 0)}`;
+    },
     library: {
       list: async () => [...libraryStore.values()],
       upsert: async (entry) => { libraryStore.set(entry.key, entry); return entry; },
@@ -665,6 +673,37 @@ test('update:ready on a non-self-updating platform offers Download and Skip', as
   skip.click();
   await flush();
   assert.equal(fake.calls.skippedUpdate, '1.0.99');
+});
+
+test('pickPlaybackMode: MKV or non-AAC audio routes to the transcoder, clean HLS stays legacy', async () => {
+  const { window } = await boot();
+  const pick = window.CinelabTranscode && window.CinelabTranscode.pickPlaybackMode;
+  assert.equal(typeof pick, 'function');
+  assert.equal(pick('https://cdn.example.com/movie.mkv', { audioCodec: 'aac' }), 'transcode', 'MKV container needs the transcoder');
+  assert.equal(pick('https://cdn.example.com/movie.mkv', null), 'transcode', 'MKV needs the transcoder even without a probe');
+  assert.equal(pick('https://cdn.example.com/v/master.m3u8', { audioCodec: 'ac3' }), 'transcode', 'AC3 audio needs the transcoder');
+  assert.equal(pick('https://cdn.example.com/v/master.m3u8', { audioCodec: 'eac3' }), 'transcode', 'E-AC3 audio needs the transcoder');
+  assert.equal(pick('https://cdn.example.com/v/master.m3u8', { audioCodec: 'dts' }), 'transcode', 'DTS audio needs the transcoder');
+  assert.equal(pick('https://cdn.example.com/v/master.m3u8', { audioCodec: 'aac' }), 'legacy', 'AAC HLS plays natively');
+  assert.equal(pick('https://cdn.example.com/movie.mp4', null), 'legacy', 'MP4 without probe stays legacy');
+});
+
+test('an undecodable audio stream reaches the player through /transcode', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  assert.match(video.getAttribute('src') || '', /\/transcode\?u=/, 'stream goes through the transcoder');
+  assert.match(video.getAttribute('src') || '', /ss=0/);
+  assert.equal(fake.calls.transcodeUrlCalls.length, 1);
+  assert.equal(fake.calls.transcodeUrlCalls[0].ss, 0);
+  assert.equal(doc.querySelector('#pc-engine').textContent, 'ffmpeg');
 });
 
 test('update:available shows a background-download toast, not a modal', async () => {

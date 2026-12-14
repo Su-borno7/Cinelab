@@ -126,6 +126,13 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   with quality-based ordering; hardware-accelerated decode (optional).
 - **Protected streams** — player headers/`Referer` are routed through a loopback media proxy
   so header-gated CDNs still play.
+- **Audio/container transcode (ffmpeg sidecar)** — streams Chromium cannot play
+  (Matroska/AVI/TS containers, AC3/E-AC3/DTS audio) are remuxed to fragmented MP4 with
+  AAC audio on the fly: h264 is copied, audio is transcoded, seeking restarts ffmpeg at
+  the offset. Probed with ffprobe at play time; auto-engages for MKV/AC3/DTS sources
+  and auto-retries once when the silence watchdog catches a muted stream. The static
+  ffmpeg is downloaded by CI at package time (never committed), and transcoding is
+  simply off in builds without it.
 - **Subtitles** — WebVTT tracks render in-app with configurable size and colour; non-VTT
   subtitle URLs open in the system browser.
 - **Resume anywhere** — per-episode and per-title position is remembered (toggleable),

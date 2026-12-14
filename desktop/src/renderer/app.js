@@ -2084,6 +2084,9 @@ const player = {
   current: null,
   title: '',
   progressKey: null,
+  transcode: null,          // { offsetSec, durationSec } while the ffmpeg sidecar generates the stream
+  lastProbe: null,          // most recent ffprobe result for the current link (session)
+  transcodeAutoTried: false, // watchdog already restarted this source via transcode once
   hideTimer: null,
   lastSave: 0,
   inLibrary: false,
@@ -2098,6 +2101,89 @@ video.addEventListener('error', () => {
   if (player.hls || player.dash) return;
   handleFatalPlayback();
 });
+
+/* ── ffmpeg transcode sidecar ───────────────────────────────────────────
+ * Chromium cannot demux MKV/AVI/TS containers and cannot decode AC3/E-AC3/DTS
+ * audio — BDIX sources are exactly that, and the symptom is a silent picture
+ * (or a black 0:00/0:00 for direct MKV). The installer carries a static
+ * ffmpeg (package-time, like the bridge); streams it must handle are served
+ * as fragmented MP4 with AAC audio by the loopback proxy, with `-ss` offsets
+ * for seeking. Everything below is inert when the sidecar is missing. */
+let transcodeAvailability = null; // null = not asked yet
+async function transcodeAvailable() {
+  if (transcodeAvailability !== null) return transcodeAvailability;
+  try {
+    transcodeAvailability = typeof api.transcodeAvailable === 'function' ? !!(await api.transcodeAvailable()) : false;
+  } catch {
+    transcodeAvailability = false;
+  }
+  return transcodeAvailability;
+}
+const probeCache = new Map();
+async function probeLink(link) {
+  const key = link && link.url;
+  if (!key) return null;
+  if (probeCache.has(key)) return probeCache.get(key);
+  let result = null;
+  try {
+    const res = await api.transcodeProbe(link.url, playerHeaders(link));
+    result = res && !res.error ? res : null;
+  } catch { result = null; }
+  probeCache.set(key, result);
+  return result;
+}
+const UNSUPPORTED_CONTAINER_RE = /\.(mkv|avi|wmv|flv|asf|mpg|mpeg|ts|m2ts|mts|vob|3gp|ogm|divx)(\?|#|$)/i;
+const UNSUPPORTED_AUDIO_RE = /^(ac-?3|e-?a?c-?3|eac3|dts|dca|truehd|mlp|wma)/i;
+function pickPlaybackMode(url, probe) {
+  if (UNSUPPORTED_CONTAINER_RE.test(String(url || ''))) return 'transcode';
+  const audio = probe && probe.audioCodec ? String(probe.audioCodec) : '';
+  if (audio && UNSUPPORTED_AUDIO_RE.test(audio)) return 'transcode';
+  return 'legacy';
+}
+window.CinelabTranscode = { pickPlaybackMode };
+
+/** Effective timeline helpers — a transcode restart makes video.currentTime relative to the offset. */
+function transcodeOffsetSec() { return player.transcode && Number.isFinite(player.transcode.offsetSec) ? player.transcode.offsetSec : 0; }
+function absoluteCurrentSec() { return (Number.isFinite(video.currentTime) ? video.currentTime : 0) + transcodeOffsetSec(); }
+function absoluteDurationSec() {
+  if (player.transcode) {
+    const d = player.transcode.durationSec;
+    return Number.isFinite(d) && d > 0 ? d : NaN;
+  }
+  return Number.isFinite(video.duration) ? video.duration : NaN;
+}
+function seekToAbsolute(absSec) {
+  const dur = absoluteDurationSec();
+  let t = Math.max(0, Number(absSec) || 0);
+  if (Number.isFinite(dur) && dur > 0) t = Math.min(dur, t);
+  if (player.transcode) { restartTranscodeAt(t); return; }
+  video.currentTime = t;
+}
+
+async function restartTranscodeAt(absSec) {
+  const link = player.current;
+  if (!link) return;
+  const offset = Math.max(0, Math.floor(Number(absSec) || 0));
+  let url = null;
+  try { url = await api.transcodeUrl(link.url, playerHeaders(link), offset); }
+  catch (err) { toast(`Audio transcoder unavailable: ${err && err.message ? err.message : err}`, 'error', 5000); return; }
+  const wasPaused = video.paused;
+  if (player.hls) { player.hls.destroy(); player.hls = null; }
+  if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+  $$('track', video).forEach((t) => t.remove());
+  const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
+  const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
+  player.transcode = { offsetSec: offset, durationSec: probed || keep || null };
+  video.removeAttribute('src');
+  video.load();
+  video.src = url;
+  $('#pc-engine').textContent = 'ffmpeg';
+  silenceWatchReset();
+  ensureAudioProbe().catch(() => { /* analyser optional */ });
+  renderPlayerSources();
+  if (wasPaused) return; // user had paused — arm the new position but don't force play
+  video.play().catch(() => {});
+}
 
 function playerHeaders(link) {
   const headers = Object.assign({}, link.headers || {});
@@ -2204,8 +2290,9 @@ function handleFatalPlayback() {
   // Capture the position before closePlayer() tears the <video> down — the
   // fallback source re-reads progress under a DIFFERENT provider key, so
   // without this the user loses their place after a source switch.
-  const posMs = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime * 1000) : 0;
-  const durMs = Number.isFinite(video.duration) ? Math.floor(video.duration * 1000) : 0;
+  const absDur = absoluteDurationSec();
+  const posMs = Math.floor(absoluteCurrentSec() * 1000);
+  const durMs = Number.isFinite(absDur) && absDur > 0 ? Math.floor(absDur * 1000) : 0;
   if (posMs > 10000) {
     pendingFallbackResumeMs = posMs;
     if (player.progressKey && durMs) {
@@ -2559,8 +2646,35 @@ async function attachSource(link) {
   $$('track', v).forEach((t) => t.remove());
   v.removeAttribute('src');
   v.load();
+  player.transcode = null;
+  player.lastProbe = null;
+  player.transcodeAutoTried = false;
 
   const headers = playerHeaders(link);
+
+  // ffmpeg sidecar: probe (cached) and route container/audio Chromium can't handle.
+  const available = await transcodeAvailable();
+  const probe = available ? await probeLink(link) : null;
+  player.lastProbe = probe;
+  const mode = available ? pickPlaybackMode(link.url, probe) : 'legacy';
+
+  const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
+  let resume = 0;
+  if (oneShot && oneShot > 20000) {
+    resume = oneShot / 1000; // fatal-fallback hand-off — same content, next source; beats provider-scoped storage and rememberPosition
+  } else if (state.settings?.rememberPosition !== false) {
+    const saved = await api.progress.get(player.progressKey);
+    resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
+  }
+
+  if (mode === 'transcode') {
+    await restartTranscodeAt(resume);
+    if (player.episode && state.settings?.skipIntroSeconds > 0 && resume <= 0 && player.transcode) {
+      restartTranscodeAt(state.settings.skipIntroSeconds); // intro skip rides on the -ss offset
+    }
+    return;
+  }
+
   const src = await mediaUrl(link.url, headers);
   const isM3u8 = link.isM3u8 || /\.m3u8(\?|$)/i.test(link.url);
   const isDash = link.isDash || /\.mpd(\?|$)/i.test(link.url);
@@ -2585,14 +2699,6 @@ async function attachSource(link) {
   silenceWatchReset();
   ensureAudioProbe().catch(() => { /* analyser is optional — playback never depends on it */ });
 
-  const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
-  let resume = 0;
-  if (oneShot && oneShot > 20000) {
-    resume = oneShot / 1000; // fatal-fallback hand-off — same content, next source; beats provider-scoped storage and rememberPosition
-  } else if (state.settings?.rememberPosition !== false) {
-    const saved = await api.progress.get(player.progressKey);
-    resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
-  }
   if (resume > 0 || (state.settings?.skipIntroSeconds > 0 && player.episode)) {
     const kick = () => {
       v.currentTime = resume > 0 ? resume : state.settings.skipIntroSeconds;
@@ -2613,6 +2719,9 @@ async function closePlayer() {
     video.removeAttribute('src');
     video.load();
     $('#player-overlay').hidden = true;
+    player.transcode = null;
+    player.lastProbe = null;
+    player.transcodeAutoTried = false;
     silenceWatchStop();
     $('#pc-skip').hidden = true;
     player.skipSegments = [];
@@ -2622,9 +2731,11 @@ async function closePlayer() {
 }
 
 function saveProgressNow() {
-  if (!player.progressKey || !Number.isFinite(video.duration)) return;
-  const positionMs = Math.floor(video.currentTime * 1000);
-  const durationMs = Math.floor(video.duration * 1000);
+  if (!player.progressKey) return;
+  const dur = absoluteDurationSec();
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  const positionMs = Math.floor(absoluteCurrentSec() * 1000);
+  const durationMs = Math.floor(dur * 1000);
   if (positionMs > 10000) api.progress.set(player.progressKey, positionMs, durationMs);
 }
 
@@ -2809,7 +2920,18 @@ video.addEventListener('timeupdate', () => {
     return;
   }
   silentSamples += 1;
-  if (silentSamples >= SILENT_SAMPLES_REQUIRED && silenceBanner.hidden) silenceBanner.hidden = false;
+  if (silentSamples >= SILENT_SAMPLES_REQUIRED && silenceBanner.hidden) {
+    if (!player.transcode && !player.transcodeAutoTried) {
+      // HLS (or mp4) with an undecodable audio track — restart the same source through the
+      // sidecar at the current position instead of asking the user to notice a banner.
+      player.transcodeAutoTried = true;
+      const at = absoluteCurrentSec();
+      toast('No sound on this stream — switching to the compatible audio track…', 'info', 4000);
+      restartTranscodeAt(at);
+      return;
+    }
+    silenceBanner.hidden = false;
+  }
 });
 
 $('#silence-external').addEventListener('click', openCurrentExternally);
@@ -2825,11 +2947,13 @@ video.addEventListener('ended', () => {
   if (state.settings?.autoplayNext && player.episode) playNextEpisode(true);
 });
 video.addEventListener('timeupdate', () => {
-  const dur = Number.isFinite(video.duration) ? video.duration : 0;
-  $('#pc-time').textContent = `${fmtTime(video.currentTime)} / ${fmtTime(dur)}`;
+  const absDur = absoluteDurationSec();
+  const dur = Number.isFinite(absDur) && absDur > 0 ? absDur : 0;
+  const cur = absoluteCurrentSec();
+  $('#pc-time').textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
   const seek = $('#seek');
   if (dur > 0) {
-    const frac = Math.min(1, video.currentTime / dur);
+    const frac = Math.min(1, cur / dur);
     $('#seek-fill').style.width = `${frac * 100}%`;
     $('#seek-knob').style.left = `${frac * 100}%`;
   }
@@ -2839,9 +2963,9 @@ video.addEventListener('timeupdate', () => {
 });
 video.addEventListener('progress', () => {
   try {
-    if (video.buffered.length && Number.isFinite(video.duration) && video.duration > 0) {
-      const end = video.buffered.end(video.buffered.length - 1);
-      $('#seek-buffer').style.width = `${Math.min(100, (end / video.duration) * 100)}%`;
+    if (video.buffered.length && Number.isFinite(absoluteDurationSec()) && absoluteDurationSec() > 0) {
+      const end = video.buffered.end(video.buffered.length - 1) + transcodeOffsetSec();
+      $('#seek-buffer').style.width = `${Math.min(100, (end / absoluteDurationSec()) * 100)}%`;
     }
   } catch { /* ignore */ }
 });
@@ -2852,7 +2976,8 @@ function seekFromEvent(e) {
   const rect = seekEl.getBoundingClientRect();
   const clientX = e.touches ? e.touches[0].clientX : e.clientX;
   const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-  if (Number.isFinite(video.duration)) video.currentTime = frac * video.duration;
+  const dur = absoluteDurationSec();
+  if (Number.isFinite(dur) && dur > 0) seekToAbsolute(frac * dur);
 }
 let seeking = false;
 seekEl.addEventListener('pointerdown', (e) => { seeking = true; seekEl.setPointerCapture(e.pointerId); seekFromEvent(e); });
@@ -2860,8 +2985,8 @@ seekEl.addEventListener('pointermove', (e) => { if (seeking) seekFromEvent(e); }
 seekEl.addEventListener('pointerup', () => { seeking = false; });
 seekEl.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 30 : 5;
-  if (e.key === 'ArrowLeft') { video.currentTime = Math.max(0, video.currentTime - step); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { video.currentTime = Math.min(video.duration || 0, video.currentTime + step); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); e.preventDefault(); }
+  else if (e.key === 'ArrowRight') { seekToAbsolute(absoluteCurrentSec() + step); e.preventDefault(); }
 });
 
 /* next episode helper (keyboard shortcut + autoplay on ended) */
@@ -2887,8 +3012,8 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'm') { e.preventDefault(); toggleMute(); }
   else if (k === 's') { e.preventDefault(); $('#player-panel').hidden = !$('#player-panel').hidden; }
   else if (k === 'n') { e.preventDefault(); playNextEpisode(); }
-  else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 5); }
-  else if (k === 'arrowright' || k === 'l') { e.preventDefault(); video.currentTime = Math.min(video.duration || 0, video.currentTime + 5); }
+  else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); seekToAbsolute(absoluteCurrentSec() - 5); }
+  else if (k === 'arrowright' || k === 'l') { e.preventDefault(); seekToAbsolute(absoluteCurrentSec() + 5); }
 });
 
 async function refreshLibraryButton() {

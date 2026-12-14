@@ -1,0 +1,154 @@
+'use strict';
+/**
+ * ffmpeg sidecar unit tests. No real ffmpeg is spawned: availability uses an
+ * injected spawn fake, and the proxy /transcode route is exercised with a
+ * fake child process that emits MP4 bytes.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('http');
+const { EventEmitter } = require('events');
+const { Readable } = require('stream');
+
+const transcode = require('../src/main/transcode');
+const { MediaProxy } = require('../src/main/proxy');
+
+test('buildFfmpegArgs: h264 copy + AAC encode, fast -ss before -i, no -ss at zero', () => {
+  const args = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', headers: { Referer: 'https://ex.com/' }, ss: 95 });
+  const i = args.indexOf('-i');
+  const ss = args.indexOf('-ss');
+  assert.ok(ss !== -1 && i !== -1 && ss < i, '-ss must precede -i (input seeking)');
+  assert.equal(args[ss + 1], '95');
+  assert.deepEqual(args.slice(i, i + 2), ['-i', 'https://ex.com/v.mkv']);
+  assert.ok(args.includes('aac'), 'audio encoded to AAC');
+  const cv = args.indexOf('-c:v');
+  assert.equal(args[cv + 1], 'copy', 'video copied, not re-encoded');
+  assert.ok(args.join(' ').includes('frag_keyframe'), 'fragmented MP4 output');
+  assert.equal(args[args.length - 1], 'pipe:1');
+  const headersAt = args.indexOf('-headers');
+  assert.ok(headersAt !== -1 && /Referer: https:\/\/ex\.com\//.test(args[headersAt + 1]), 'headers passed via -headers');
+});
+
+test('buildFfmpegArgs: zero/absent offset omits -ss entirely', () => {
+  assert.equal(transcode.buildFfmpegArgs({ url: 'https://ex.com/a.mp4' }).includes('-ss'), false);
+  assert.equal(transcode.buildFfmpegArgs({ url: 'https://ex.com/a.mp4', ss: 0 }).includes('-ss'), false);
+});
+
+test('inputArgs: CRLF in header values is stripped (no arg injection)', () => {
+  const args = transcode.inputArgs('https://ex.com/a.mp4', { Referer: 'https://ex.com/\r\nX-Evil: yes' });
+  const headersValue = args[args.indexOf('-headers') + 1];
+  const lines = headersValue.split('\r\n').map((l) => l.trim()).filter(Boolean);
+  assert.deepEqual(lines, ['Referer: https://ex.com/ X-Evil: yes'], 'value is flattened into exactly one header line');
+});
+
+test('pickPlaybackMode truth table', () => {
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/x.mkv', { audioCodec: 'aac' }), 'transcode');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/x.mkv?a=b#c', null), 'transcode');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/x.m2ts', { audioCodec: 'ac3' }), 'transcode');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/v/master.m3u8', { audioCodec: 'eac3' }), 'transcode');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/v/master.m3u8', { audioCodec: 'aac' }), 'legacy');
+  assert.equal(transcode.pickPlaybackMode('https://ex.com/movie.mp4', null), 'legacy');
+});
+
+test('parseProbeJson: extracts duration and codecs, rejects garbage', () => {
+  const ok = transcode.parseProbeJson(JSON.stringify({
+    streams: [{ codec_type: 'video', codec_name: 'h264' }, { codec_type: 'audio', codec_name: 'eac3' }],
+    format: { duration: '7199.5' },
+  }));
+  assert.equal(ok.audioCodec, 'eac3');
+  assert.equal(ok.durationSec, 7199.5);
+  assert.equal(transcode.parseProbeJson('not json'), null);
+  assert.equal(transcode.parseProbeJson('{}').audioCodec, null);
+});
+
+function fakeSpawn({ chunks = [], code = 0, stderr = 'fake ffmpeg log\n' } = {}) {
+  const calls = [];
+  const spawnImpl = (cmd, args, opts) => {
+    calls.push({ cmd, args, opts });
+    const child = new EventEmitter();
+    child.stdout = Readable.from(chunks);
+    child.stderr = Readable.from([Buffer.from(stderr)]);
+    child.kill = () => {};
+    // 'close' must come after stdout's 'end' — probeRemote parses stdout before close.
+    if (opts && opts.stdio === 'ignore') {
+      process.nextTick(() => child.emit('close', code));
+    } else {
+      child.stdout.on('end', () => child.emit('close', code));
+    }
+    return child;
+  };
+  return { spawnImpl, calls };
+}
+
+test('ffmpegAvailable: -version exit 0 means available, error means not', async () => {
+  const good = fakeSpawn({ chunks: [], code: 0 });
+  assert.equal(await transcode.ffmpegAvailable('ffmpeg', { spawnImpl: good.spawnImpl }), true);
+  assert.equal(good.calls[0].args.join(' '), '-hide_banner -version');
+  const bad = () => { throw new Error('not found'); };
+  assert.equal(await transcode.ffmpegAvailable('ffmpeg', { spawnImpl: bad }), false);
+});
+
+test('probeRemote: parses ffprobe JSON, surfaces failures', async () => {
+  const json = JSON.stringify({ streams: [{ codec_type: 'audio', codec_name: 'ac3' }], format: { duration: '123' } });
+  const good = fakeSpawn({ chunks: [Buffer.from(json)], code: 0 });
+  const res = await transcode.probeRemote('ffprobe', { url: 'https://ex.com/a.mkv', spawnImpl: good.spawnImpl });
+  assert.equal(res.audioCodec, 'ac3');
+  assert.equal(res.durationSec, 123);
+  const bad = fakeSpawn({ chunks: [], code: 1, stderr: 'Server returned 403' });
+  const failed = await transcode.probeRemote('ffprobe', { url: 'https://ex.com/a.mkv', spawnImpl: bad.spawnImpl });
+  assert.match(failed.error, /403|exit 1/);
+});
+
+function requestRaw(port, { path, headers = {}, method = 'GET' } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path, headers, method }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through', async (t) => {
+  const payload = Buffer.from('FAKEMP4DATA-fragmented');
+  const { spawnImpl, calls } = fakeSpawn({ chunks: [payload.subarray(0, 8), payload.subarray(8)] });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const denied = await requestRaw(proxy.port, { path: `/transcode?u=${encodeURIComponent('https://ex.com/a.mkv')}` });
+  assert.equal(denied.status, 403);
+
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', { Referer: 'https://ex.com/' }, 90);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'video/mp4');
+  assert.equal(res.body.toString(), payload.toString(), 'streamed bytes pass through untouched');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cmd, '/fake/ffmpeg');
+  assert.ok(calls[0].args.includes('-ss'), 'offset forwarded to ffmpeg');
+  assert.equal(calls[0].args[calls[0].args.indexOf('-ss') + 1], '90');
+});
+
+test('/transcode: ffmpeg producing nothing yields 502', async (t) => {
+  const { spawnImpl } = fakeSpawn({ chunks: [], code: 1, stderr: 'Server returned 403 Forbidden' });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 502);
+  assert.match(res.body.toString(), /403/);
+});
+
+test('/transcode: 503 when the sidecar is missing', async (t) => {
+  const proxy = new MediaProxy();
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const res = await requestRaw(proxy.port, { path: `/transcode?u=${encodeURIComponent('https://ex.com/a.mkv')}&t=${proxy.token}` });
+  assert.equal(res.status, 503);
+});

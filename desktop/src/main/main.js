@@ -18,6 +18,7 @@ const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
 const { createAutoUpdater, RELEASES_URL } = require('./autoupdate');
+const transcodeUtil = require('./transcode');
 const { Reachability } = require('./reachability');
 const backupImport = require('./backupImport');
 const tmdb = require('./tmdb');
@@ -140,6 +141,28 @@ function broadcastDownloads() {
  * release page) when the platform cannot self-update — macOS CI builds are
  * unsigned, so Squirrel.Mac would refuse the update.
  */
+/** ffmpeg sidecar paths + cached availability (probed once per run). */
+const transcodeState = { paths: null, available: null, probeCache: new Map() };
+function resolveTranscode() {
+  if (!transcodeState.paths) {
+    transcodeState.paths = transcodeUtil.resolveFfmpegPaths({
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      env: process.env,
+      platform: process.platform,
+    });
+  }
+  return transcodeState.paths;
+}
+async function transcodeAvailable() {
+  resolveTranscode();
+  if (transcodeState.available === null) {
+    transcodeState.available = await transcodeUtil.ffmpegAvailable(transcodeState.paths.ffmpeg);
+    console.log('[transcode] ffmpeg', transcodeState.available ? `available at ${transcodeState.paths.ffmpeg}` : 'NOT available — in-app audio transcoding disabled');
+  }
+  return transcodeState.available;
+}
+
 /** Fire-and-forget IPC to the renderer; false when no window can receive it. */
 function sendUpdateToRenderer(channel, payload) {
   try {
@@ -248,6 +271,30 @@ function registerIpc() {
     // Single-click install once electron-updater has downloaded the update.
     const manager = initAutoUpdater();
     return manager ? manager.install() : false;
+  });
+
+  ipcMain.handle('transcode:available', () => transcodeAvailable());
+
+  ipcMain.handle('transcode:probe', async (_event, target, headers) => {
+    if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
+      return { error: 'Only http(s) URLs can be probed' };
+    }
+    const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
+    const cached = transcodeState.probeCache.get(target);
+    if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.result;
+    const paths = resolveTranscode();
+    const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: target, headers: safeHeaders });
+    transcodeState.probeCache.set(target, { at: Date.now(), result });
+    return result;
+  });
+
+  ipcMain.handle('transcode:url', (_event, target, headers, ssSec) => {
+    if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
+      throw new Error('Only http(s) URLs can be transcoded');
+    }
+    if (!proxy || !proxy.transcode) throw new Error('Transcode sidecar is not available in this build');
+    const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
+    return proxy.transcodeUrlFor(target, safeHeaders, ssSec);
   });
 
   ipcMain.handle('updates:skip', (_event, version) => {
@@ -552,8 +599,10 @@ app.whenReady().then(async () => {
     reachability,
   });
 
-  proxy = new MediaProxy();
+  resolveTranscode();
+  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg } });
   await proxy.start();
+  transcodeAvailable().catch(() => {}); // log-and-cache in the background
 
   bridge = new Bridge({
     resourcesPath: isDev ? __dirname : process.resourcesPath,
