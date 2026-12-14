@@ -236,10 +236,21 @@ jobs:
               cp "$SRC" desktop/build/ffmpeg/"$BIN"
             done
           else
-            if ! tar -xJf "$ARCHIVE" -C desktop/build/ffmpeg --strip-components=1 --wildcards 'ffmpeg-*-linux64-gpl/ffmpeg' 'ffmpeg-*-linux64-gpl/ffprobe'; then
+            mkdir -p "$PWD/ffmpeg-extract"
+            if ! tar -xJf "$ARCHIVE" -C "$PWD/ffmpeg-extract"; then
               echo "::error::ffmpeg tar extraction failed (size=$(wc -c < "$ARCHIVE"))"
               exit 1
             fi
+            for BIN in ffmpeg ffprobe; do
+              SRC=$(find "$PWD/ffmpeg-extract" -type f -name "$BIN" | head -1)
+              if [ -z "$SRC" ]; then
+                echo "::error::$BIN not found inside BtbN archive; layout:"
+                find "$PWD/ffmpeg-extract" -maxdepth 3 | head -20
+                exit 1
+              fi
+              cp "$SRC" desktop/build/ffmpeg/"$BIN"
+              chmod +x desktop/build/ffmpeg/"$BIN"
+            done
           fi
           rm -f "$ARCHIVE"
           if [ "$OS" = "windows" ]; then FFMPEG_BIN="desktop/build/ffmpeg/ffmpeg.exe"; else FFMPEG_BIN="desktop/build/ffmpeg/ffmpeg"; fi
