@@ -3400,6 +3400,15 @@ $('#downloads-clear-done').addEventListener('click', async () => {
 });
 
 api.onExtensionsChanged((eventName) => {
+  if (eventName === 'bridge-ready') {
+    // The bridge finished (re)loading its plugins — e.g. startup reload. Refresh the pill
+    // and re-render Home so provider rows fill in without a manual visit to another tab.
+    refreshBridge().then(() => {
+      if (!$('#screen-home').hidden) renderHome();
+      else if (!$('#screen-extensions').hidden) renderInstalled();
+    });
+    return;
+  }
   if (eventName === 'reachability-jsdelivr') {
     toastWithAction(
       'raw.githubusercontent.com unreachable — extensions will fetch via jsDelivr for now.',
