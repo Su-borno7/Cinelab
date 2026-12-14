@@ -2588,16 +2588,42 @@ $('#library-clear').addEventListener('click', async () => {
 });
 
 /* ═══════════ DOWNLOADS screen ═══════════ */
+const downloadRowNodes = new Map(); // job.id → { node, signature, pill, detail, fill }
+function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : ''}`; }
+function downloadDetailText(job) {
+  const parts = [];
+  if (job.receivedBytes != null) parts.push(fmtBytes(job.receivedBytes));
+  if (job.totalBytes) parts.push(`of ${fmtBytes(job.totalBytes)}`);
+  if (job.error) parts.push(job.error);
+  return parts.join(' ');
+}
 async function renderDownloads() {
   const list = $('#downloads-list');
-  list.innerHTML = '';
   const jobs = await api.downloads.list();
   const active = jobs.filter((j) => j.status === 'downloading' || j.status === 'queued').length;
   $('#downloads-sub').textContent = jobs.length ? `${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${active} active` : 'Downloads stay on this device';
   $('#downloads-empty').hidden = jobs.length > 0;
-  for (const job of jobs) list.appendChild(downloadRow(job));
+  const seen = new Set();
+  for (const job of jobs) {
+    seen.add(job.id);
+    const signature = downloadsSignature(job);
+    let entry = downloadRowNodes.get(job.id);
+    if (entry && entry.signature === signature) {
+      entry.pill.textContent = job.status;
+      entry.detail.textContent = downloadDetailText(job);
+      entry.fill.style.width = `${Math.round((job.progress || 0) * 100)}%`;
+    } else {
+      if (entry) entry.node.remove();
+      entry = buildDownloadRow(job);
+      downloadRowNodes.set(job.id, entry);
+    }
+    list.appendChild(entry.node); // re-append keeps the visible order in sync
+  }
+  for (const [id, entry] of downloadRowNodes) {
+    if (!seen.has(id)) { entry.node.remove(); downloadRowNodes.delete(id); }
+  }
 }
-function downloadRow(job) {
+function buildDownloadRow(job) {
   const row = el('div', 'download-row');
   const icon = el('div', 'download-icon');
   icon.innerHTML = job.status === 'done'
@@ -2608,12 +2634,10 @@ function downloadRow(job) {
   const info = el('div', 'download-info');
   info.appendChild(el('div', 'download-name', job.name || 'Download'));
   const meta = el('div', 'download-meta');
-  meta.appendChild(el('span', `status-pill ${job.status}`, job.status));
-  const parts = [];
-  if (job.receivedBytes != null) parts.push(fmtBytes(job.receivedBytes));
-  if (job.totalBytes) parts.push(`of ${fmtBytes(job.totalBytes)}`);
-  if (job.error) parts.push(job.error);
-  meta.appendChild(el('span', null, parts.join(' ')));
+  const pill = el('span', `status-pill ${job.status}`, job.status);
+  meta.appendChild(pill);
+  const detail = el('span', null, downloadDetailText(job));
+  meta.appendChild(detail);
   info.appendChild(meta);
   const bar = el('div', 'download-bar');
   const fill = el('div');
@@ -2625,7 +2649,12 @@ function downloadRow(job) {
   const actions = el('div', 'download-actions');
   if (job.status === 'downloading' || job.status === 'queued') {
     const cancel = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>', 'Cancel download');
-    cancel.onclick = () => api.downloads.cancel(job.id);
+    cancel.onclick = () => {
+      cancel.disabled = true;
+      cancel.style.opacity = '0.5';
+      cancel.title = 'Cancelling…';
+      api.downloads.cancel(job.id).catch(() => {});
+    };
     actions.appendChild(cancel);
   } else {
     if (job.status === 'interrupted' || job.status === 'error' || job.status === 'cancelled') {
@@ -2643,7 +2672,7 @@ function downloadRow(job) {
     }
   }
   row.appendChild(actions);
-  return row;
+  return { node: row, signature: downloadsSignature(job), pill, detail, fill };
 }
 function iconButton(svg, title) {
   const btn = el('button', 'icon-btn');
