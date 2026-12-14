@@ -467,10 +467,24 @@ async function continueWatchingEntries() {
   const library = await api.library.list();
   rememberLibraryList(library);
   state.libraryCache = library;
+  let allProgress = [];
+  try { allProgress = (api.progress.list ? await api.progress.list() : []) || []; } catch { allProgress = []; }
+  const progressByKey = new Map(allProgress.map((p) => [p.key, p]));
   const entries = [];
   for (const entry of library) {
     if (!adultContentAllowed() && isAdultItem(entry)) continue;
-    const progress = await api.progress.get(entry.key);
+    let progress = progressByKey.get(entry.key) || null;
+    if (!progress) {
+      // Episodic titles store progress as `<key>::<season>::<episode>` — the show
+      // itself has no plain-key record, so pick the most recent episode instead.
+      const prefix = `${entry.key}::`;
+      let best = null;
+      for (const p of allProgress) {
+        if (!p || typeof p.key !== 'string' || p.key.indexOf(prefix) !== 0) continue;
+        if (!best || (p.at || 0) > (best.at || 0)) best = p;
+      }
+      progress = best;
+    }
     if (progress && progress.positionMs > 30000 && (!progress.durationMs || progress.positionMs / progress.durationMs < 0.95)) {
       entries.push({ entry, progress });
     }
@@ -2092,12 +2106,18 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       return;
     }
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList });
-    // Remember resume info so "continue watching" can find the entry — but mark it
-    // `hidden`: played titles must NOT show up in the user's library/bookmarks
-    // (the library screen and the My List/In library buttons all filter it out).
+    // Remember resume info so "continue watching" can find the entry — but don't let
+    // that pollute the user's bookmarks: new auto entries are `hidden` (filtered out
+    // of the library screen and the My List/In library buttons). An entry that
+    // already exists keeps whatever flag it had — playing a manual bookmark must
+    // NOT downgrade it to hidden.
+    const autoKey = `${provider}:${detailUrl}`;
+    let existingAuto = null;
+    try { existingAuto = (await api.library.list()).find((e) => e.key === autoKey) || null; } catch { /* keep default */ }
     await api.library.upsert({
-      key: `${provider}:${detailUrl}`, provider, url: detailUrl, name: title,
-      posterUrl: entry?.posterUrl || null, type: entry?.type || null, hidden: true,
+      key: autoKey, provider, url: detailUrl, name: title,
+      posterUrl: entry?.posterUrl || null, type: entry?.type || null,
+      hidden: existingAuto ? !!existingAuto.hidden : true,
     });
   } catch (err) {
     if (await noteFailureAndSwitch(provider)) return;

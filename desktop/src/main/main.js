@@ -438,6 +438,7 @@ function registerIpc() {
   ipcMain.handle('progress:get', (_event, key) => state.progressGet(key));
   ipcMain.handle('progress:set', (_event, key, positionMs, durationMs) => state.progressSet(key, positionMs, durationMs));
   ipcMain.handle('progress:clear', (_event, key) => state.progressClear(key));
+  ipcMain.handle('progress:list', () => state.progressList());
 
   ipcMain.handle('history:list', () => state.historyList());
   ipcMain.handle('history:add', (_event, query) => state.historyAdd(query));

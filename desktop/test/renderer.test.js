@@ -168,7 +168,19 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       remove: async (key) => { libraryStore.delete(key); },
       clear: async () => { libraryStore.clear(); },
     },
-    progress: { get: async () => null, set: async () => ({}), clear: async () => {} },
+    progress: (() => {
+      const store = new Map();
+      return {
+        get: async (key) => store.get(key) || null,
+        set: async (key, positionMs, durationMs) => {
+          const rec = { positionMs, durationMs, at: Date.now() };
+          store.set(key, rec);
+          return { ...rec };
+        },
+        clear: async (key) => { store.delete(key); },
+        list: async () => [...store.entries()].map(([key, v]) => ({ key, ...v })),
+      };
+    })(),
     history: { list: async () => ['earlier search'], add: async () => ['earlier search'], clear: async () => {} },
     sourceHealth: {
       getAll: async () => healthState,
@@ -267,6 +279,10 @@ test('movie detail Play resolves links and opens the player overlay', async () =
   assert.equal(doc.querySelector('#pc-engine').textContent, 'native'); // jsdom has no media engines
   assert.equal(doc.querySelector('#player-title').textContent, 'Test Movie');
   assert.equal(doc.querySelector('#player-source-count').textContent, '1 source');
+  // play-flow remembered the entry as a hidden resume marker, not a visible bookmark
+  const played = (await fake.api.library.list()).find((e) => e.key === 'fakeprovider:https://example.com/movie');
+  assert.ok(played, 'play flow wrote a resume marker');
+  assert.equal(played.hidden, true, 'auto-played entries hide from bookmarks');
   // subtitles are listed in the source panel; clicking one attaches a track
   doc.querySelector('#player-panel-toggle').click();
   await flush();
@@ -505,6 +521,35 @@ test('explore prompts for a key when none is configured', async () => {
   assert.equal(doc.querySelector('#explore-controls').hidden, true);
   assert.equal(doc.querySelectorAll('#explore-grid .poster-card').length, 0);
   fake.api.tmdb.status = realStatus;
+});
+
+test('continue watching surfaces episodic shows whose progress lives under <key>::<season>::<episode>', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const key = 'fakeprovider:https://example.com/show';
+  // what the play flow writes for a show: hidden resume marker + per-episode progress
+  await fake.api.library.upsert({ key, provider: 'fakeprovider', url: 'https://example.com/show', name: 'Some Show', type: 'tvseries', hidden: true });
+  await fake.api.progress.set(`${key}::1::2`, 120000, 2400000);
+  window.location.hash = '#/library';
+  await flush();
+  const block = doc.querySelector('#library-continue');
+  assert.equal(block.hidden, false, 'continue watching row is visible for episode progress');
+  assert.match(block.textContent, /Some Show/);
+});
+
+test('playing a manually bookmarked title does not downgrade it to hidden', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const key = 'fakeprovider:https://example.com/movie';
+  await fake.api.library.upsert({ key, provider: 'fakeprovider', url: 'https://example.com/movie', name: 'Test Movie', type: 'Movie', hidden: false });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playBtn, 'play button exists');
+  playBtn.click();
+  await flush();
+  const entry = (await fake.api.library.list()).find((e) => e.key === key);
+  assert.equal(entry.hidden, false, 'manual bookmark stays visible after Play');
 });
 
 test('library empty state and settings render', async () => {

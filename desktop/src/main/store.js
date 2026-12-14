@@ -240,6 +240,14 @@ class AppState {
     this.progress.save();
   }
 
+  /** All watch-progress records — needed for episodic titles, whose progress is
+   *  stored under `<show key>::<season>::<episode>` and has no other index. */
+  progressList() {
+    return Object.entries(this.progress.data || {}).map(([key, v]) => ({
+      key, positionMs: v.positionMs, durationMs: v.durationMs, at: v.at,
+    }));
+  }
+
   // --- Repositories -------------------------------------------------------------
   repoList() {
     return Object.values(this.repos.data).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));

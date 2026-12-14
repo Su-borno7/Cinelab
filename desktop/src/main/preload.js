@@ -108,6 +108,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     get: (key) => invoke('progress:get', key),
     set: (key, positionMs, durationMs) => invoke('progress:set', key, positionMs, durationMs),
     clear: (key) => invoke('progress:clear', key),
+    list: () => invoke('progress:list'),
   },
 
   history: {
