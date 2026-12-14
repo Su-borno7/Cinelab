@@ -123,6 +123,25 @@ class PluginHost(private val cacheDir: File) {
         return target
     }
 
+    /**
+     * Translating a plugin (dex -> jar) is by far the slowest part of the first start and is pure
+     * CPU/disk work, so do it for all plugins in parallel. Loading them (which touches global
+     * registries such as APIHolder) stays sequential. Errors are ignored here: loadOne() meets
+     * them again and reports them per plugin.
+     */
+    private fun prewarmTranslations(refs: List<PluginRef>) {
+        if (refs.size < 2) return
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(
+            Runtime.getRuntime().availableProcessors().coerceIn(2, 3) // dex2jar is memory hungry (-Xmx512m)
+        )
+        try {
+            refs.map { ref -> pool.submit(java.util.concurrent.Callable { runCatching { translatedJar(File(ref.filePath)) } }) }
+                .forEach { runCatching { it.get() } }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
     private fun jarDir(dir: File, target: File) {
         target.parentFile.mkdirs()
         val tmp = File.createTempFile("plugin", ".jar", target.parentFile)
@@ -186,6 +205,7 @@ class PluginHost(private val cacheDir: File) {
     @Synchronized
     fun reload(refs: List<PluginRef>): Pair<List<Loaded>, List<Failure>> {
         unloadAll()
+        prewarmTranslations(refs)
         val newLoaded = mutableListOf<Loaded>()
         val failures = mutableListOf<Failure>()
         for (ref in refs) {
