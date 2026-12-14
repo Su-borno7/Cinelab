@@ -701,3 +701,46 @@ test('explicit empty stored scope keeps providers off and says so', async () => 
   await flush();
   assert.match(doc.querySelector('#search-meta').textContent, /No providers selected/);
 });
+
+test('bridge-ready after boot fills in the provider list and Home without navigation', async () => {
+  // Regression: the startup bridge reload finishes long after the renderer has
+  // drawn, but nothing told the renderer — it sat on "Bridge · 0 providers".
+  const { window, fake } = await boot({ failInitialProviders: true });
+  const doc = window.document;
+  window.location.hash = '#/home';
+  await flush();
+  assert.match(doc.querySelector('#bridge-text').textContent, /offline/i);
+  assert.doesNotMatch(doc.querySelector('#home-sub').textContent, /Latest from/);
+  fake.setBridgeUp(true);
+  fake.handlers.extChanged('bridge-ready');
+  await flush();
+  assert.match(doc.querySelector('#bridge-text').textContent, /1 provider/);
+  assert.match(doc.querySelector('#home-sub').textContent, /Latest from 1 extension/);
+});
+
+test('play/pause icons toggle the hidden attribute during playback', async () => {
+  // SVGElements do not reflect the HTMLElement .hidden property, so the icons
+  // never actually switched — the play (resume) triangle stayed visible.
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'movie';
+  doc.querySelector('#search-go').click();
+  await flush();
+  doc.querySelector('#search-results .poster-card').click();
+  await flush();
+  const playButton = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playButton, 'detail screen carries a Play button');
+  playButton.click();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  const play = doc.querySelector('#pc-play .ic-play');
+  const pause = doc.querySelector('#pc-play .ic-pause');
+  const state = () => [play.hasAttribute('hidden'), pause.hasAttribute('hidden')];
+  assert.deepEqual(state(), [false, true], 'idle: resume icon visible, pause icon hidden');
+  video.dispatchEvent(new window.Event('play'));
+  assert.deepEqual(state(), [true, false], 'playing: pause icon visible, resume icon hidden');
+  video.dispatchEvent(new window.Event('pause'));
+  assert.deepEqual(state(), [false, true], 'paused: resume icon visible again');
+});
