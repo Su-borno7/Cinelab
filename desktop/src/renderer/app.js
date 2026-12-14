@@ -3979,6 +3979,72 @@ api.onExtensionsChanged((eventName) => {
   else refreshBridge();
 });
 
+/* ═══════════ in-app update prompt ═══════════
+ * The main process pushes 'update:available' (background download started — self-update
+ * platforms) and 'update:ready' (downloaded, or a plain GitHub check found a newer
+ * release on platforms that cannot self-update). We render one in-app prompt for both,
+ * instead of relying on a native OS dialog the app does not control. */
+const updatePromptSeen = new Set();
+
+function showUpdateReadyModal(payload) {
+  const version = (payload && payload.version) || '?';
+  const canSelfUpdate = !!(payload && payload.canSelfUpdate);
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, canSelfUpdate ? 'Update ready to install' : 'Update available'));
+    card.appendChild(el('p', null, canSelfUpdate
+      ? `Cinelab ${version} has been downloaded. Restart now to install it, or keep watching — it will install when you quit.`
+      : `Cinelab ${version} is available — you have ${payload && payload.current ? payload.current : 'the current version'}. Download the installer from the release page; your library and settings stay untouched.`));
+    const actions = el('div', 'modal-actions');
+    if (!canSelfUpdate) {
+      const skip = el('button', 'btn btn-ghost', 'Skip this version');
+      skip.onclick = () => { try { api.updatesSkip?.(version); } catch { /* best effort */ } close(); };
+      actions.appendChild(skip);
+    }
+    const later = el('button', 'btn btn-ghost', 'Later');
+    later.onclick = close;
+    const primary = el('button', 'btn btn-accent', canSelfUpdate ? 'Restart now' : 'Download');
+    primary.onclick = async () => {
+      if (canSelfUpdate) {
+        close();
+        try {
+          const ok = await api.updatesInstall();
+          if (ok !== true) toast('Update downloaded — it installs when you quit Cinelab.', 'info', 4000);
+        } catch (err) {
+          toast(`Couldn't install automatically: ${err && err.message ? err.message : err}`, 'error');
+        }
+        return;
+      }
+      try { api.openExternal((payload && payload.url) || 'https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ }
+      close();
+    };
+    actions.append(later, primary);
+    card.appendChild(actions);
+  });
+}
+
+function subscribeUpdateEvents() {
+  try {
+    if (typeof api.onUpdateAvailable === 'function') {
+      api.onUpdateAvailable((payload) => {
+        const version = payload && payload.version;
+        if (!version || updatePromptSeen.has(`avail:${version}`)) return;
+        updatePromptSeen.add(`avail:${version}`);
+        toast(`Update ${version} available — downloading in the background…`, 'info', 6000);
+      });
+    }
+    if (typeof api.onUpdateReady === 'function') {
+      api.onUpdateReady((payload) => {
+        const version = payload && payload.version;
+        if (!version || updatePromptSeen.has(`ready:${version}`)) return;
+        updatePromptSeen.add(`ready:${version}`);
+        showUpdateReadyModal(payload);
+      });
+    }
+  } catch (err) {
+    console.warn('update events unavailable', err);
+  }
+}
+
 /* ═══════════ init ═══════════ */
 (async function init() {
   if (!api) {
@@ -4003,6 +4069,7 @@ api.onExtensionsChanged((eventName) => {
     }).catch(() => {});
   }
 
+  subscribeUpdateEvents();
   syncMaximizeButton();
   renderRoute(); // renders current hash or defaults to home
 })();

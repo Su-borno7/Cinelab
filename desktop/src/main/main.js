@@ -17,7 +17,7 @@ const { MediaProxy } = require('./proxy');
 const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
-const { createAutoUpdater } = require('./autoupdate');
+const { createAutoUpdater, RELEASES_URL } = require('./autoupdate');
 const { Reachability } = require('./reachability');
 const backupImport = require('./backupImport');
 const tmdb = require('./tmdb');
@@ -140,6 +140,17 @@ function broadcastDownloads() {
  * release page) when the platform cannot self-update — macOS CI builds are
  * unsigned, so Squirrel.Mac would refuse the update.
  */
+/** Fire-and-forget IPC to the renderer; false when no window can receive it. */
+function sendUpdateToRenderer(channel, payload) {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+      mainWindow.webContents.send(channel, payload);
+      return true;
+    }
+  } catch { /* fall through */ }
+  return false;
+}
+
 function initAutoUpdater() {
   if (autoUpdaterManager) return autoUpdaterManager;
   autoUpdaterManager = createAutoUpdater({
@@ -152,6 +163,18 @@ function initAutoUpdater() {
     getWindow: () => mainWindow,
     openExternal: (url) => shell.openExternal(url),
     log: console,
+    onUpdateAvailable: (version) => {
+      sendUpdateToRenderer('update:available', { version, current: app.getVersion(), canSelfUpdate: true });
+    },
+    onUpdateReady: (info) => {
+      const version = (info && info.version) || '?';
+      return sendUpdateToRenderer('update:ready', {
+        version,
+        current: app.getVersion(),
+        canSelfUpdate: true,
+        url: `${RELEASES_URL}/tag/${'desktop-v'}${version}`,
+      });
+    },
   });
   return autoUpdaterManager; // null → caller falls back to updateCheck.js
 }
@@ -172,6 +195,7 @@ async function autoCheckUpdates() {
       auto: true,
     });
     if (!result || result.status !== 'update-available') return;
+    if (sendUpdateToRenderer('update:ready', { version: result.version, current: result.current, canSelfUpdate: false, url: result.url })) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: 'info',
@@ -224,6 +248,15 @@ function registerIpc() {
     // Single-click install once electron-updater has downloaded the update.
     const manager = initAutoUpdater();
     return manager ? manager.install() : false;
+  });
+
+  ipcMain.handle('updates:skip', (_event, version) => {
+    try {
+      updateCheck.setSkipped(getUserData(), version);
+      return true;
+    } catch {
+      return false;
+    }
   });
 
   // Android backup import (CS3_Backup_*.txt → JSON). Only the datastore block is

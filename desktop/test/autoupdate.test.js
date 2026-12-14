@@ -52,7 +52,8 @@ const silentLog = { log() {}, warn() {}, error() {}, debug() {} };
 const fakeWindow = {};
 const AVAILABLE = { status: 'update-available', version: '1.1.0', current: '1.0.10', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' };
 
-function makeUpdater({ platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null } = {}) {
+function makeUpdater(rest = {}) {
+  const { platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null } = rest;
   const fake = new FakeUpdater();
   fake.failWith = updaterFails;
   const dialogCalls = [];
@@ -71,6 +72,8 @@ function makeUpdater({ platform = 'win32', env = {}, isPackaged = true, dialogRe
     log: silentLog,
     autoUpdater: fake,
     discover: async () => discovery,
+    ...(rest.onUpdateReady ? { onUpdateReady: rest.onUpdateReady } : {}),
+    ...(rest.onUpdateAvailable ? { onUpdateAvailable: rest.onUpdateAvailable } : {}),
   });
   return { updater, fake, dialogCalls };
 }
@@ -182,6 +185,35 @@ test('discovery failure surfaces the error, never throws', async () => {
   const res = await updater.check({ auto: true });
   assert.equal(res.status, 'error');
   assert.match(res.message, /boom/);
+});
+
+test('onUpdateReady owning the prompt suppresses the native dialog', async () => {
+  const ready = [];
+  const available = [];
+  const { fake, dialogCalls } = makeUpdater({
+    dialogResponse: 0,
+    onUpdateReady: async (info) => { ready.push(info.version); return true; },
+    onUpdateAvailable: (v) => available.push(v),
+  });
+  const { updater } = { updater: null };
+  fake.emit('update-available', { version: '1.1.0' });
+  fake.emit('update-downloaded', { version: '1.1.0' });
+  await flush();
+  assert.deepEqual(available, ['1.1.0']);
+  assert.deepEqual(ready, ['1.1.0']);
+  assert.equal(dialogCalls.length, 0, 'native dialog not consulted when the renderer owns the prompt');
+  assert.equal(fake.quitCalls, 0);
+});
+
+test('onUpdateReady returning false falls back to the native dialog', async () => {
+  const { fake, dialogCalls } = makeUpdater({
+    dialogResponse: 0,
+    onUpdateReady: async () => false,
+  });
+  fake.emit('update-downloaded', { version: '1.1.0' });
+  await flush();
+  assert.equal(dialogCalls.length, 1, 'native dialog used when the renderer cannot take the prompt');
+  assert.equal(fake.quitCalls, 1, 'Restart now still installs');
 });
 
 test('auto check failure stays silent (no dialog, no throw)', async () => {

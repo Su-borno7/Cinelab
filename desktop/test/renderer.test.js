@@ -47,7 +47,8 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [] };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null };
+  const updateHandlers = { available: null, ready: null };
   const healthState = { health: {}, lastWorking: {} };
   const libraryStore = new Map();
   const api = {
@@ -58,6 +59,8 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       bridge: { java: true, bridgePayload: true, running: true, port: 12345, lastError: null },
     }),
     openExternal: async (url) => { calls.openExternalUrls.push(url); },
+    updatesInstall: async () => { calls.updatesInstall = (calls.updatesInstall || 0) + 1; return true; },
+    updatesSkip: async (version) => { calls.skippedUpdate = version; return true; },
     showItemInFolder: async () => {},
     openPath: async () => '',
     pickDownloadDir: async () => '/tmp/cinelab-downloads',
@@ -162,6 +165,8 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       },
     },
     mediaUrl: async (url) => `http://127.0.0.1:9999/media?u=${encodeURIComponent(url)}`,
+    onUpdateAvailable: (cb) => { updateHandlers.available = cb; return () => {}; },
+    onUpdateReady: (cb) => { updateHandlers.ready = cb; return () => {}; },
     library: {
       list: async () => [...libraryStore.values()],
       upsert: async (entry) => { libraryStore.set(entry.key, entry); return entry; },
@@ -197,7 +202,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false 
       onUpdate: () => () => {},
     },
   };
-  return { api, calls, homeItem, healthState, handlers, setBridgeUp: (v) => { bridgeState.up = v; } };
+  return { api, calls, homeItem, healthState, handlers, updateHandlers, setBridgeUp: (v) => { bridgeState.up = v; } };
 }
 
 async function flush(times = 30) {
@@ -626,6 +631,51 @@ test('player opens the stream in the external player on demand', async () => {
   assert.ok(ext, 'external-player button exists');
   ext.click();
   assert.deepEqual(fake.calls.openExternalUrls, ['https://cdn.example.com/video.m3u8']);
+});
+
+test('update:ready prompts in-app; Restart now routes to updates:install', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.ready; i += 1) await flush();
+  assert.equal(typeof fake.updateHandlers.ready, 'function', 'renderer subscribed to update events');
+  fake.updateHandlers.ready({ version: '1.0.99', url: 'https://example.com/release', canSelfUpdate: true, current: '1.0.0-test' });
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'update prompt is shown');
+  assert.match(root.textContent, /1\.0\.99/);
+  assert.match(root.textContent, /Restart now/);
+  const restart = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Restart now');
+  restart.click();
+  await flush();
+  assert.equal(fake.calls.updatesInstall, 1);
+});
+
+test('update:ready on a non-self-updating platform offers Download and Skip', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.ready; i += 1) await flush();
+  fake.updateHandlers.ready({ version: '1.0.99', url: 'https://example.com/release', canSelfUpdate: false, current: '1.0.0-test' });
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false);
+  const skip = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip this version');
+  assert.ok(skip, 'fallback prompt offers Skip this version');
+  skip.click();
+  await flush();
+  assert.equal(fake.calls.skippedUpdate, '1.0.99');
+});
+
+test('update:available shows a background-download toast, not a modal', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  assert.equal(typeof fake.updateHandlers.available, 'function');
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no modal for background download');
+  assert.match(doc.querySelector('#toast-root').textContent, /1\.0\.99/);
 });
 
 test('Download all queues every episode after confirmation', async () => {

@@ -58,7 +58,10 @@ function autoUpdateSupported(platform = process.platform, env = process.env) {
  * deps (all injectable for tests):
  *   isPackaged, currentVersion, platform, env, userDataDir, dialog, getWindow,
  *   openExternal, log, autoUpdater (default: require('electron-updater').autoUpdater),
- *   discover (default: updateCheck.checkForUpdates with userDataDir)
+ *   discover (default: updateCheck.checkForUpdates with userDataDir),
+ *   onUpdateAvailable(version): optional — notified when a background download starts
+ *   onUpdateReady(info): optional — notified instead of the native restart dialog;
+ *     return false to fall back to the native dialog (renderer unreachable)
  */
 function createAutoUpdater(deps = {}) {
   const {
@@ -71,6 +74,8 @@ function createAutoUpdater(deps = {}) {
     getWindow = () => null,
     openExternal = () => Promise.resolve(),
     log = console,
+    onUpdateAvailable = null,
+    onUpdateReady = null,
   } = deps;
 
   if (!isPackaged) return null;
@@ -109,10 +114,16 @@ function createAutoUpdater(deps = {}) {
   let promptOpen = false;
   async function promptRestart() {
     if (promptOpen) return;
-    const win = getWindow();
-    if (!win || !dialog) return;
     promptOpen = true;
     try {
+      if (typeof onUpdateReady === 'function') {
+        try {
+          const handled = await onUpdateReady(session.downloaded || { version: '?' });
+          if (handled !== false) return; // renderer owns the prompt now
+        } catch { /* renderer unreachable — fall through to the native dialog */ }
+      }
+      const win = getWindow();
+      if (!win || !dialog) return;
       const { response } = await dialog.showMessageBox(win, {
         type: 'info',
         title: 'Update ready to install',
@@ -133,6 +144,7 @@ function createAutoUpdater(deps = {}) {
     session.available = { version: (info && info.version) || '?' };
     session.lastError = null;
     log.log && log.log('[autoupdate] update available:', session.available.version);
+    try { if (typeof onUpdateAvailable === 'function') onUpdateAvailable(session.available.version); } catch { /* notify-only */ }
   });
   autoUpdater.on('update-downloaded', (info) => {
     session.downloaded = { version: (info && info.version) || (session.available && session.available.version) || '?' };
