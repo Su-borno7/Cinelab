@@ -599,11 +599,23 @@ function sharesWordWithTitle(candidate, title) {
 
 /* ═══════════ HOME screen ═══════════ */
 const HOME_CACHE_MS = 10 * 60 * 1000;
+const HOME_BREAKER_KEY = 'cinelab.homeBreaker.v1';
+
+function loadHomeBreaker() {
+  try {
+    const breaker = JSON.parse(localStorage.getItem(HOME_BREAKER_KEY) || '{}');
+    return breaker && typeof breaker === 'object' ? breaker : {};
+  } catch { return {}; }
+}
+function saveHomeBreaker(breaker) {
+  try { localStorage.setItem(HOME_BREAKER_KEY, JSON.stringify(breaker)); } catch { /* storage full or blocked */ }
+}
 
 /**
- * `force` (the Refresh/Retry buttons) ignores the cached page and fetches everything again.
- * The snapshot is keyed on the provider count, the adult setting AND the exact list of
- * extensions flagged as adult, so toggling those never leaves stale (possibly adult) rows.
+ * `force` (the Refresh/Retry buttons) ignores the cached page, the "recently failed" skip
+ * list and fetches everything again. The snapshot is keyed on the provider count, the adult
+ * setting AND the exact list of extensions flagged as adult, so toggling those never leaves
+ * stale (possibly adult) rows.
  */
 async function renderHome(force = false) {
   const body = $('#home-body');
@@ -673,6 +685,12 @@ async function renderHome(force = false) {
   // are collected into ONE folded list at the end instead of many error rows
   // pushing the real content off screen. Navigating away stops dispatching:
   // in-flight home calls whose results nobody awaits anymore are ignored.
+  // Providers that answered last time go first; providers that failed twice in a row are
+  // skipped for 30 minutes (Retry clears that), so one dead site no longer costs 30 s per visit.
+  const breakerApi = window.CinelabHomeBreaker;
+  const breaker = force ? {} : loadHomeBreaker();
+  if (breakerApi) breakerApi.prune(breaker, Date.now());
+  const queue = breakerApi ? breakerApi.order(providers, breaker, (p) => p.internalName) : providers;
   const generation = state.homeGeneration;
   const isStale = () => generation !== state.homeGeneration;
   const failures = [];
@@ -680,31 +698,43 @@ async function renderHome(force = false) {
   const HOME_CONCURRENCY = 6;
   let cursor = 0;
   const worker = async () => {
-    while (cursor < providers.length) {
+    while (cursor < queue.length) {
       if (isStale()) return;
-      const provider = providers[cursor];
+      const provider = queue[cursor];
       cursor += 1;
+      if (breakerApi && breakerApi.shouldSkip(breaker, provider.internalName, Date.now())) {
+        failures.push({ provider, message: 'Skipped: it failed the last times. Press Retry to try it again.' });
+        continue;
+      }
       try {
         const before = body.children.length;
-        const res = await withTimeout(api.bridge.home(provider.internalName, 1), 45000);
+        const res = await withTimeout(api.bridge.home(provider.internalName, 1), 25000);
         if (isStale()) return; // user moved on — don't grow a screen we can't see
         const lists = (res && res.lists) || [];
         renderHomeSections(body, provider, lists, failures);
         if (body.children.length > before) dropSkeletons();
+        if (breakerApi) {
+          // a provider whose every section failed counts as a failure, otherwise as a success
+          const answered = lists.some((l) => !l.error);
+          if (answered) breakerApi.recordSuccess(breaker, provider.internalName, Date.now());
+          else breakerApi.recordFailure(breaker, provider.internalName, Date.now());
+        }
       } catch (err) {
         if (isStale()) return;
         failures.push({ provider, message: cleanBridgeError(err) });
+        if (breakerApi) breakerApi.recordFailure(breaker, provider.internalName, Date.now());
       }
       if (!isStale()) renderHero(); // progressive: the banner shows up as soon as any item is ready
     }
   };
   try {
-    await Promise.all(Array.from({ length: Math.min(HOME_CONCURRENCY, providers.length) }, () => worker()));
+    await Promise.all(Array.from({ length: Math.min(HOME_CONCURRENCY, queue.length) }, () => worker()));
   } finally {
     dropSkeletons();
     if (failures.length) renderHomeFailures(body, failures);
     renderHero();
     state.homeLoaded = true;
+    if (breakerApi) saveHomeBreaker(breaker);
     if (!isStale() && body.children.length) {
       state.homeSnapshot = {
         at: Date.now(),
