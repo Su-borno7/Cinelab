@@ -607,6 +607,28 @@ test('subtitle converter turns SRT into WebVTT and strips ASS override tags', as
   assert.equal(toWebVtt(''), null);
 });
 
+test('Download all queues every episode after confirmation', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  let enqueued = 0;
+  const origEnqueue = fake.api.downloads.enqueue;
+  fake.api.downloads.enqueue = async (job) => { enqueued += 1; return origEnqueue(job); };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  const btn = [...doc.querySelectorAll('#screen-detail button')].find((b) => b.textContent.trim() === 'Download all');
+  assert.ok(btn, 'episodes section carries a Download all button');
+  btn.click();
+  await flush();
+  const confirm = [...doc.querySelectorAll('#modal-root button')].find((b) => b.textContent.trim() === 'Download all');
+  assert.ok(confirm, 'confirmation modal asks before queueing');
+  confirm.click();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(enqueued, 2, 'both episodes were queued');
+});
+
 test('library empty state and settings render', async () => {
   const { window } = await boot();
   const doc = window.document;

@@ -1881,6 +1881,11 @@ async function renderDetail(provider, url) {
     const epSection = el('div', 'detail-section');
     const epTitle = el('div', 'detail-section-title');
     epTitle.appendChild(el('span', null, 'Episodes'));
+    const downloadAllBtn = el('button', 'btn btn-ghost btn-small', 'Download all');
+    downloadAllBtn.type = 'button';
+    downloadAllBtn.title = 'Queue every episode for download';
+    downloadAllBtn.addEventListener('click', () => downloadAllEpisodes(downloadAllBtn, d, provider, url, flattenEpisodes(d)));
+    epTitle.appendChild(downloadAllBtn);
     epSection.appendChild(epTitle);
     renderEpisodeSection(epSection, d, provider, url);
     bodyWrap.appendChild(epSection);
@@ -2005,6 +2010,54 @@ function renderEpisodeSection(container, d, provider, url) {
   }
   seasonSelect.onchange = () => showSeason(groups[activeGroup], seasonSelect.value);
   showGroup(0);
+}
+
+/** Queue every listed episode for download — resolves links one episode at a time,
+ *  preferring non-HLS links (the downloader can't fetch .m3u8 playlists), skipping
+ *  episodes that fail to resolve. */
+async function downloadAllEpisodes(button, d, provider, url, groups) {
+  const all = groups.flatMap((g) => g.episodes);
+  if (!all.length) { toast('No episodes to download.', 'info'); return; }
+  const ok = await confirmModal(
+    'Download all episodes',
+    `Queue all ${all.length} episode${all.length === 1 ? '' : 's'} for download? Links are resolved one episode at a time; episodes that fail are skipped.`,
+    'Download all',
+    true,
+  );
+  if (!ok) return;
+  const label = d.name || 'Episode';
+  button.disabled = true;
+  let queued = 0;
+  let failed = 0;
+  for (let i = 0; i < all.length; i += 1) {
+    const ep = all[i];
+    button.textContent = `Queuing ${i + 1}/${all.length}…`;
+    try {
+      const res = await api.bridge.loadLinks(provider, ep.data, ep.episode != null ? String(ep.episode) : null);
+      const links = (res && res.links) || [];
+      const direct = links.filter((l) => !(l.isM3u8 || /\.m3u8(\?|$)/i.test(l.url || '')));
+      const pool = direct.length ? direct : links;
+      if (!pool.length) { failed += 1; continue; }
+      const link = bestLink(pool, state.settings?.defaultQuality);
+      await api.downloads.enqueue({
+        url: link.url,
+        name: sanitizeName(`${label} ${episodeSummary(ep)}${extFromUrl(link.url)}`),
+        headers: playerHeaders(link),
+        referer: link.referer || undefined,
+        proxyBase: null,
+        provider,
+      });
+      queued += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  button.disabled = false;
+  button.textContent = 'Download all';
+  toast(
+    failed ? `Queued ${queued} episode${queued === 1 ? '' : 's'} · ${failed} failed to resolve` : `Queued all ${queued} episodes`,
+    failed ? 'info' : 'success',
+  );
 }
 
 function episodeSummary(ep) {
