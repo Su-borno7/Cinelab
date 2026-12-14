@@ -1,7 +1,19 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.20)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.21)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
+
+DESKTOP 1.0.21 — startup fix (Dec 14, 2026)
+───────────────────────────────────────────
+[F] 1.0.20 opened with NO window (silent no-window launch): broadcastTranscodeDuration
+    was evaluated as a MediaProxy option BEFORE its const declaration ran — the
+    whenReady chain threw the TDZ ReferenceError and createWindow() never executed.
+    The declaration now precedes the proxy; broadcastBridgeReady was hoisted to
+    module scope (it was a free reference to a const local to registerIpc() — a
+    second ReferenceError). Pre-window startup failures now log and raise an error
+    dialog instead of a headless exit. New startup smoke test executes the real
+    main-process chain with a stubbed Electron and asserts the window is created
+    (verified to fail on the v1.0.20 code with the exact production error).
 
 DESKTOP 1.0.20 — player fixes (Dec 14, 2026)
 ─────────────────────────────────────────────
