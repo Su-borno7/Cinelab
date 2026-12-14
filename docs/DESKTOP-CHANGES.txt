@@ -1,0 +1,146 @@
+================================================================================
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.17, + unreleased)
+  Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
+================================================================================
+
+Legend: [F] = bug fix   [U] = upgrade / new feature
+
+--------------------------------------------------------------------------------
+ 1. APP FOUNDATION (Nov 24 – Nov 28) — the whole desktop app was built
+--------------------------------------------------------------------------------
+[U] JVM bridge for CloudStream .cs3 extensions — the Android plugins run on a
+    bundled Temurin JRE 21 (desktop-first extension story, like Android)
+[U] Full renderer: Home / Search / Detail / Library / Downloads / Extensions /
+    Settings screens, HLS player, smoke tests (Nov 24)
+[U] Bundled Temurin JRE 21 in release packages + tag-triggered "Release Desktop"
+    CI workflow (Linux tarball/AppImage, Windows, macOS .dmg)
+[F] Windows release CI: GNU tar treated the JRE extraction path as a remote
+    host — fixed; electron-builder publish metadata added
+[U] Inter typeface + sky-cyan accent; then: optional Glass theme [F updater crash],
+    paper-plane logo; "Sky" theme (website-matched); dense poster-wall redesign;
+    Première UI from scratch (redesign incl. all icons, line-glyph family, app icons);
+    Netflix identity; then rebrand Skystream → Cinelab everywhere
+[F] Extension update detection for semver-style plugin versions
+
+--------------------------------------------------------------------------------
+ 2. CONTENT & DISCOVERY (Nov 26 – Dec 13)
+--------------------------------------------------------------------------------
+[U] TMDB Explore screen, crowdsourced skip segments, Trakt scrobbling (Nov 26)
+[U] TMDB API key bundled at packaging time from the TMDB_API_KEY Actions secret
+    (+ Cinelab-repo fallback key) — users never paste a key
+[U] Search: suggestions while typing, in-flight skeleton, unified search grid,
+    filters, keyboard shortcuts ("/" or Ctrl/Cmd+K)
+[U] Unified search: SearchUnifier ported from Android (multi-provider merge,
+    "N sources" chip), display-only title cleaner (release tags verified)
+[U] Automatic source fallback (Android fallbackToNextSource port) + source
+    health (persisted stats, Android ranking) + source picker
+[U] Hero: carousel with auto-rotate, adult gate, My List / Add to library,
+    faces-first posters, cleaned titles
+[U] Home: bounded concurrency, progressive sections/hero, skeletons drop on the
+    first real row, one folded failure list (not ten error rows), provider sweep
+    stops when you navigate away, 25 s deadline, 10-minute Home snapshot with
+    instant restore
+
+--------------------------------------------------------------------------------
+ 3. HOME / BRIDGE RELIABILITY (Dec 13 – Dec 14)  ← this session's area
+--------------------------------------------------------------------------------
+[F] Bridge-ready fill-in: startup plugin reload finishes long after the window
+    draws — renderer sat on "Bridge · 0 providers" forever (dabbbd73 / 58d6933)
+[U] Bridge startup is faster: -XX:TieredStopAtLevel=1, SerialGC (JVM boot time)
+[F] Blank Home on cold start (this session, e450edd): init() blocked the first
+    paint on the JVM bridge booting; Home now renders instantly with a loading
+    state, plus an honest "Your extensions are starting…" state instead of the
+    "No extensions loaded yet" lie, plus a bridge watchdog backstop, and
+    overlapping Home renders can no longer double-append rows
+[U] Home circuit breaker: providers that failed twice in a row are skipped for
+    30 min (load order prefers previously-healthy providers); 25 s deadline;
+    instant Home restore from the 10-minute snapshot
+[F] Stale stored search scope (cinelab.search.scope from a previous install)
+    wedged itself forever — now reset to all-providers-on
+[F] Search provider chips stayed empty when the bridge came up after the
+    search screen was built — chips fill in on bridge-ready
+[F] Bridge bar counted extensions by repo, not plugin — now counts real
+    pluginInternalNames
+[F] Explicitly hiding adult content hid it everywhere, but the reverse leaked:
+    TvType.NSFW items now hidden on Home/Search/Explore unless
+    "Show adult content" is on (Android parity)
+
+--------------------------------------------------------------------------------
+ 4. PLAYER (Dec 13 – Dec 14)
+--------------------------------------------------------------------------------
+[F] SVG play/pause and maximize icons never toggled (SVG ignores .hidden)
+[U] Volume bar + persisted mute toggle in the player HUD
+[U] Player lists every provider from the unified card; switch streams in place
+[U] Fatal playback fallback resumes at the captured position (Android parity)
+[U] In-player "use different source" escape hatch + silent-audio detection
+    (AC3/E-AC3/DTS/TrueHD played silent)
+[U] ffmpeg sidecar transcode (unreleased, this session): package-time static
+    ffmpeg/ffprobe, in-app loopback /transcode route (fMP4, audio → AAC) —
+    fixes silent AC3/DTS audio and black-screen MKV/AVI/TS playback
+
+--------------------------------------------------------------------------------
+ 5. LIBRARY / DOWNLOADS (Dec 14)
+--------------------------------------------------------------------------------
+[F] Played titles no longer land in Library/My List
+[F] Continue watching now works for series/anime (episode-aware progress)
+[F] Play can no longer hide a manually bookmarked title
+[F] My List / Add-to-library buttons flip instantly and survive hero rebuilds
+[F] Per-bookmark remove; library posters keep their headers; lighter scrolling
+[F] Downloads list updates in place — cancel buttons no longer swallow clicks
+[F] "Cancel" actually cancelled downloads now; subtitle converter covered by tests
+[U] Per-repo "Download all" (Discover + Repos tab) and "Download all" for
+    series/anime — queues every episode at once
+[F] Android backup import + preloaded verified repo / one-click Add-all
+    catalogue for fresh installs
+
+--------------------------------------------------------------------------------
+ 6. UPDATES (Dec 13 – Dec 14)
+--------------------------------------------------------------------------------
+[U] Background auto-update with single-click install (Windows NSIS, Linux AppImage)
+[U] Update check hardening: .dmg fix, timeout, ETag cache, 24 h throttle that
+    only advances on valid responses, skip-a-version flow, jsDelivr auto-switch
+    needs two time-separated failures (not a burst), manual "Check for updates"
+    no longer muted by the throttle, checkUpdatesOnLaunch defaults on
+[U] In-app update prompt (renderer-owned) instead of a native dialog (v1.0.17)
+
+--------------------------------------------------------------------------------
+ 7. SECURITY (Dec 13)
+--------------------------------------------------------------------------------
+[F] Bridge requires a per-session token; dropped the CORS "*" wildcard
+[F] /reload confined to the app's own plugins folder (no arbitrary plugin load)
+[U] Security hardening batch: proxy token (media URLs can't be scripted without
+    it), manifest-resolved installs (install what the repo verified),
+    corrupt-store backup instead of silent data loss
+[F] Provider HTML descriptions rendered as HTML → now plain text (XSS surface)
+
+--------------------------------------------------------------------------------
+ 8. CI / PACKAGING (Dec 14, this session)  ← unreleased, pending approval
+--------------------------------------------------------------------------------
+[U] Bundled ffmpeg/ffprobe sidecar in Windows + Linux packages (unreleased)
+[F] Windows CI smoke failure (1.0.13): ffmpeg download URL broken (BtbN
+    redirect), waitFor flake in downloads.test.js — fixed, both jobs green
+
+--------------------------------------------------------------------------------
+ RELEASE LINE
+--------------------------------------------------------------------------------
+  desktop-v1.0.1  Nov 25  poster-wall redesign, themes
+  desktop-v1.0.2  Nov 27  Première UI
+  desktop-v1.0.3  Nov 27  Première icons
+  desktop-v1.0.4  Dec 6   rebrand Cinelab
+  desktop-v1.0.5  Dec 6   Netflix identity
+  desktop-v1.0.6  Dec 6   accent fix
+  desktop-v1.0.7  Dec 6   verified repo + Add-all catalogue
+  desktop-v1.0.8  Dec 10  hero carousel
+  desktop-v1.0.9  Dec 13  search suggestions; security hardening; unified search
+  desktop-v1.0.10 Dec 13  update-check fixes; fail-fast Home; APK/AppImage
+  desktop-v1.0.12 Dec 14  circuit breaker; fast JVM start; Home snapshot
+  desktop-v1.0.13 Dec 14  bridge-ready fill-in; SVG icon toggles; Explore offline
+  desktop-v1.0.14 Dec 14  (CI re-tag of 1.0.13 fixes)
+  desktop-v1.0.15 Dec 14  global back button; continue watching series; volume bar
+  desktop-v1.0.16 Dec 14  Download all; in-place stream switch; cancel fix
+  desktop-v1.0.17 Dec 14  in-app update prompt; silent-audio escape hatch + detection
+  desktop-v1.0.18 (this release)  ffmpeg transcode sidecar (AC3/DTS/MKV/silence fix),
+                           blank-Home cold-start fix, ffmpeg CI bundling
+
+  Test suite grew 0 → 273 tests; CI green on the working branch.
+================================================================================
