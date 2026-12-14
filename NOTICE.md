@@ -51,3 +51,29 @@ only when the user explicitly adds a repository and installs an extension.
   contains substantial GPL-3.0-licensed work from the CloudStream project.
 - Third-party libraries keep their own licenses; see `desktop/package.json`,
   `bridge/build.gradle.kts` and `android/gradle/libs.versions.toml`.
+
+## FFmpeg sidecar (desktop builds)
+
+Cinelab for PC bundles an unmodified build of **FFmpeg** (`ffmpeg` / `ffprobe`)
+inside its Windows and Linux installers (`resources/ffmpeg/`). It is used at
+runtime as a separate process to repackage streams the built-in player cannot
+decode (AC3/E-AC3/DTS/TrueHD audio, MKV/AVI/TS containers) into fragmented MP4
+with AAC audio. Cinelab does not link against FFmpeg's libraries and does not
+modify the binaries.
+
+- Binary: BtbN "FFmpeg-Builds" static GPL build, tag `autobuild-2026-12-13-12-49`
+  (FFmpeg `N-129944-ge061d2c014`), downloaded at package time and SHA-256-verified
+  against hashes pinned in `.github/workflows/release-desktop.yml`.
+- Build scripts and configuration for the binary:
+  https://github.com/BtbN/FFmpeg-Builds (release tag `autobuild-2026-12-13-12-49`)
+- Exact FFmpeg source snapshot: FFmpeg commit `e061d2c014` —
+  https://github.com/FFmpeg/FFmpeg/tree/e061d2c014
+- Licence: this GPL-enabled build is **GPL-2.0-or-later**; see https://ffmpeg.org/legal.html
+  and the LICENSE texts shipped inside the binary archive. FFmpeg is a project of
+  the FFmpeg team (https://ffmpeg.org/).
+
+Corresponding source offer: the complete corresponding source for the bundled
+binaries is the FFmpeg source tree at commit `e061d2c014` plus the BtbN build
+repository and configuration at the pinned tag above; both are publicly
+downloadable and are the exact sources used to build this binary. If you cannot
+obtain them there, contact the Cinelab project and we will provide them.
