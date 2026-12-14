@@ -114,6 +114,10 @@ class Bridge {
         '-XX:+UnlockDiagnosticVMOptions',
         '-XX:-BytecodeVerificationRemote',
         '-Xmx512m',
+        // short-lived, IO-bound process: favour start-up time over peak JIT throughput
+        '-XX:TieredStopAtLevel=1',
+        '-XX:+UseSerialGC',
+        '-Xshare:auto',
         `-Dcinelab.cache.dir=${cacheDir}`,
         '-cp', classpath,
         BRIDGE_MAIN_CLASS,
