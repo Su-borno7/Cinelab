@@ -382,10 +382,9 @@ test('hero excludes NSFW items unless adult content is enabled, and My List uses
       { name: 'Adult Secret Title', url: 'https://example.com/adult', type: 'NSFW', posterUrl: 'https://img.example.com/adult.jpg' },
     ] }] }],
   });
-  // boot() already rendered home with the default fake — re-render it with the override
-  window.location.hash = '#/library';
-  await flush();
-  window.location.hash = '#/home';
+  // boot() already rendered home with the default fake — force a fresh sweep with the
+  // override (Home now restores a 10-minute snapshot for plain navigation)
+  doc.querySelector('#home-refresh').click();
   await flush();
   // default settings: NSFW out of the hero, family item in
   const heroText = () => doc.querySelector('#home-hero').textContent;
@@ -397,9 +396,7 @@ test('hero excludes NSFW items unless adult content is enabled, and My List uses
   assert.equal(myListBtn.textContent.trim(), 'My List');
   // enable adult content → hero may now include the NSFW pick
   await fake.api.settings.set({ showAdult: true });
-  window.location.hash = '#/library';
-  await flush();
-  window.location.hash = '#/home';
+  doc.querySelector('#home-refresh').click();
   await flush();
   assert.match(heroText(), /Family Friendly|Adult Secret/);
   // My List toggle actually flips the fake library through the detail key shape
