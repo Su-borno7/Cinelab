@@ -450,8 +450,21 @@ function posterCardNode(item, provider) {
 
 
 
+/** Session cache of visible library membership (hidden resume markers don't count),
+ *  so re-created buttons paint the right label synchronously instead of flashing. */
+let libraryMembership = null; // Map<key, bool>
+function cachedMembership(key) { return libraryMembership && libraryMembership.has(key) ? libraryMembership.get(key) : null; }
+function setMembership(key, value) {
+  if (!libraryMembership) libraryMembership = new Map();
+  libraryMembership.set(key, !!value);
+}
+function rememberLibraryList(list) {
+  libraryMembership = new Map((list || []).map((e) => [e && e.key, !(e && e.hidden)]));
+}
+
 async function continueWatchingEntries() {
   const library = await api.library.list();
+  rememberLibraryList(library);
   state.libraryCache = library;
   const entries = [];
   for (const entry of library) {
@@ -910,26 +923,43 @@ function renderHero() {
   const libraryKey = `${provider.internalName}:${item.url}`;
   const myList = el('button', 'btn btn-ghost', 'My List');
   myList.type = 'button';
+  const paintMyList = (member) => {
+    setMembership(libraryKey, member);
+    myList.textContent = member ? 'In library' : 'My List';
+    myList.classList.toggle('btn-accent', member);
+    myList.classList.toggle('btn-ghost', !member);
+  };
   const syncMyList = async () => {
     try {
-      const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
-      myList.textContent = entry ? 'In library' : 'My List';
-      myList.classList.toggle('btn-accent', !!entry);
-      myList.classList.toggle('btn-ghost', !entry);
+      const list = await api.library.list();
+      rememberLibraryList(list);
+      const entry = list.find((e) => e.key === libraryKey && !e.hidden);
+      paintMyList(!!entry);
     } catch { /* leave the default label */ }
   };
+  const cachedHeroMembership = cachedMembership(libraryKey);
+  if (cachedHeroMembership !== null) paintMyList(cachedHeroMembership);
   myList.addEventListener('click', async () => {
+    if (myList._busy) return;
+    myList._busy = true;
+    const target = !(libraryMembership && libraryMembership.get(libraryKey)); // optimistic flip
+    paintMyList(target);
     try {
-      const existing = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
-      if (existing) {
+      if (!target) {
         await api.library.remove(libraryKey);
         toast('Removed from library');
       } else {
         await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, type: item.type || null, hidden: false });
         toast('Added to library', 'success');
       }
-    } catch { toast('Library unavailable', 'error'); }
-    syncMyList();
+    } catch {
+      paintMyList(!target);
+      toast('Library unavailable', 'error');
+      myList._busy = false;
+      return;
+    }
+    await syncMyList();
+    myList._busy = false;
   });
   syncMyList();
 
@@ -1758,23 +1788,44 @@ async function renderDetail(provider, url) {
 
   const libraryKey = `${provider}:${url}`;
   const libraryBtn = el('button', 'btn btn-ghost', 'Add to library');
-  const syncLibraryBtn = async () => {
-    const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
-    libraryBtn.textContent = entry ? 'In library' : 'Add to library';
-    libraryBtn.classList.toggle('btn-accent', !!entry);
-    libraryBtn.classList.toggle('btn-ghost', !entry);
+  const paintLibraryBtn = (member) => {
+    setMembership(libraryKey, member);
+    libraryBtn.textContent = member ? 'In library' : 'Add to library';
+    libraryBtn.classList.toggle('btn-accent', member);
+    libraryBtn.classList.toggle('btn-ghost', !member);
   };
+  const syncLibraryBtn = async () => {
+    try {
+      const list = await api.library.list();
+      rememberLibraryList(list);
+      const entry = list.find((e) => e.key === libraryKey && !e.hidden);
+      paintLibraryBtn(!!entry);
+    } catch { /* keep current label */ }
+  };
+  const cachedDetailMembership = cachedMembership(libraryKey);
+  if (cachedDetailMembership !== null) paintLibraryBtn(cachedDetailMembership);
   await syncLibraryBtn();
   libraryBtn.onclick = async () => {
-    const entry = (await api.library.list()).find((e) => e.key === libraryKey && !e.hidden);
-    if (entry) {
-      await api.library.remove(libraryKey);
-      toast('Removed from library');
-    } else {
-      await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, type: d.type, hidden: false });
-      toast('Added to library', 'success');
+    if (libraryBtn._busy) return;
+    libraryBtn._busy = true;
+    const target = !(libraryMembership && libraryMembership.get(libraryKey));
+    paintLibraryBtn(target);
+    try {
+      if (!target) {
+        await api.library.remove(libraryKey);
+        toast('Removed from library');
+      } else {
+        await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, type: d.type, hidden: false });
+        toast('Added to library', 'success');
+      }
+    } catch {
+      paintLibraryBtn(!target);
+      toast('Library unavailable', 'error');
+      libraryBtn._busy = false;
+      return;
     }
-    syncLibraryBtn();
+    await syncLibraryBtn();
+    libraryBtn._busy = false;
   };
   actions.appendChild(libraryBtn);
 
@@ -2426,20 +2477,33 @@ document.addEventListener('keydown', (e) => {
 async function refreshLibraryButton() {
   const btn = $('#pc-library');
   const key = `${player.provider}:${player.detailUrl}`;
-  const entry = (await api.library.list()).find((e) => e.key === key && !e.hidden);
+  const list = await api.library.list();
+  rememberLibraryList(list);
+  const entry = list.find((e) => e.key === key && !e.hidden);
+  setMembership(key, !!entry);
   btn.classList.toggle('active', !!entry);
   player.inLibrary = !!entry;
 }
 $('#pc-library').addEventListener('click', async () => {
   const key = `${player.provider}:${player.detailUrl}`;
-  if (player.inLibrary) {
-    await api.library.remove(key);
-    toast('Removed from library');
-  } else {
-    await api.library.upsert({ key, provider: player.provider, url: player.detailUrl, name: player.title, posterUrl: null, type: null, hidden: false });
-    toast('Added to library', 'success');
+  const target = !player.inLibrary;
+  player.inLibrary = target; // optimistic
+  setMembership(key, target);
+  $('#pc-library').classList.toggle('active', target);
+  try {
+    if (!target) {
+      await api.library.remove(key);
+      toast('Removed from library');
+    } else {
+      await api.library.upsert({ key, provider: player.provider, url: player.detailUrl, name: player.title, posterUrl: null, type: null, hidden: false });
+      toast('Added to library', 'success');
+    }
+  } catch {
+    player.inLibrary = !target;
+    setMembership(key, !target);
+    $('#pc-library').classList.toggle('active', !target);
+    toast('Library unavailable', 'error');
   }
-  refreshLibraryButton();
 });
 
 /* ═══════════ downloads ═══════════ */
