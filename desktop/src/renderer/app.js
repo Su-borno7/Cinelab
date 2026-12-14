@@ -645,11 +645,22 @@ function saveHomeBreaker(breaker) {
  * setting AND the exact list of extensions flagged as adult, so toggling those never leaves
  * stale (possibly adult) rows.
  */
+function homeLoadingNode() {
+  const wrap = el('div', 'home-loading');
+  wrap.setAttribute('role', 'status');
+  const spinner = el('div', 'spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  wrap.appendChild(spinner);
+  wrap.appendChild(el('span', null, 'Loading your extensions…'));
+  return wrap;
+}
+
 async function renderHome(force = false) {
   const body = $('#home-body');
   const empty = $('#home-empty');
   const offline = $('#home-offline');
   body.innerHTML = '';
+  body.appendChild(homeLoadingNode()); // shown until skeletons/rows/messages replace it
   state.homeHeroItems = [];
   state.homeHeroIndex = 0;
   $('#home-hero').hidden = true;
@@ -673,17 +684,16 @@ async function renderHome(force = false) {
   }
 
   const shown = visibleProviders();
-  const hiddenAdult = state.providers.length - shown.length;
-  const adultSuffix = hiddenAdult > 0 ? ` · ${hiddenAdult} adult-hidden` : '';
   const providers = shown.filter((p) => p.hasMainPage);
   const internalNames = new Set(shown.map((p) => p.pluginInternalName || p.internalName));
   $('#home-sub').textContent = state.bridgeOk
-    ? (providers.length ? `Latest from ${internalNames.size} extension${internalNames.size === 1 ? '' : 's'}${adultSuffix}` : 'No provider on this device has a home page')
+    ? (providers.length ? `Latest from ${internalNames.size} extension${internalNames.size === 1 ? '' : 's'}` : 'No provider on this device has a home page')
     : 'The extension bridge is offline';
 
   offline.hidden = state.bridgeOk;
 
   if (!state.bridgeOk || providers.length === 0) {
+    body.innerHTML = '';
     const nothingInstalled = state.bridgeOk && state.providers.length === 0;
     empty.hidden = !nothingInstalled;
     if (state.bridgeOk && providers.length === 0 && state.providers.length > 0) {
@@ -701,6 +711,7 @@ async function renderHome(force = false) {
 
   // Skeleton rows while loading — removed as soon as every provider settles
   // (or the slowest one times out) and the hero is refreshed progressively.
+  body.innerHTML = '';
   for (let i = 0; i < 2; i += 1) {
     const skeletonSection = el('div', 'section-row');
     skeletonSection.appendChild(el('div', 'skeleton', ''));
@@ -1111,7 +1122,6 @@ async function renderExplore(reset = true) {
   const grid = $('#explore-grid');
   const status = $('#explore-status');
   const more = $('#explore-more');
-  $('#explore-legal').hidden = !exploreState.hasKey;
   prompt.hidden = exploreState.hasKey;
   controls.hidden = !exploreState.hasKey;
   if (!exploreState.hasKey) {
