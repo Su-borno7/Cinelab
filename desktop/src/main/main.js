@@ -36,6 +36,7 @@ let sourceHealth = null;
 let reachability = null;
 
 let mainWindow = null;
+let windowCreated = false;
 let autoUpdaterManager = null;
 
 const isDev = !app.isPackaged;
@@ -88,6 +89,7 @@ function refuseExecutable(resolved) {
 }
 
 function createWindow() {
+  windowCreated = true; // pre-window failures may surface a dialog; post-window noise stays in the console
   const initialTheme = state && state.getSettings().theme;
   nativeTheme.themeSource = (initialTheme === 'linen') ? 'light' : 'dark';
 
@@ -127,6 +129,12 @@ function createWindow() {
 }
 
 // ---------------------------------------------------------------- IPC wiring
+
+// Let the renderer know the provider set changed (startup reload, install/enable
+// flows), so it can refresh instead of sitting on an empty "0 providers" screen.
+const broadcastBridgeReady = () => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', 'bridge-ready');
+};
 
 function broadcastDownloads() {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -460,12 +468,6 @@ function registerIpc() {
     });
   });
 
-  // Let the renderer know the provider set changed (startup reload, install/enable flows),
-  // so it can refresh instead of sitting on an empty "0 providers" screen.
-  const broadcastBridgeReady = () => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', 'bridge-ready');
-  };
-
   // Re-apply the enabled set to the bridge (extension API registers providers).
   ipcMain.handle('plugins:applyToBridge', async () => {
     const refs = extensions.enabledPluginPaths();
@@ -581,6 +583,14 @@ async function seedVerifiedCatalogueRepo() {
 }
 
 app.whenReady().then(async () => {
+  process.on('uncaughtException', (err) => {
+    console.error('[startup] uncaught exception:', err);
+    if (!windowCreated) { try { dialog.showErrorBox('Cinelab failed to start', String((err && err.stack) || err)); } catch { /* no display */ } }
+  });
+  process.on('unhandledRejection', (err) => {
+    console.error('[startup] unhandled rejection:', err);
+    if (!windowCreated) { try { dialog.showErrorBox('Cinelab failed to start', String((err && err.stack) || err)); } catch { /* no display */ } }
+  });
   state = new AppState(getUserData());
   sourceHealth = new SourceHealthStore(path.join(getUserData(), 'store'));
 
@@ -602,15 +612,16 @@ app.whenReady().then(async () => {
     reachability,
   });
 
+  const broadcastTranscodeDuration = (url, durationSec) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try { mainWindow.webContents.send('transcode:duration', { url, durationSec }); } catch { /* window gone */ }
+  };
+
   resolveTranscode();
   proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration });
   await proxy.start();
   transcodeAvailable().catch(() => {}); // log-and-cache in the background
 
-  const broadcastTranscodeDuration = (url, durationSec) => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    try { mainWindow.webContents.send('transcode:duration', { url, durationSec }); } catch { /* window gone */ }
-  };
   bridge = new Bridge({
     resourcesPath: isDev ? __dirname : process.resourcesPath,
     devBridgeDir: isDev ? process.env.CINELAB_BRIDGE_DIR || null : null,
@@ -651,6 +662,10 @@ app.whenReady().then(async () => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((err) => {
+  // Startup died before the window came up — surface it instead of exiting headless.
+  console.error('[startup] fatal:', err);
+  if (!windowCreated) { try { dialog.showErrorBox('Cinelab failed to start', String((err && err.stack) || err)); } catch { /* no display */ } }
 });
 
 app.on('window-all-closed', () => {
