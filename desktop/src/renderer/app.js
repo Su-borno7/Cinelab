@@ -2421,6 +2421,44 @@ $('#player-panel-toggle').addEventListener('click', () => { $('#player-panel').h
 $('#pc-play').addEventListener('click', togglePlay);
 function togglePlay() { if (video.paused) video.play(); else video.pause(); }
 
+/* volume: bar + mute toggle, remembered across sessions (localStorage like the search scope) */
+const VOLUME_KEY = 'cinelab.player.volume';
+const MUTED_KEY = 'cinelab.player.muted';
+const volumeInput = $('#pc-volume');
+const muteBtn = $('#pc-mute');
+const volIconOn = $('.ic-vol', muteBtn);
+const volIconOff = $('.ic-mute', muteBtn);
+const clamp01 = (v) => Math.min(1, Math.max(0, Number.isFinite(v) ? v : 1));
+const storedVolume = (() => { try { return parseFloat(localStorage.getItem(VOLUME_KEY)); } catch { return NaN; } })();
+video.volume = clamp01(Number.isFinite(storedVolume) ? storedVolume : 1);
+try { video.muted = localStorage.getItem(MUTED_KEY) === '1'; } catch { /* default unmuted */ }
+function persistVolumeState() {
+  try {
+    localStorage.setItem(VOLUME_KEY, String(video.volume));
+    localStorage.setItem(MUTED_KEY, video.muted ? '1' : '0');
+  } catch { /* storage blocked — volume just won't persist */ }
+}
+function paintVolume() {
+  const silent = video.muted || video.volume === 0;
+  // SVG elements are not HTMLElements — reflect [hidden] explicitly (same constraint as setPlayIcon).
+  volIconOn.toggleAttribute('hidden', silent);
+  volIconOff.toggleAttribute('hidden', !silent);
+  muteBtn.title = silent ? 'Unmute' : 'Mute';
+  if (Number(volumeInput.value) !== video.volume) volumeInput.value = String(video.volume);
+  volumeInput.setAttribute('aria-label', `Volume ${Math.round(video.volume * 100)}%`);
+}
+function toggleMute() { video.muted = !video.muted; persistVolumeState(); paintVolume(); }
+muteBtn.addEventListener('click', toggleMute);
+volumeInput.addEventListener('input', () => {
+  const v = clamp01(parseFloat(volumeInput.value));
+  video.volume = v;
+  if (v > 0 && video.muted) video.muted = false;
+  persistVolumeState();
+  paintVolume();
+});
+video.addEventListener('volumechange', () => { persistVolumeState(); paintVolume(); });
+paintVolume();
+
 video.addEventListener('play', () => { setPlayIcon(true); pokeHud(); });
 video.addEventListener('pause', () => { setPlayIcon(false); clearTimeout(player.hideTimer); overlay.classList.remove('hud-hidden'); saveProgressNow(); });
 video.addEventListener('ended', () => {
@@ -2490,7 +2528,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'escape') { e.preventDefault(); closePlayer(); }
   else if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
   else if (k === 'f') { e.preventDefault(); $('#pc-fullscreen').click(); }
-  else if (k === 'm') { e.preventDefault(); video.muted = !video.muted; }
+  else if (k === 'm') { e.preventDefault(); toggleMute(); }
   else if (k === 's') { e.preventDefault(); $('#player-panel').hidden = !$('#player-panel').hidden; }
   else if (k === 'n') { e.preventDefault(); playNextEpisode(); }
   else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); video.currentTime = Math.max(0, video.currentTime - 5); }
