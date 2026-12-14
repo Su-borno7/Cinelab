@@ -89,14 +89,14 @@ test('throttle: a completed check blocks network for 24h; throttle does not adva
   let calls = 0;
   const t0 = 1_000_000;
   const fetchImpl = async () => { calls += 1; return okJson([release('desktop-v1.0.9')]); };
-  await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 });
-  const throttled = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 + 23 * HOUR });
+  await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 });
+  const throttled = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + 23 * HOUR });
   assert.equal(throttled.status, 'throttled');
   assert.equal(throttled.retryAt, t0 + THROTTLE_MS);
   assert.equal(calls, 1, 'no network call while throttled');
   const cache = readCache(path.join(dir, 'update-check.json'));
   assert.equal(cache.lastCheckAt, t0, 'throttle does not advance itself');
-  const fresh = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 + 24 * HOUR + 1 });
+  const fresh = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + 24 * HOUR + 1 });
   assert.equal(calls, 2, 'network allowed again after 24h');
   assert.equal(fresh.status, 'current');
 });
@@ -197,4 +197,15 @@ test('corrupt cache is moved aside and the check proceeds', async () => {
   assert.equal(res.status, 'current');
   const leftovers = fs.readdirSync(dir).filter((f) => f.startsWith('update-check.json.corrupt-'));
   assert.equal(leftovers.length, 1);
+});
+
+test('manual check (auto: false) bypasses the 24h throttle and hits the network', async () => {
+  const dir = tmpDir();
+  let calls = 0;
+  const t0 = 1_000_000;
+  const fetchImpl = async () => { calls += 1; return okJson([release('desktop-v1.0.9')]); };
+  await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 });
+  const manual = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, now: () => t0 + HOUR });
+  assert.equal(calls, 2, 'manual check must not be muted by the throttle');
+  assert.equal(manual.status, 'current');
 });

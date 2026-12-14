@@ -11,8 +11,10 @@
  *  - A 10s AbortSignal timeout is attached to every fetch, before anything else.
  *  - ETag/If-None-Match is cached in `<userData>/update-check.json` — never in
  *    settings.json. A corrupt cache is moved aside as .corrupt-<ts> and reused as empty.
- *  - The ≥24h throttle advances ONLY when GitHub answered (any HTTP response,
- *    including 304s and rate-limit bodies). Network-level failures do not advance it.
+ *  - The ≥24h throttle applies to automatic (background) checks only, and advances
+ *    ONLY when GitHub answered (any HTTP response, including 304s and rate-limit
+ *    bodies). Network-level failures do not advance it. Manual checks always hit
+ *    the network — a user asking right now must not be told "checked recently".
  *  - Auto checks are quiet for 304 (no changes), non-array bodies (rate limits)
  *    and network errors. Manual checks surface the exact outcome, error text included.
  *  - Skipping a version is remembered in the same cache file and silences auto
@@ -134,8 +136,9 @@ async function checkForUpdates(options = {}) {
   const lastCheckAt = typeof cache.lastCheckAt === 'number' ? cache.lastCheckAt : 0;
   const skippedVersion = typeof cache.skippedVersion === 'string' ? cache.skippedVersion : '';
 
-  // Throttle — never touches the network and never advances lastCheckAt.
-  if (lastCheckAt && now() - lastCheckAt < THROTTLE_MS) {
+  // Throttle — automatic checks only; never touches the network and never advances lastCheckAt.
+  // Manual checks (auto = false) always reach GitHub; the ETag cache keeps it cheap.
+  if (auto && lastCheckAt && now() - lastCheckAt < THROTTLE_MS) {
     return { status: 'throttled', retryAt: lastCheckAt + THROTTLE_MS, lastResult: cache.lastResult || null };
   }
 
