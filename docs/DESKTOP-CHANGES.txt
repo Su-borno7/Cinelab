@@ -3,6 +3,25 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — subtitles persist, MKV duration/seek (Dec 14, 2026)
+───────────────────────────────────────────────────────────────
+[F] MKV seek bar dead and "0:00 / 0:00" persisted after 1.0.19: TWO defects in
+    the duration pipeline — (1) ffmpeg was spawned with -loglevel warning,
+    which SUPPRESSES the "Input #0 … Duration: HH:MM:SS.ss" banner (it's an
+    INFO-level line) so the parser never saw a duration; now spawned with
+    -loglevel info -nostats. (2) The renderer matched the banner report against
+    the LOOPBACK transcode URL while the proxy sends the UPSTREAM url — they
+    never equal, so even a parsed duration was discarded; the subscriber now
+    matches on player.current.url. Banner parse now reads the accumulated
+    stderr tail (split-chunk safe). Click/drag + keyboard seek now work, and
+    the "M:SS / 0:00" HUD shows the real total.
+[F] Subtitles "added" (toast fired) but never visible: every stream rebuild —
+    attachSource/restartTranscodeAt — REMOVED all <track> elements, so a
+    subtitle added mid-attach was silently wiped; the user's choice
+    (player.activeSubtitle) is now remembered and re-attached silently after
+    every rebuild (attachSource, restartTranscodeAt, closePlayer clears it).
+    Track re-add is stale-guarded (a newer pick or player close wins).
+
 DESKTOP 1.0.21 — startup fix (Dec 14, 2026)
 ───────────────────────────────────────────
 [F] 1.0.20 opened with NO window (silent no-window launch): broadcastTranscodeDuration

@@ -2097,6 +2097,7 @@ let pendingFallbackResumeMs = null;
 const player = {
   hls: null,
   dash: null,
+  activeSubtitle: null, // { url, headers, lang } — re-attached after every stream rebuild
   sources: [],
   provider: null,
   detailUrl: null,
@@ -2263,6 +2264,7 @@ async function restartTranscodeAt(absSec) {
   silenceWatchReset();
   ensureAudioProbe().catch(() => { /* analyser optional */ });
   renderPlayerSources();
+  syncSubtitleTracks(); // restartTranscodeAt wiped tracks — restore the user's subtitle
   if (wasPaused) { setPlayerLoading(false); return; } // user had paused — arm the new position but don't force play
   video.play().catch(() => setPlayerLoading(false));
 }
@@ -2799,7 +2801,7 @@ async function fetchSubtitleText(url, headers) {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.text();
 }
-function appendSubtitleTrack(src, sub) {
+function appendSubtitleTrack(src, sub, { silent = false } = {}) {
   const track = document.createElement('track');
   track.kind = 'subtitles';
   track.label = sub.lang || 'Subtitle';
@@ -2809,14 +2811,40 @@ function appendSubtitleTrack(src, sub) {
   video.appendChild(track);
   const textTrack = video.textTracks[video.textTracks.length - 1];
   if (textTrack) textTrack.mode = 'showing';
-  toast('Subtitle track added', 'success');
+  if (!silent) toast('Subtitle track added', 'success');
+}
+
+/** Re-attach the user's chosen subtitle after attachSource/restartTranscodeAt wiped the
+ *  track elements (they rebuild the <video>). Silent — re-attach is cosmetic to the user. */
+async function syncSubtitleTracks() {
+  const sub = player.activeSubtitle;
+  if (!sub || $('#player-overlay').hidden) return;
+  $$('track', video).forEach((t) => t.remove()); // idempotent: dropping replaced tracks is safe
+  const url = sub.url || '';
+  try {
+    if (/\.vtt(\?|$)/i.test(url)) {
+      const src = await mediaUrl(url, sub.headers || undefined);
+      if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
+      appendSubtitleTrack(src, sub, { silent: true });
+      return;
+    }
+    const text = await fetchSubtitleText(url, sub.headers);
+    const vtt = toWebVtt(text);
+    if (!vtt) return; // conversion failed — nothing to render, nothing to announce
+    const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+    if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
+    appendSubtitleTrack(blobUrl, sub, { silent: true });
+  } catch { /* subtitle host unreachable — video still works, cues absent */ }
 }
 
 async function attachSubtitle(sub) {
   const url = sub.url || '';
+  // Remember the choice FIRST so a mid-attach track wipe still ends with the subtitle on.
+  player.activeSubtitle = sub;
   if (/\.vtt(\?|$)/i.test(url)) {
     // Trust the extension: straight into a <track> (no conversion round-trip).
     const src = await mediaUrl(url, sub.headers || undefined);
+    $$('track', video).forEach((t) => t.remove());
     appendSubtitleTrack(src, sub);
     return;
   }
@@ -2826,8 +2854,10 @@ async function attachSubtitle(sub) {
     const vtt = toWebVtt(text);
     if (!vtt) throw new Error('unsupported subtitle format');
     const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+    $$('track', video).forEach((t) => t.remove());
     appendSubtitleTrack(blobUrl, sub);
   } catch {
+    player.activeSubtitle = null; // don't resurrect a subtitle the user couldn't get
     toast('No in-app renderer for this subtitle — opening externally.', 'info');
     api.openExternal(url);
   }
@@ -2913,6 +2943,7 @@ async function attachSource(link) {
     v.addEventListener('loadedmetadata', kick);
   }
   renderPlayerSources();
+  syncSubtitleTracks(); // attachSource wiped tracks — restore the user's subtitle
   v.play().catch(() => setPlayerLoading(false)); // autoplay may need a gesture — stop the spinner, wait for the user
 }
 
@@ -2934,6 +2965,7 @@ async function closePlayer() {
     player.reEncodeVideo = false;
     hideAudioMenu();
     renderAudioTrackButton();
+    player.activeSubtitle = null;
     player.transcodeAutoTried = false;
     silenceWatchStop();
     $('#pc-skip').hidden = true;
@@ -4410,7 +4442,8 @@ function subscribeTranscodeDuration() {
       const url = payload && payload.url;
       const durationSec = payload && Number(payload.durationSec);
       if (!url || !Number.isFinite(durationSec) || durationSec <= 0) return;
-      if (player.transcode && player.transcode.url === url && player.transcode.durationSec !== durationSec) {
+      const upstream = player.current && player.current.url;
+      if (player.transcode && upstream && url === upstream && player.transcode.durationSec !== durationSec) {
         player.transcode.durationSec = durationSec;
         updateTimeHud();
       }

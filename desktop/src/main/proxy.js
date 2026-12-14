@@ -211,9 +211,10 @@ class MediaProxy {
     let stderrTail = '';
     let durationReported = false;
     child.stderr && child.stderr.on('data', (d) => {
-      stderrTail = (stderrTail + d).slice(-2000);
+      stderrTail = (stderrTail + d).slice(-4000);
       if (!durationReported && this.onDuration) {
-        const durationSec = parseFfmpegDuration(d);
+        // Parse the ACCUMULATED tail — the banner line can be split across chunks.
+        const durationSec = parseFfmpegDuration(stderrTail);
         if (durationSec !== null && durationSec > 0) {
           durationReported = true;
           try { this.onDuration(target, durationSec); } catch { /* telemetry must never kill playback */ }

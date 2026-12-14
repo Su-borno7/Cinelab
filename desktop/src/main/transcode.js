@@ -69,7 +69,10 @@ function inputArgs(url, headers = {}) {
  * (ss = 0) stays stream-copy; seeks pay for a veryfast h264 re-encode to stay in sync.
  */
 function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo = false } = {}) {
-  const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin'];
+  // `-loglevel info -nostats`: the `Input #0 … Duration: HH:MM:SS.ss` banner is printed
+  // at INFO — the default `warning` level suppresses it entirely, which is why the
+  // player never learned the duration and the seek bar stayed dead.
+  const args = ['-hide_banner', '-nostats', '-loglevel', 'info', '-nostdin'];
   args.push(...inputArgs(url, headers));
   const offset = Number.isFinite(ss) && ss > 0 ? Math.floor(ss) : 0;
   if (offset > 0) args.push('-ss', String(offset));

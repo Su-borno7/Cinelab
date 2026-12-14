@@ -13,6 +13,14 @@ const { Readable } = require('stream');
 const transcode = require('../src/main/transcode');
 const { MediaProxy } = require('../src/main/proxy');
 
+test('buildFfmpegArgs: info-level logging keeps the Duration banner (seek bar depends on it), stats silenced', () => {
+  const args = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv' });
+  const loglevel = args.indexOf('-loglevel');
+  assert.ok(loglevel !== -1 && args[loglevel + 1] === 'info', 'loglevel must be info — warning suppresses the banner');
+  assert.ok(!args.includes('warning'), 'warning level must not be used');
+  assert.ok(args.includes('-nostats'), 'periodic progress spam is suppressed');
+});
+
 test('buildFfmpegArgs: -ss restarts re-encode video (seek keeps A/V aligned), no -ss at zero', () => {
   const args = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', headers: { Referer: 'https://ex.com/' }, ss: 95 });
   const i = args.indexOf('-i');
@@ -193,6 +201,29 @@ test('/transcode: ffmpeg stderr banner reports the stream duration (once)', asyn
   const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
   assert.equal(res.status, 200);
   assert.deepEqual(seen, [['https://ex.com/a.mkv', 1 * 3600 + 23 * 60 + 45.67]]);
+});
+
+test('/transcode: onDuration fires even when the Duration line is split across stderr chunks', async (t) => {
+  const splitSpawn = (cmd, args) => {
+    const child = new EventEmitter();
+    child.stdout = Readable.from([Buffer.from('FRAG')]);
+    child.stderr = Readable.from([
+      Buffer.from('Input #0, matros'),
+      Buffer.from('ka, from URL:\n  Duration: 00:42:05.12, start: 0.000000, bitrate: 700 kb/s\n'),
+    ]);
+    child.kill = () => {};
+    child.stdout.on('end', () => child.emit('close', 0));
+    return child;
+  };
+  const seen = [];
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: splitSpawn }, onDuration: (u, d) => seen.push([u, d]) });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/split.mkv', null, 0);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, [['https://ex.com/split.mkv', 42 * 60 + 5.12]]);
 });
 
 test('parseFfmpegDuration: pulls HH:MM:SS.ss from the banner, rejects junk', () => {
