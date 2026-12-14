@@ -11,7 +11,13 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.net.InetSocketAddress
@@ -159,12 +165,17 @@ object Main {
                         val homeResponse = pluginLock.readLock().withLockCompat {
                             val provider = providerFrom(body)
                             val page = (body["page"] as? Number)?.toInt() ?: 1
-                            val lists = provider.mainPage.map { section ->
+                            // The desktop Home aggregates every provider, so a provider only needs to show its
+                            // first few sections; loading all of them one after another was the slowest part
+                            // of opening Home. Sections load at most 3 at a time.
+                            val maxSections = (body["maxSections"] as? Number)?.toInt()?.coerceIn(1, 50) ?: 4
+                            val sectionSlots = Semaphore(3)
+                            val lists = runBlocking {
+                              coroutineScope {
+                                provider.mainPage.take(maxSections).map { section -> async(Dispatchers.IO) { sectionSlots.withPermit {
                                 val request = MainPageRequest(section.name, section.data, section.horizontalImages)
                                 runCatching {
-                                    val response = runBlocking {
-                                        withTimeout(30_000) { provider.getMainPage(page, request) }
-                                    }
+                                    val response = withTimeout(30_000) { provider.getMainPage(page, request) }
                                     if (response == null) {
                                         mapOf("name" to section.name, "horizontalImages" to section.horizontalImages, "error" to "plugin returned null")
                                     } else mapOf(
@@ -182,6 +193,8 @@ object Main {
                                 }.getOrElse { t ->
                                     mapOf("name" to section.name, "horizontalImages" to section.horizontalImages, "error" to (t.message ?: t.javaClass.name))
                                 }
+                                } } }.awaitAll()
+                              }
                             }
                             mapOf("provider" to provider.name, "page" to page, "lists" to lists)
                         }
