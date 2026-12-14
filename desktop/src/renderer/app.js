@@ -502,7 +502,7 @@ async function renderContinueBlock(container, { onEmpty } = {}) {
   container.appendChild(title);
   const row = el('div', 'continue-grid');
   for (const { entry, progress } of entries) {
-    const card = posterCardNode({ name: entry.name, url: entry.url, posterUrl: entry.posterUrl, type: entry.type }, entry.provider);
+    const card = posterCardNode({ name: entry.name, url: entry.url, posterUrl: entry.posterUrl, posterHeaders: entry.posterHeaders || null, type: entry.type }, entry.provider);
     if (progress.durationMs > 0) {
       const strip = el('div', 'progress-strip');
       const fill = el('div');
@@ -964,7 +964,7 @@ function renderHero() {
         await api.library.remove(libraryKey);
         toast('Removed from library');
       } else {
-        await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, type: item.type || null, hidden: false });
+        await api.library.upsert({ key: libraryKey, provider: provider.internalName, url: item.url, name: title, posterUrl: item.posterUrl || null, posterHeaders: item.posterHeaders || null, type: item.type || null, hidden: false });
         toast('Added to library', 'success');
       }
     } catch {
@@ -1833,7 +1833,7 @@ async function renderDetail(provider, url) {
         await api.library.remove(libraryKey);
         toast('Removed from library');
       } else {
-        await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, type: d.type, hidden: false });
+        await api.library.upsert({ key: libraryKey, provider, url, name: d.name, posterUrl: d.posterUrl, posterHeaders: d.posterHeaders || null, type: d.type, hidden: false });
         toast('Added to library', 'success');
       }
     } catch {
@@ -2117,7 +2117,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
     try { existingAuto = (await api.library.list()).find((e) => e.key === autoKey) || null; } catch { /* keep default */ }
     await api.library.upsert({
       key: autoKey, provider, url: detailUrl, name: title,
-      posterUrl: entry?.posterUrl || null, type: entry?.type || null,
+      posterUrl: entry?.posterUrl || null, posterHeaders: entry?.posterHeaders || null, type: entry?.type || null,
       hidden: existingAuto ? !!existingAuto.hidden : true,
     });
   } catch (err) {
@@ -2378,14 +2378,82 @@ async function switchPlayerProvider(target) {
   }
 }
 
-async function attachSubtitle(sub) {
-  const url = sub.url || '';
-  if (!/\.vtt(\?|$)/i.test(url)) {
-    toast('Only WebVTT subtitles can be rendered in-app — opening externally.', 'info');
-    api.openExternal(url);
-    return;
+/* ── subtitle conversion: SRT / ASS → WebVTT (what <track> understands) ── */
+function vttTimestamp(h, m, s, frac) {
+  const ms = String(frac).padEnd(3, '0').slice(0, 3);
+  return `${String(h).padStart(2, '0')}:${m}:${s}.${ms}`;
+}
+function normalizeVttText(t) {
+  // VTT allows only '.' millisecond separators; some servers write SRT-style commas into VTT files.
+  return t.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+}
+function srtToVtt(t) {
+  const blocks = t.split(/\n{2,}/);
+  const cues = [];
+  for (const block of blocks) {
+    const lines = block.split('\n').map((l) => l.replace(/\s+$/g, '')).filter((l) => l.trim());
+    const ti = lines.findIndex((l) => l.includes('-->'));
+    if (ti === -1) continue;
+    const m = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/.exec(lines[ti]);
+    if (!m) continue;
+    const cue = `${vttTimestamp(m[1], m[2], m[3], m[4])} --> ${vttTimestamp(m[5], m[6], m[7], m[8])}`;
+    cues.push(`${cue}\n${lines.slice(ti + 1).join('\n')}`);
   }
-  const src = await mediaUrl(url, sub.headers || undefined);
+  return cues.length ? `WEBVTT\n\n${cues.join('\n\n')}\n` : null;
+}
+function assTimeToVtt(t) {
+  const m = /(\d+):(\d{2}):(\d{2})[.](\d{1,2})/.exec(t || '');
+  if (!m) return null;
+  return vttTimestamp(m[1], m[2], m[3], m[4]);
+}
+function assToVtt(t) {
+  const lines = t.split('\n');
+  let format = null;
+  const rows = [];
+  for (const line of lines) {
+    if (/^Format:/i.test(line) && format === null) {
+      format = line.slice(line.indexOf(':') + 1).split(',').map((s) => s.trim().toLowerCase());
+      continue;
+    }
+    if (/^Dialogue:/i.test(line)) rows.push(line.slice(line.indexOf(':') + 1));
+  }
+  const idx = (name, fallback) => {
+    const i = format ? format.indexOf(name) : -1;
+    return i >= 0 ? i : fallback;
+  };
+  const iStart = idx('start', 1);
+  const iEnd = idx('end', 2);
+  const iText = idx('text', 9);
+  const cues = [];
+  for (const row of rows) {
+    const parts = row.split(',');
+    const start = assTimeToVtt(parts[iStart]);
+    const end = assTimeToVtt(parts[iEnd]);
+    const body = parts.slice(iText).join(',')
+      .replace(/\{[^}]*\}/g, '') // override tags like {\an8}
+      .replace(/\\N/gi, '\n')
+      .replace(/\\h/g, ' ')
+      .trim();
+    if (start && end && body) cues.push(`${start} --> ${end}\n${body}`);
+  }
+  return cues.length ? `WEBVTT\n\n${cues.join('\n\n')}\n` : null;
+}
+function toWebVtt(text) {
+  const t = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (!t) return null;
+  if (/^WEBVTT\b/i.test(t)) return normalizeVttText(t);
+  if (/^\[Script Info\]/im.test(t) || /^Dialogue:/im.test(t)) return assToVtt(t);
+  return srtToVtt(t);
+}
+window.CinelabSubtitle = { toWebVtt, srtToVtt, assToVtt };
+
+async function fetchSubtitleText(url, headers) {
+  const src = await mediaUrl(url, headers || undefined);
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+function appendSubtitleTrack(src, sub) {
   const track = document.createElement('track');
   track.kind = 'subtitles';
   track.label = sub.lang || 'Subtitle';
@@ -2396,6 +2464,27 @@ async function attachSubtitle(sub) {
   const textTrack = video.textTracks[video.textTracks.length - 1];
   if (textTrack) textTrack.mode = 'showing';
   toast('Subtitle track added', 'success');
+}
+
+async function attachSubtitle(sub) {
+  const url = sub.url || '';
+  if (/\.vtt(\?|$)/i.test(url)) {
+    // Trust the extension: straight into a <track> (no conversion round-trip).
+    const src = await mediaUrl(url, sub.headers || undefined);
+    appendSubtitleTrack(src, sub);
+    return;
+  }
+  // Anything else (SRT, ASS, mislabelled VTT): fetch, convert, attach as WebVTT.
+  try {
+    const text = await fetchSubtitleText(url, sub.headers);
+    const vtt = toWebVtt(text);
+    if (!vtt) throw new Error('unsupported subtitle format');
+    const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+    appendSubtitleTrack(blobUrl, sub);
+  } catch {
+    toast('No in-app renderer for this subtitle — opening externally.', 'info');
+    api.openExternal(url);
+  }
 }
 
 async function attachSource(link) {
@@ -2746,7 +2835,24 @@ async function renderLibrary() {
     host.appendChild(title);
     const grid = el('div', 'library-row');
     for (const item of items) {
-      grid.appendChild(posterCardNode({ name: item.name, url: item.url, posterUrl: item.posterUrl, type: item.type }, item.provider));
+      const card = posterCardNode({ name: item.name, url: item.url, posterUrl: item.posterUrl, posterHeaders: item.posterHeaders || null, type: item.type }, item.provider);
+      const removeBtn = el('button', 'poster-remove', '×');
+      removeBtn.type = 'button';
+      removeBtn.title = 'Remove from library';
+      removeBtn.setAttribute('aria-label', `Remove ${item.name || 'title'} from library`);
+      removeBtn.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        try {
+          await api.library.remove(`${item.provider}:${item.url}`);
+          toast('Removed from library');
+        } catch {
+          toast('Couldn’t remove it — try again.', 'error');
+        }
+        renderLibrary();
+      });
+      card.appendChild(removeBtn);
+      grid.appendChild(card);
     }
     host.appendChild(grid);
   }
@@ -2822,7 +2928,21 @@ function buildDownloadRow(job) {
       cancel.disabled = true;
       cancel.style.opacity = '0.5';
       cancel.title = 'Cancelling…';
-      api.downloads.cancel(job.id).catch(() => {});
+      const restore = () => {
+        cancel.disabled = false;
+        cancel.style.opacity = '';
+        cancel.title = 'Cancel download';
+      };
+      api.downloads.cancel(job.id).then((res) => {
+        if (res && res.ok === false) {
+          restore();
+          toast('That download is no longer active — refreshing the list.', 'info');
+          renderDownloads();
+        }
+      }).catch((err) => {
+        restore();
+        toast(`Couldn’t cancel: ${(err && err.message) || err}`, 'error');
+      });
     };
     actions.appendChild(cancel);
   } else {

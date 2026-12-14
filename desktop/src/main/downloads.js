@@ -119,7 +119,7 @@ class DownloadManager {
       this._saveTimer = null;
       try {
         const jobs = [...this.jobs.values()]
-          .map(({ controller, ...rest }) => rest)
+          .map(({ controller, fileRef, cancelled, ...rest }) => rest)
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, MAX_PERSISTED_JOBS);
         fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
@@ -152,7 +152,12 @@ class DownloadManager {
   }
 
   list() {
-    return [...this.jobs.values()].sort((a, b) => b.createdAt - a.createdAt);
+    // Never ship live handles over IPC — jobs are cloned for the renderer and
+    // for downloads:update broadcasts, and internals (controller, stream) are
+    // not serialisable data.
+    return [...this.jobs.values()]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(({ controller, fileRef, cancelled, ...job }) => job);
   }
 
   enqueue({ name, url, headers, referer, proxyBase }) {
@@ -183,6 +188,12 @@ class DownloadManager {
     job.cancelled = true;
     if (job.status === 'queued') job.status = 'cancelled';
     if (job.controller) job.controller.abort();
+    // Destroying the write stream wakes a loop parked on backpressure
+    // (once(file, 'drain')) — abort() alone can't reach that await, which is
+    // why a cancel could appear to do nothing until the disk happened to drain.
+    if (job.fileRef) {
+      try { job.fileRef.destroy(new Error('cancelled')); } catch { /* best effort */ }
+    }
     this._emit(job);
     this._pump();
     return { ok: true };
@@ -276,14 +287,21 @@ class DownloadManager {
       });
       const reader = res.body.getReader();
       let received = 0;
+      job.fileRef = file;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         if (streamError) throw streamError;
         if (job.cancelled) throw new Error('cancelled');
         // Back-pressure: respect the write buffer instead of ballooning memory on slow disks.
+        // Race the wait against 'error' — a cancelled/destroyed stream emits error, never drain.
         const chunk = Buffer.from(value);
-        if (!file.write(chunk)) await once(file, 'drain');
+        if (!file.write(chunk)) {
+          await new Promise((resolve, reject) => {
+            file.once('drain', resolve);
+            file.once('error', reject);
+          });
+        }
         if (streamError) throw streamError;
         received += value.byteLength;
         job.receivedBytes = received;
@@ -312,6 +330,7 @@ class DownloadManager {
     } finally {
       clearTimeout(timer);
       job.controller = null;
+      job.fileRef = null;
     }
   }
 }
