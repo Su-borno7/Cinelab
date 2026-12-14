@@ -16,11 +16,28 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
   const bridgeState = { up: !failInitialProviders };
+  const providerGate = { promise: null, release: null };
+  const providerPayload = () => ({
+    providers: emptyProviders ? [] : [
+      {
+        internalName: 'fakeprovider', name: 'FakeProvider', mainUrl: 'https://fake.example.com',
+        lang: 'en', supportedTypes: ['Movie', 'TvSeries'], hasMainPage: true,
+        usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
+        instantLinkLoading: false, hasDownloadSupport: false,
+      },
+      ...(withSecondProvider ? [{
+        internalName: 'fakeprovider2', name: 'FakeProvider Two', mainUrl: 'https://fake2.example.com',
+        lang: 'en', supportedTypes: ['Movie'], hasMainPage: true,
+        usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
+        instantLinkLoading: false, hasDownloadSupport: false,
+      }] : []),
+    ],
+  });
   const settings = {
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
@@ -105,7 +122,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       availablePlugins: async () => [],
     },
     plugins: {
-      list: async () => [],
+      list: async () => installedPlugins || [],
       install: async () => ({}),
       uninstall: async () => ({}),
       setEnabled: async () => {},
@@ -117,23 +134,22 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     bridge: {
       status: async () => ({ running: true }),
       providers: async () => {
+        if (deferProviders) {
+          // The bridge JVM is still booting: hold the response until releaseProviders().
+          if (!providerGate.promise) {
+            providerGate.promise = new Promise((resolve, reject) => {
+              providerGate.release = () => {
+                providerGate.promise = null;
+                providerGate.release = null;
+                if (bridgeState.up) resolve(providerPayload());
+                else reject(new Error('bridge not ready yet'));
+              };
+            });
+          }
+          return providerGate.promise;
+        }
         if (!bridgeState.up) throw new Error('bridge not ready yet');
-        return {
-        providers: [
-          {
-            internalName: 'fakeprovider', name: 'FakeProvider', mainUrl: 'https://fake.example.com',
-            lang: 'en', supportedTypes: ['Movie', 'TvSeries'], hasMainPage: true,
-            usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
-            instantLinkLoading: false, hasDownloadSupport: false,
-          },
-          ...(withSecondProvider ? [{
-            internalName: 'fakeprovider2', name: 'FakeProvider Two', mainUrl: 'https://fake2.example.com',
-            lang: 'en', supportedTypes: ['Movie'], hasMainPage: true,
-            usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
-            instantLinkLoading: false, hasDownloadSupport: false,
-          }] : []),
-        ],
-        };
+        return providerPayload();
       },
       home: async () => ({
         provider: 'FakeProvider', page: 1,
@@ -210,7 +226,11 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       onUpdate: () => () => {},
     },
   };
-  return { api, calls, homeItem, healthState, handlers, updateHandlers, setBridgeUp: (v) => { bridgeState.up = v; } };
+  return {
+    api, calls, homeItem, healthState, handlers, updateHandlers,
+    setBridgeUp: (v) => { bridgeState.up = v; },
+    releaseProviders: () => { if (providerGate.release) providerGate.release(); },
+  };
 }
 
 async function flush(times = 30) {
@@ -932,6 +952,41 @@ test('explicit empty stored scope keeps providers off and says so', async () => 
   doc.querySelector('#search-go').click();
   await flush();
   assert.match(doc.querySelector('#search-meta').textContent, /No providers selected/);
+});
+
+test('home paints a loading state during a slow bridge boot, never a blank page', async () => {
+  // Regression: opening the app used to leave the Home screen blank until the
+  // user pressed Refresh — init() blocked on the bridge booting before it ever
+  // rendered the route. The loading state must paint immediately instead.
+  const { window, fake } = await boot({ deferProviders: true });
+  const doc = window.document;
+  assert.equal(doc.querySelector('#screen-home').hidden, false, 'home visible at first paint');
+  assert.ok(doc.querySelector('#home-body .home-loading'), 'loading state painted before the bridge answered');
+  assert.equal(doc.querySelector('#home-offline').hidden, true, 'no offline banner while merely starting');
+  assert.ok(!doc.querySelector('#home-body').textContent.trim() === false, 'home body is not empty');
+  // The bridge JVM finishes booting and its provider list is released
+  fake.releaseProviders();
+  await flush(150); // full Home sweep
+  assert.equal(doc.querySelector('#home-body .home-loading'), null, 'loading node replaced by rows');
+  assert.ok(doc.querySelectorAll('#home-body .poster-card').length >= 3, 'provider rows appear without a manual refresh');
+});
+
+test('zero providers with an enabled extension shows a starting state, not the install empty state', async () => {
+  // Regression: when the bridge answered before the startup reload finished,
+  // Home showed "No extensions loaded yet" (or looked blank) instead of an
+  // honest "your extensions are starting" state.
+  const enabled = [{ id: 'p1', name: 'FakeExt', internalName: 'fakeprovider', enabled: true, filePath: '/tmp/fakeext.cs3' }];
+  const { window } = await boot({ emptyProviders: true, installedPlugins: enabled });
+  const doc = window.document;
+  assert.equal(doc.querySelector('#home-empty').hidden, true, 'install empty state hidden while extensions start');
+  assert.match(doc.querySelector('#home-body').textContent, /starting/i);
+  assert.equal(doc.querySelector('#home-offline').hidden, true);
+});
+
+test('zero providers with no installed extensions shows the install empty state', async () => {
+  const { window } = await boot({ emptyProviders: true });
+  const doc = window.document;
+  assert.equal(doc.querySelector('#home-empty').hidden, false);
 });
 
 test('bridge-ready after boot fills in the provider list and Home without navigation', async () => {

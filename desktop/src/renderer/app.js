@@ -659,6 +659,12 @@ async function renderHome(force = false) {
   const body = $('#home-body');
   const empty = $('#home-empty');
   const offline = $('#home-offline');
+  // Every render supersedes any in-flight sweep: the older one goes stale at
+  // its next check and stops touching the DOM. Without this, two overlapping
+  // renders (bridge-ready broadcast landing while the boot render is still
+  // waiting) append their rows on top of each other.
+  state.homeGeneration = (state.homeGeneration || 0) + 1;
+  const bootGeneration = state.homeGeneration;
   body.innerHTML = '';
   body.appendChild(homeLoadingNode()); // shown until skeletons/rows/messages replace it
   state.homeHeroItems = [];
@@ -666,6 +672,7 @@ async function renderHome(force = false) {
   $('#home-hero').hidden = true;
   await refreshBridge();
   await renderContinueBlock($('#home-continue'));
+  if (state.homeGeneration !== bootGeneration) return; // superseded mid-boot — the newer render owns the DOM
 
   // Coming back to Home within a few minutes: put the rows we already built back on the page
   // instead of asking every provider again (this used to take minutes on every visit).
@@ -695,6 +702,21 @@ async function renderHome(force = false) {
   if (!state.bridgeOk || providers.length === 0) {
     body.innerHTML = '';
     const nothingInstalled = state.bridgeOk && state.providers.length === 0;
+    if (nothingInstalled) {
+      // Extensions installed but the bridge hasn't registered them yet (the
+      // startup reload is still running) — show a starting state, not the
+      // install empty-state. The bridge-ready broadcast / the watcher re-renders
+      // this screen once providers register.
+      let enabledInstalled = 0;
+      try {
+        const installed = api.plugins && api.plugins.list ? await api.plugins.list() : [];
+        enabledInstalled = Array.isArray(installed) ? installed.filter((p) => p && p.enabled).length : 0;
+      } catch { enabledInstalled = 0; }
+      if (enabledInstalled > 0) {
+        body.innerHTML = '<div class="loading-line"><div class="spinner"></div> Your extensions are starting…</div>';
+        return;
+      }
+    }
     empty.hidden = !nothingInstalled;
     if (state.bridgeOk && providers.length === 0 && state.providers.length > 0) {
       body.innerHTML = shown.length === 0
@@ -770,10 +792,12 @@ async function renderHome(force = false) {
     await Promise.all(Array.from({ length: Math.min(HOME_CONCURRENCY, queue.length) }, () => worker()));
   } finally {
     dropSkeletons();
-    if (failures.length) renderHomeFailures(body, failures);
-    renderHero();
-    state.homeLoaded = true;
-    if (breakerApi) saveHomeBreaker(breaker);
+    if (!isStale()) {
+      if (failures.length) renderHomeFailures(body, failures);
+      renderHero();
+      state.homeLoaded = true;
+      if (breakerApi) saveHomeBreaker(breaker);
+    }
     if (!isStale() && body.children.length) {
       state.homeSnapshot = {
         at: Date.now(),
@@ -4171,6 +4195,40 @@ function subscribeUpdateEvents() {
 }
 
 /* ═══════════ init ═══════════ */
+/**
+ * The extension bridge is a JVM process that can take seconds to report its
+ * port. Never let the first paint wait on it: render the route (Home paints
+ * its loading state immediately), then refresh the bridge state in the
+ * background. The 'bridge-ready' broadcast fills the screen in once the
+ * startup reload finishes; watchBridgeUntilReady is a backstop so a missed
+ * message can never leave the screen blank — it re-renders as soon as
+ * providers report in.
+ */
+function watchBridgeUntilReady() {
+  let attempts = 0;
+  const MAX_ATTEMPTS = 40; // ~80 s at 2 s intervals, then give up quietly
+  const tick = async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      try {
+        // No enabled extensions — providers will never report in; don't poll for 80 s.
+        const installed = api.plugins && api.plugins.list ? await api.plugins.list() : [];
+        if (!Array.isArray(installed) || !installed.some((p) => p && p.enabled)) return;
+      } catch { /* fall through and keep watching */ }
+    }
+    try {
+      const ok = await refreshBridge();
+      if (ok && state.providers.length > 0) {
+        if (!$('#screen-home').hidden) renderHome(true);
+        else if (!$('#screen-extensions').hidden) renderInstalled();
+        return;
+      }
+    } catch { /* keep watching */ }
+    if (attempts < MAX_ATTEMPTS) setTimeout(tick, 2000);
+  };
+  setTimeout(tick, 2000);
+}
+
 (async function init() {
   if (!api) {
     document.body.innerHTML = '<div class="empty-state"><h2>Preload failed</h2><p>window.cinelab is missing — restart the app.</p></div>';
@@ -4180,7 +4238,6 @@ function subscribeUpdateEvents() {
     await loadSettings();
     applySubtitleStyle(state.settings?.subtitleSize ?? 100, state.settings?.subtitleColor);
   } catch (err) { console.warn('settings load failed', err); }
-  await refreshBridge(); // re-renders the search scope too
   window.addEventListener('hashchange', renderRoute);
 
   // Optional: auto-update extensions on launch
@@ -4196,5 +4253,9 @@ function subscribeUpdateEvents() {
 
   subscribeUpdateEvents();
   syncMaximizeButton();
-  renderRoute(); // renders current hash or defaults to home
+  renderRoute(); // renders current hash or defaults to home — paints immediately
+  // Refresh the bridge pill / search chips behind the first paint; the Home
+  // sweep re-checks the bridge itself and bridge-ready fills the rows in.
+  refreshBridge();
+  watchBridgeUntilReady();
 })();
