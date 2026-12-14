@@ -2010,6 +2010,7 @@ let pendingFallbackResumeMs = null;
 const player = {
   hls: null,
   dash: null,
+  sources: [],
   provider: null,
   detailUrl: null,
   data: null,
@@ -2105,7 +2106,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       toast('No playable streams found on any source.', 'error');
       return;
     }
-    openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList });
+    openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources: session ? session.sources : null });
     // Remember resume info so "continue watching" can find the entry — but don't let
     // that pollute the user's bookmarks: new auto entries are `hidden` (filtered out
     // of the library screen and the My List/In library buttons). An entry that
@@ -2157,7 +2158,7 @@ function handleFatalPlayback() {
   });
 }
 
-function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList }) {
+function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources }) {
   player.provider = provider;
   player.detailUrl = detailUrl;
   player.data = data;
@@ -2177,9 +2178,11 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
     : `${provider}:${detailUrl}`;
   $('#player-title').textContent = player.title;
   $('#player-subtitle').textContent = player.subtitle;
+  player.sources = Array.isArray(sources) && sources.length ? sources.slice() : [];
   $('#player-overlay').hidden = false;
   $('#player-panel').hidden = true;
-  $('#player-source-count').textContent = `${links.length} source${links.length === 1 ? '' : 's'}`;
+  const chipCount = player.sources.length > 1 ? player.sources.length : links.length;
+  $('#player-source-count').textContent = `${chipCount} source${chipCount === 1 ? '' : 's'}`;
   $('#player-panel-toggle').hidden = false;
   $('#pc-engine').textContent = 'Resolving…';
   renderPlayerSources();
@@ -2258,6 +2261,7 @@ function currentSubtitles() { return player.subtitles || []; }
 function renderPlayerSources() {
   const list = $('#player-sources-list');
   list.innerHTML = '';
+  renderPlayerProviders();
   (player.links || []).forEach((link, i) => {
     const btn = el('button', `source-item${player.current === link ? ' active' : ''}`);
     const kind = link.isM3u8 ? 'HLS' : link.isDash ? 'DASH' : (link.type || 'VIDEO');
@@ -2275,6 +2279,102 @@ function renderPlayerSources() {
     btn.innerHTML = `<span class="link-kind">CC</span><span style="min-width:0"><strong>${escapeHtml(sub.lang || 'Subtitle')}</strong><small>${escapeHtml(sub.url || '')}</small></span>`;
     btn.onclick = () => attachSubtitle(sub);
     subList.appendChild(btn);
+  }
+}
+
+/**
+ * "Switch provider" group inside the player panel. Search shows an "N sources"
+ * chip for titles carried by several providers; the player panel used to list
+ * only the current provider's own links, so the two counts never matched.
+ * Every source from the originating (unified) card is listed here; switching
+ * re-resolves links on that provider and swaps the stream in place, keeping
+ * the same position.
+ */
+function renderPlayerProviders() {
+  const oldHead = $('#player-providers-head');
+  if (oldHead) oldHead.remove();
+  const oldList = $('#player-providers-list');
+  if (oldList) oldList.remove();
+  const sources = player.sources || [];
+  if (sources.length <= 1) return;
+  const head = el('div', 'panel-head', 'Switch provider');
+  head.id = 'player-providers-head';
+  const list = el('div', 'panel-list');
+  list.id = 'player-providers-list';
+  for (const source of sources) {
+    const current = source.apiName === player.provider;
+    const btn = el('button', `source-item${current ? ' active' : ''}`);
+    btn.disabled = current;
+    const label = providerDisplayName(source.apiName);
+    const meta = [
+      source.quality ? `${source.quality}p` : null,
+      source.year != null ? String(source.year) : null,
+      source.name || null,
+    ].filter(Boolean).join(' · ');
+    btn.innerHTML = `<span class="link-kind">${escapeHtml((source.apiName || '?').slice(0, 4).toUpperCase())}</span>`
+      + `<span style="min-width:0"><strong>${escapeHtml(label)}</strong><small>${escapeHtml(meta)}</small></span>`;
+    btn.onclick = () => switchPlayerProvider(source);
+    list.appendChild(btn);
+  }
+  const subsHead = $('#player-subs-head');
+  subsHead.before(head, list);
+}
+
+async function switchPlayerProvider(target) {
+  if (!target || !target.apiName || target.apiName === player.provider) return;
+  saveProgressNow(); // persist position under the OUTGOING provider's key before it changes
+  const resumeMs = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime * 1000) : 0;
+  toast(`Switching to ${providerDisplayName(target.apiName)}…`, 'info');
+  try {
+    const d = await api.bridge.load(target.apiName, target.url);
+    if (!d) throw new Error('No data from that source');
+    const kind = d.kind || 'unknown';
+    const isEp = kind === 'anime' || kind === 'tvseries';
+    let links, subtitles, data, progressKey, episode = null, episodeList = [];
+    if (isEp) {
+      const flat = flattenEpisodes(d).flatMap((g) => g.episodes);
+      if (!flat.length) throw new Error('No episodes on that source');
+      const want = player.episode;
+      const ep = want
+        ? (flat.find((e) => (e.season ?? 1) === (want.season ?? 1) && (e.episode ?? 0) === (want.episode ?? 0)) || flat[0])
+        : flat[0];
+      const res = await api.bridge.loadLinks(target.apiName, ep.data, ep.episode != null ? String(ep.episode) : null);
+      links = (res && res.links) || [];
+      subtitles = (res && res.subtitles) || [];
+      episode = ep; episodeList = flat; data = ep.data;
+      progressKey = `${target.apiName}:${target.url}::${ep.season ?? 1}::${ep.episode ?? 0}`;
+      player.title = d.name || player.title;
+      player.subtitle = `${episodeSummary(ep)}${ep.name ? ` · ${ep.name}` : ''}`;
+      $('#player-title').textContent = player.title;
+      $('#player-subtitle').textContent = player.subtitle;
+    } else {
+      data = kind === 'torrent' ? (d.magnet || d.torrent) : d.dataUrl;
+      if (!data) throw new Error('No playable data on that source');
+      const res = await api.bridge.loadLinks(target.apiName, data, null);
+      links = (res && res.links) || [];
+      subtitles = (res && res.subtitles) || [];
+      progressKey = `${target.apiName}:${target.url}`;
+    }
+    if (!links.length) throw new Error('No playable links on that source');
+    if (player.hls) { player.hls.destroy(); player.hls = null; }
+    if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+    player.provider = target.apiName;
+    player.detailUrl = target.url;
+    player.data = data;
+    player.episode = episode;
+    player.episodeList = episodeList;
+    player.links = links;
+    player.subtitles = subtitles;
+    player.progressKey = progressKey;
+    player.current = null;
+    if (resumeMs > 20000) pendingFallbackResumeMs = resumeMs; // one-shot hand-off, same mechanism as fatal fallback
+    const chipCount = player.sources.length > 1 ? player.sources.length : links.length;
+    $('#player-source-count').textContent = `${chipCount} source${chipCount === 1 ? '' : 's'}`;
+    attachSource(bestLink(links, state.settings?.defaultQuality));
+    renderPlayerSources();
+    refreshLibraryButton();
+  } catch (err) {
+    toast(`Couldn’t switch source: ${err.message || err}`, 'error');
   }
 }
 

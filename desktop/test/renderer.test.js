@@ -552,6 +552,43 @@ test('playing a manually bookmarked title does not downgrade it to hidden', asyn
   assert.equal(entry.hidden, false, 'manual bookmark stays visible after Play');
 });
 
+test('player panel lists every provider from the unified card and switches streams in place', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true });
+  const doc = window.document;
+  const originalSearch = fake.api.bridge.search;
+  fake.api.bridge.search = async (query, provider) => ({
+    provider, query, page: 1, hasNext: false,
+    items: [{ name: 'Moonrise Kingdom', url: `https://example.com/moonrise-${provider}`, type: 'Movie', posterUrl: null, year: 2012 }],
+  });
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'moonrise';
+  doc.querySelector('#search-go').click();
+  await flush();
+  doc.querySelector('#search-results .poster-card').click();
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playBtn, 'play button exists');
+  playBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false);
+  assert.equal(fake.calls.loadLinks, 1, 'one link resolution from detail');
+  const chip = doc.querySelector('#player-source-count');
+  assert.equal(chip.textContent, '2 sources', 'chip matches the search-card source count');
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const providerButtons = [...doc.querySelectorAll('#player-providers-list .source-item')];
+  assert.equal(providerButtons.length, 2, 'both providers are listed');
+  const target = providerButtons.find((b) => !b.disabled);
+  assert.ok(target, 'the sibling provider is selectable');
+  target.click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'stays in the player');
+  assert.equal(fake.calls.loadLinks, 2, 'links re-resolved on the sibling provider');
+  fake.api.bridge.search = originalSearch;
+});
+
 test('library empty state and settings render', async () => {
   const { window } = await boot();
   const doc = window.document;
