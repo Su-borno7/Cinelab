@@ -33,9 +33,11 @@ import java.io.File
  * names. Only two shapes are touched:
  *
  *   `*_impl`        → `*-impl`       (fixed intrinsics, incl. `$default` stubs and `$$inlined$…` tails)
- *   `*_<7 alnum>`   → `*-<hash>`     (Kotlin value-class mangling, same tails)
+ *   `*_<7 b64>`     → `*-<hash>`     (Kotlin value-class mangling, same tails — only when the 7
+ *                                    characters mix upper case with lower case/digits, e.g. PZfE49U;
+ *                                    plain words like `default_headers` are left alone)
  *
- * Everything else (plain Java methods, snake_case Kotlin, `$inlined$…` lambdas)
+ * Everything else (plain Java methods, snake_case Kotlin, `$inlined$…` lambdas, ALL_CAPS constants)
  * is left alone. Renames are applied uniformly to declarations and references,
  * so the jar stays self-consistent; references back into the real stdlib now
  * resolve because the dashed names match what Kotlin emits.
@@ -52,8 +54,17 @@ object NameDesanitizer {
 
     /** Inverse of the dex2jar `-` → `_` rule for a member or simple name. */
     fun desanitize(name: String): String =
-        name.replace(HASH) { m -> "-${m.groupValues[1]}${m.groupValues[2]}" }
-            .replace(INTRINSIC) { m -> "-impl${m.groupValues[1]}" }
+        name.replace(HASH) { m ->
+            // A Kotlin mangling hash is 7 base64 characters and (almost) always mixes upper and
+            // lower case or digits (PZfE49U). Plain words (`default_headers`, `extract_quality`)
+            // and constants (`MODE_PRIVATE`) also end in `_` + 7 letters; renaming those would
+            // break references into the JDK, the Android shim or the CloudStream library.
+            val hash = m.groupValues[1]
+            if (looksLikeMangleHash(hash)) "-$hash${m.groupValues[2]}" else m.value
+        }.replace(INTRINSIC) { m -> "-impl${m.groupValues[1]}" }
+
+    private fun looksLikeMangleHash(hash: String): Boolean =
+        hash.any { it.isUpperCase() } && hash.any { it.isLowerCase() || it.isDigit() }
 
     /** Desanitise an internal type name, keeping `/` separated segments. */
     fun desanitizeInternal(name: String): String =

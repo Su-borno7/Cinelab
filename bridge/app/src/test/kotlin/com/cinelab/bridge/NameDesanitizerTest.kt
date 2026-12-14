@@ -111,7 +111,11 @@ class NameDesanitizerTest {
             "foo_PZfE49U\$default" to "foo-PZfE49U\$default",
             "foo_JkvqDOU\$\$inlined\$runCatching\$lambda\$1" to "foo-JkvqDOU\$\$inlined\$runCatching\$lambda\$1",
             "ordinary_name" to "ordinary_name",
-            "a_bcdefgh" to "a-bcdefgh",       // 7 alnum — treated as a mangling (consistent for decls and refs)
+            "a_bcdefgh" to "a_bcdefgh",       // 7 lower-case letters: an ordinary word, not a hash
+            "default_headers" to "default_headers",
+            "extract_quality" to "extract_quality",
+            "MODE_PRIVATE" to "MODE_PRIVATE",   // constants are never mangled
+            "foo_aB3dE5g" to "foo-aB3dE5g",
             "snake_case_id_ok" to "snake_case_id_ok",
             "run" to "run",
             "getValue_impl" to "getValue-impl",
