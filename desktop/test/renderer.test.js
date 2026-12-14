@@ -589,6 +589,24 @@ test('player panel lists every provider from the unified card and switches strea
   fake.api.bridge.search = originalSearch;
 });
 
+test('subtitle converter turns SRT into WebVTT and strips ASS override tags', async () => {
+  const { window } = await boot();
+  const { toWebVtt } = window.CinelabSubtitle;
+  const srt = '1\n00:00:01,500 --> 00:00:04,000\nHello, world.\n\n2\n00:00:05,000 --> 00:00:07,250\nSecond line\nspanning\n';
+  const vtt = toWebVtt(srt);
+  assert.match(vtt, /^WEBVTT/);
+  assert.match(vtt, /00:00:01\.500 --> 00:00:04\.000/);
+  assert.match(vtt, /Hello, world\./);
+  assert.match(vtt, /Second line\nspanning/);
+  const ass = '[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:02.50,0:00:05.75,Default,,0,0,0,,{\\an8}Hi there, world\\Nline two\n';
+  const assVtt = toWebVtt(ass);
+  assert.match(assVtt, /^WEBVTT/);
+  assert.match(assVtt, /00:00:02\.500 --> 00:00:05\.750/);
+  assert.match(assVtt, /Hi there, world\nline two/);
+  assert.doesNotMatch(assVtt, /\{/);
+  assert.equal(toWebVtt(''), null);
+});
+
 test('library empty state and settings render', async () => {
   const { window } = await boot();
   const doc = window.document;
