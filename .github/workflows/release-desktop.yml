@@ -207,7 +207,26 @@ jobs:
 
       - name: Run renderer smoke tests
         working-directory: desktop
-        run: npm test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee "$RUNNER_TEMP/desktop-test.log"
+      # Surface the failing test names as annotations (the raw log is not readable from outside)
+      - name: Annotate test failures from log
+        if: failure()
+        continue-on-error: true
+        shell: bash
+        run: |
+          LOG="$RUNNER_TEMP/desktop-test.log"
+          if [ -f "$LOG" ]; then
+            grep -E '^not ok [0-9]+' "$LOG" | head -40 | while IFS= read -r line || [ -n "$line" ]; do
+              printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g' | cut -c1-2000)"
+            done
+            sed -n '/^not ok/,+14p' "$LOG" | tail -n +2 | grep -E 'error:|location:|stack:' | head -30 | while IFS= read -r line || [ -n "$line" ]; do
+              printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g' | cut -c1-2000)"
+            done
+            exit 0
+          fi
 
       - name: Install libfuse2 (AppImage runtime dependency)
         if: matrix.name == 'linux'
