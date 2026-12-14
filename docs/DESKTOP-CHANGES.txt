@@ -3,6 +3,17 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — CSP allows blob: media/workers (Dec 14, 2026)
+───────────────────────────────────────────────────────────
+[F] HLS.JS/DASH playback blocked by Content-Security-Policy: media-src was
+    'self' http://127.0.0.1:* with no blob: — hls.js/dash.js attach MediaSource
+    (video.src becomes a blob: URL) and hls.js spawns its transmuxing worker
+    from a blob: URL, both blocked by CSP. Symptom: HLS sources show ENGINE
+    HLS.JS, black video, 0:00 / 0:00, no seek. media-src now includes blob:,
+    worker-src 'self' blob: added. (Externally reported at an arena.site
+    "Cinelab desktop bug report" page; verified against the repo CSP directly —
+    not taken on trust.)
+
 DESKTOP 1.0.22 — subtitles persist, MKV duration/seek (Dec 14, 2026)
 ────────────────────────────────────────────────────────────────
 [F] MKV seek bar dead and "0:00 / 0:00" persisted after 1.0.19: TWO defects in
