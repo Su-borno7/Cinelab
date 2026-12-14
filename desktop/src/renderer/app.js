@@ -2221,7 +2221,7 @@ async function restartTranscodeAt(absSec) {
   $$('track', video).forEach((t) => t.remove());
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
-  player.transcode = { offsetSec: offset, durationSec: probed || keep || null };
+  player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
   renderAudioTrackButton();
   video.removeAttribute('src');
   video.load();
@@ -3051,7 +3051,7 @@ video.addEventListener('ended', () => {
   scrobbleCurrent();
   if (state.settings?.autoplayNext && player.episode) playNextEpisode(true);
 });
-video.addEventListener('timeupdate', () => {
+function updateTimeHud() {
   const absDur = absoluteDurationSec();
   const dur = Number.isFinite(absDur) && absDur > 0 ? absDur : 0;
   const cur = absoluteCurrentSec();
@@ -3061,7 +3061,16 @@ video.addEventListener('timeupdate', () => {
     const frac = Math.min(1, cur / dur);
     $('#seek-fill').style.width = `${frac * 100}%`;
     $('#seek-knob').style.left = `${frac * 100}%`;
+  } else if (seek) {
+    // Unknown duration (live playlist / unparsed fMP4): keep the knob at 0 and the
+    // track showing the buffered span — seeking needs the duration, so it stays off.
+    $('#seek-fill').style.width = '0%';
+    $('#seek-knob').style.left = '0%';
   }
+}
+
+video.addEventListener('timeupdate', () => {
+  updateTimeHud();
   const now = Date.now();
   if (now - (player.lastSave || 0) > 5000) { player.lastSave = now; saveProgressNow(); }
   if (state.settings?.skipIntroOutro && player.skipSegments.length) updateSkipUi();
@@ -3124,12 +3133,17 @@ document.addEventListener('keydown', (e) => {
 async function refreshLibraryButton() {
   const btn = $('#pc-library');
   const key = `${player.provider}:${player.detailUrl}`;
-  const list = await api.library.list();
-  rememberLibraryList(list);
-  const entry = list.find((e) => e.key === key && !e.hidden);
-  setMembership(key, !!entry);
-  btn.classList.toggle('active', !!entry);
-  player.inLibrary = !!entry;
+  try {
+    const list = await api.library.list();
+    rememberLibraryList(list);
+    const entry = list.find((e) => e.key === key && !e.hidden);
+    setMembership(key, !!entry);
+    btn.classList.toggle('active', !!entry);
+    btn.setAttribute('aria-pressed', entry ? 'true' : 'false');
+    player.inLibrary = !!entry;
+  } catch {
+    btn.setAttribute('aria-pressed', 'false');
+  }
 }
 $('#pc-library').addEventListener('click', async () => {
   const key = `${player.provider}:${player.detailUrl}`;
@@ -3137,6 +3151,7 @@ $('#pc-library').addEventListener('click', async () => {
   player.inLibrary = target; // optimistic
   setMembership(key, target);
   $('#pc-library').classList.toggle('active', target);
+  $('#pc-library').setAttribute('aria-pressed', target ? 'true' : 'false');
   try {
     if (!target) {
       await api.library.remove(key);
@@ -3149,6 +3164,7 @@ $('#pc-library').addEventListener('click', async () => {
     player.inLibrary = !target;
     setMembership(key, !target);
     $('#pc-library').classList.toggle('active', !target);
+    $('#pc-library').setAttribute('aria-pressed', !target ? 'true' : 'false');
     toast('Library unavailable', 'error');
   }
 });
@@ -4275,6 +4291,24 @@ function subscribeUpdateEvents() {
   }
 }
 
+/** ffmpeg prints `Duration: HH:MM:SS.ss` on its stderr banner — the main process parses it
+ *  and forwards it here. It is the only reliable duration for MKV/fMP4 streams whose probe
+ *  came back without one, and it is what makes the seek bar work for transcoded videos. */
+function subscribeTranscodeDuration() {
+  try {
+    if (typeof api.onTranscodeDuration !== 'function') return;
+    api.onTranscodeDuration((payload) => {
+      const url = payload && payload.url;
+      const durationSec = payload && Number(payload.durationSec);
+      if (!url || !Number.isFinite(durationSec) || durationSec <= 0) return;
+      if (player.transcode && player.transcode.url === url && player.transcode.durationSec !== durationSec) {
+        player.transcode.durationSec = durationSec;
+        updateTimeHud();
+      }
+    });
+  } catch { /* optional */ }
+}
+
 /* ═══════════ init ═══════════ */
 /**
  * The extension bridge is a JVM process that can take seconds to report its
@@ -4333,6 +4367,7 @@ function watchBridgeUntilReady() {
   }
 
   subscribeUpdateEvents();
+  subscribeTranscodeDuration();
   syncMaximizeButton();
   renderRoute(); // renders current hash or defaults to home — paints immediately
   // Refresh the bridge pill / search chips behind the first paint; the Home

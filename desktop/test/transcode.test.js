@@ -13,7 +13,7 @@ const { Readable } = require('stream');
 const transcode = require('../src/main/transcode');
 const { MediaProxy } = require('../src/main/proxy');
 
-test('buildFfmpegArgs: h264 copy + AAC encode, fast -ss before -i, no -ss at zero', () => {
+test('buildFfmpegArgs: -ss restarts re-encode video (seek keeps A/V aligned), no -ss at zero', () => {
   const args = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', headers: { Referer: 'https://ex.com/' }, ss: 95 });
   const i = args.indexOf('-i');
   const ss = args.indexOf('-ss');
@@ -22,7 +22,8 @@ test('buildFfmpegArgs: h264 copy + AAC encode, fast -ss before -i, no -ss at zer
   assert.deepEqual(args.slice(i, i + 2), ['-i', 'https://ex.com/v.mkv']);
   assert.ok(args.includes('aac'), 'audio encoded to AAC');
   const cv = args.indexOf('-c:v');
-  assert.equal(args[cv + 1], 'copy', 'video copied, not re-encoded');
+  assert.equal(args[cv + 1], 'libx264', 'video re-encoded on seek restarts: -c:v copy starts at the prior keyframe while audio starts sample-accurately at -ss (A/V desync)');
+  assert.ok(!args.includes('copy'), 'video is not copied on seek restarts');
   assert.ok(args.join(' ').includes('frag_keyframe'), 'fragmented MP4 output');
   assert.equal(args[args.length - 1], 'pipe:1');
   const headersAt = args.indexOf('-headers');
@@ -178,6 +179,26 @@ test('/transcode: a=1&venc=1 select the second audio track and re-encode video',
   assert.match(args, /0:a:1\?/, 'ffmpeg maps the second audio stream');
   assert.match(args, /libx264/, 'ffmpeg re-encodes the video');
   assert.doesNotMatch(args, /-c:v copy/, 'video is not copied');
+});
+
+test('/transcode: ffmpeg stderr banner reports the stream duration (once)', async (t) => {
+  const payload = Buffer.from('FAKEMP4DATA');
+  const { spawnImpl } = fakeSpawn({ chunks: [payload], stderr: 'Input #0, matroska, from URL:\n  Duration: 01:23:45.67, start: 0.000000, bitrate: 500 kb/s\n' });
+  const seen = [];
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onDuration: (url, dur) => seen.push([url, dur]) });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  assert.deepEqual(seen, [['https://ex.com/a.mkv', 1 * 3600 + 23 * 60 + 45.67]]);
+});
+
+test('parseFfmpegDuration: pulls HH:MM:SS.ss from the banner, rejects junk', () => {
+  assert.equal(transcode.parseFfmpegDuration('  Duration: 00:00:06.40, start: 0.000000'), 6.4);
+  assert.equal(transcode.parseFfmpegDuration('Duration: 02:15:42.00'), 2 * 3600 + 15 * 60 + 42);
+  assert.equal(transcode.parseFfmpegDuration('no duration here'), null);
 });
 
 test('/transcode: ffmpeg producing nothing yields 502', async (t) => {

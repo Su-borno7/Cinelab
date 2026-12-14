@@ -60,8 +60,13 @@ function inputArgs(url, headers = {}) {
 }
 
 /**
- * Remux to fragmented MP4 with AAC audio, copying video when possible.
+ * Remux to fragmented MP4 with AAC audio.
  * `-ss` before `-i` = fast seek (keyframe-aligned by the streamer).
+ *
+ * Seek restarts (ss > 0) ALWAYS re-encode the video: with `-c:v copy` the video starts at the
+ * keyframe at/ before `-ss` while the audio starts sample-accurately at `-ss` — the two would
+ * be minutes apart on long-GOP rips (the "audio and video get unmatched" bug). Initial play
+ * (ss = 0) stays stream-copy; seeks pay for a veryfast h264 re-encode to stay in sync.
  */
 function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo = false } = {}) {
   const args = ['-hide_banner', '-loglevel', 'warning', '-nostdin'];
@@ -71,7 +76,7 @@ function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo =
   const audio = Number.isInteger(audioIndex) && audioIndex >= 0 && audioIndex <= 15 ? audioIndex : 0;
   args.push('-i', String(url));
   args.push('-map', '0:v:0', '-map', `0:a:${audio}?`);
-  if (reEncodeVideo) {
+  if (reEncodeVideo || offset > 0) {
     // HEVC/10-bit/MPEG-4-class video: Chromium shows a black frame for these even after a
     // remux, so re-encode (the BtbN GPL build ships libx264). ~2-4× realtime on a modern CPU.
     args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p');
@@ -226,6 +231,20 @@ function probeRemote(ffprobePath, { url, headers, timeoutMs = 20000, spawnImpl =
   });
 }
 
+/**
+ * Pull `HH:MM:SS.ss` out of ffmpeg's stderr banner (`Duration: 01:23:45.67, start: …`).
+ * Returns null when absent/unparseable — callers treat the duration as unknown.
+ */
+function parseFfmpegDuration(text) {
+  const m = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/.exec(String(text || ''));
+  if (!m) return null;
+  const hours = Number(m[1]);
+  const minutes = Number(m[2]);
+  const seconds = Number(m[3]);
+  if (![hours, minutes, seconds].every(Number.isFinite)) return null;
+  return hours * 3600 + minutes * 60 + seconds;
+}
+
 module.exports = {
   UNSUPPORTED_AUDIO,
   UNSUPPORTED_CONTAINER,
@@ -233,6 +252,7 @@ module.exports = {
   isUnsupportedVideo,
   inputArgs,
   buildFfmpegArgs,
+  parseFfmpegDuration,
   buildFfprobeArgs,
   parseProbeJson,
   isUnsupportedAudio,

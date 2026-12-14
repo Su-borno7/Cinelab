@@ -28,7 +28,7 @@
 const http = require('http');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { buildFfmpegArgs } = require('./transcode');
+const { buildFfmpegArgs, parseFfmpegDuration } = require('./transcode');
 
 const HEADER_TIMEOUT_MS = 15000;
 const MAX_TRANSCODES = 3;
@@ -78,6 +78,10 @@ class MediaProxy {
     // { ffmpegPath, spawnImpl? } — ffmpegPath null/'' → /transcode answers 503.
     this.transcode = options.transcode && options.transcode.ffmpegPath ? options.transcode : null;
     this.activeTranscodes = 0; // each one is a full ffmpeg process
+    // Fired once per transcode as soon as ffmpeg prints its input banner
+    // ("Duration: HH:MM:SS.ss"), so the renderer can draw a real seek bar for
+    // sources whose duration it cannot get any other way (piped fMP4, event HLS).
+    this.onDuration = typeof options.onDuration === 'function' ? options.onDuration : null;
   }
 
   /** URL for the /transcode route (same token gate as /media). */
@@ -205,7 +209,17 @@ class MediaProxy {
     child.on('close', release);
     child.on('error', release);
     let stderrTail = '';
-    child.stderr && child.stderr.on('data', (d) => { stderrTail = (stderrTail + d).slice(-2000); });
+    let durationReported = false;
+    child.stderr && child.stderr.on('data', (d) => {
+      stderrTail = (stderrTail + d).slice(-2000);
+      if (!durationReported && this.onDuration) {
+        const durationSec = parseFfmpegDuration(d);
+        if (durationSec !== null && durationSec > 0) {
+          durationReported = true;
+          try { this.onDuration(target, durationSec); } catch { /* telemetry must never kill playback */ }
+        }
+      }
+    });
     // The client going away (closing the player, seeking via restart) kills ffmpeg.
     res.on('close', () => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
 

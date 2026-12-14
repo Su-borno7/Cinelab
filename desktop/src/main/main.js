@@ -603,10 +603,14 @@ app.whenReady().then(async () => {
   });
 
   resolveTranscode();
-  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg } });
+  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration });
   await proxy.start();
   transcodeAvailable().catch(() => {}); // log-and-cache in the background
 
+  const broadcastTranscodeDuration = (url, durationSec) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try { mainWindow.webContents.send('transcode:duration', { url, durationSec }); } catch { /* window gone */ }
+  };
   bridge = new Bridge({
     resourcesPath: isDev ? __dirname : process.resourcesPath,
     devBridgeDir: isDev ? process.env.CINELAB_BRIDGE_DIR || null : null,

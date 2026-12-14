@@ -1,7 +1,26 @@
 ================================================================================
   CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.17, + unreleased)
+  …+ unreleased player fixes after 1.0.19: A/V desync on seek, MKV seek/duration,
+    in-player bookmark button feedback
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
+
+UNRELEASED — post-1.0.19 player bug reports (Dec 14, 2026)
+─────────────────────────────────────────────────────────
+[F] A/V desync on MKV/HEVC transcode seeks: -ss restarts used to stream-copy
+    the video, which starts at the keyframe at/ before -ss while the AAC-encoded
+    audio starts sample-accurately at -ss — the picture ran ahead of the sound.
+    Seek restarts now re-encode the video (libx264 veryfast, crf 23, yuv420p) so
+    both tracks land on the same timeline; initial playback still stream-copies.
+[F] MKV/fMP4 streams with no probeable duration showed "0:00 / 0:00" and a dead
+    seek bar. The proxy now parses ffmpeg's "Duration: HH:MM:SS.ss" banner from
+    stderr and pushes it to the renderer (new "transcode:duration" IPC); the
+    time HUD, the seek fill and click-to-seek all pick it up.
+[F] In-player "Add to bookmarks" (#pc-library) had no pressed-state rendering —
+    the .active class was toggled but no CSS rule existed, so the tap looked
+    like nothing happened. .pbtn.active now lights the button and fills the
+    bookmark glyph; the button carries aria-pressed; refreshLibraryButton no
+    longer leaks unhandled rejections when the library store is unavailable.
 
 Legend: [F] = bug fix   [U] = upgrade / new feature
 

@@ -757,3 +757,9 @@ input, select, textarea { font-family: inherit; }
 .pc-audio-item small { margin-left: auto; color: rgba(255, 255, 255, .5); font-size: 9.5px; letter-spacing: .8px; }
 .pc-audio-item:hover { background: rgba(255, 255, 255, .06); }
 .pc-audio-item.on { border-color: rgba(229, 9, 20, .5); background: var(--accent-soft); }
+
+/* In-player bookmark (library) toggle — the icon is a stroked bookmark outline;
+   fill it solid and tint it when the title is in the library so the pressed
+   state is obvious (it used to toggle a class with no rule behind it). */
+.pbtn.active { background: rgba(229, 9, 20, .22); color: var(--accent); }
+#pc-library.active svg path { fill: currentColor; }
