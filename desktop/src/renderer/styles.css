@@ -763,3 +763,7 @@ input, select, textarea { font-family: inherit; }
    state is obvious (it used to toggle a class with no rule behind it). */
 .pbtn.active { background: rgba(229, 9, 20, .22); color: var(--accent); }
 #pc-library.active svg path { fill: currentColor; }
+
+/* in-player buffering/loading spinner (pointer-events none so the HUD stays clickable) */
+.player-loading { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none; }
+.spinner-large { width: 46px; height: 46px; border-width: 3px; }

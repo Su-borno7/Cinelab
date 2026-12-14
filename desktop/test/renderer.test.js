@@ -967,12 +967,10 @@ test('fatal playback error resumes at the captured position on the fallback sour
   // fatal engine failure — jsdom has no Hls/dash.js, so the native path fires
   video.dispatchEvent(new window.Event('error'));
   await flush();
-  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player closed after fatal error');
-  // the detail screen reloaded on the fallback source; press Play again
-  const retryPlay = playButton();
-  assert.ok(retryPlay, 'fallback detail view renders its own Play button');
-  retryPlay.click();
-  await flush();
+  // the player stays open and redirects in place to the better/working source,
+  // resuming at the captured position — no trip back to the detail screen
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player stays open during the in-player redirect');
+  assert.equal(fake.calls.loadLinks, 2, 'links re-resolved on the fallback provider');
   video.dispatchEvent(new window.Event('loadedmetadata'));
   assert.equal(Math.round(video.currentTime), 95, 'resumed at the captured fatal-error position, not at 0');
   fake.api.bridge.search = originalSearch;

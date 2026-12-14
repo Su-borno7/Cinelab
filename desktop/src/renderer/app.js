@@ -2129,6 +2129,37 @@ video.addEventListener('error', () => {
   handleFatalPlayback();
 });
 
+/* ── buffering spinner + stall watchdog ──────────────────────────────────
+   The spinner shows whenever playback wants data that has not arrived yet
+   (first load, buffer dip, source swap, transcode restart) and hides the
+   moment a frame is playing. The stall watchdog catches the case where no
+   frame EVER arrives (black screen, dead stream) and hands off to the
+   source-redirect path instead of leaving the user staring at black. */
+const playerLoadingEl = $('#player-loading');
+let stallWatchdog = null;
+function setPlayerLoading(on) {
+  if (playerLoadingEl) playerLoadingEl.hidden = !on;
+}
+function armStallWatchdog() {
+  clearStallWatchdog();
+  stallWatchdog = setTimeout(() => {
+    if ($('#player-overlay').hidden || video.ended || video.paused) return;
+    if (video.readyState < 2) handleFatalPlayback(); // playback wanted, nothing decoded — the source is dead
+  }, 30000);
+}
+function clearStallWatchdog() {
+  if (stallWatchdog) { clearTimeout(stallWatchdog); stallWatchdog = null; }
+}
+video.addEventListener('play', () => { setPlayerLoading(true); armStallWatchdog(); });
+video.addEventListener('playing', () => { setPlayerLoading(false); clearStallWatchdog(); });
+video.addEventListener('canplay', () => setPlayerLoading(false));
+video.addEventListener('waiting', () => setPlayerLoading(true));
+video.addEventListener('stalled', () => setPlayerLoading(true));
+video.addEventListener('seeking', () => setPlayerLoading(true));
+video.addEventListener('seeked', () => { if (!video.paused && video.readyState >= 2) setPlayerLoading(false); });
+video.addEventListener('pause', () => { setPlayerLoading(false); clearStallWatchdog(); });
+video.addEventListener('ended', () => { setPlayerLoading(false); clearStallWatchdog(); });
+
 /* ── ffmpeg transcode sidecar ───────────────────────────────────────────
  * Chromium cannot demux MKV/AVI/TS containers and cannot decode AC3/E-AC3/DTS
  * audio — BDIX sources are exactly that, and the symptom is a silent picture
@@ -2211,10 +2242,12 @@ function seekToAbsolute(absSec) {
 async function restartTranscodeAt(absSec) {
   const link = player.current;
   if (!link) return;
+  setPlayerLoading(true);
+  armStallWatchdog();
   const offset = Math.max(0, Math.floor(Number(absSec) || 0));
   let url = null;
   try { url = await api.transcodeUrl(link.url, playerHeaders(link), offset, { audioIndex: player.audioIndex || 0, reEncodeVideo: player.reEncodeVideo }); }
-  catch (err) { toast(`Audio transcoder unavailable: ${err && err.message ? err.message : err}`, 'error', 5000); return; }
+  catch (err) { setPlayerLoading(false); clearStallWatchdog(); toast(`Audio transcoder unavailable: ${err && err.message ? err.message : err}`, 'error', 5000); return; }
   const wasPaused = video.paused;
   if (player.hls) { player.hls.destroy(); player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
@@ -2230,8 +2263,8 @@ async function restartTranscodeAt(absSec) {
   silenceWatchReset();
   ensureAudioProbe().catch(() => { /* analyser optional */ });
   renderPlayerSources();
-  if (wasPaused) return; // user had paused — arm the new position but don't force play
-  video.play().catch(() => {});
+  if (wasPaused) { setPlayerLoading(false); return; } // user had paused — arm the new position but don't force play
+  video.play().catch(() => setPlayerLoading(false));
 }
 
 function audioTrackLabel(track, i) {
@@ -2331,7 +2364,13 @@ async function playEpisode(provider, url, d, ep, button) {
 async function startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList }) {
   if (button) { button.disabled = true; }
   toast('Resolving stream…', 'info', 2500);
-  const session = state.detailSessions.get(detailUrl) || null;
+  let session = state.detailSessions.get(detailUrl) || null;
+  if (!session) {
+    const siblings = entry && Array.isArray(entry._sources) && entry._sources.length ? entry._sources.slice() : null;
+    const sources = siblings || [{ apiName: provider, url: detailUrl, name: title || '', quality: null }];
+    session = { title: title || '', sources, tried: new Set(), pickedSource: null };
+    rememberDetailSession(session);
+  }
   const noteFailureAndSwitch = async (failedProvider) => {
     try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
     if (!session) return false;
@@ -2375,7 +2414,61 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
  * Fires at most once per player session; a manual source pick earlier in the
  * attempt does not protect a failing source — it counts as tried too.
  */
-function handleFatalPlayback() {
+/**
+ * Automatic redirect to a better/working source, staying inside the player.
+ * The failed provider is marked tried, the next-ranked source for the title is
+ * re-resolved in place (same title, same position) via the same machinery as
+ * the manual "Switch provider" panel. Returns true when a redirect started;
+ * the caller falls back to the detail-screen path when this returns false.
+ */
+async function tryRedirectToBetterSource(failedProvider, detailUrl, resumeMs) {
+  let session = state.detailSessions.get(detailUrl) || null;
+  if (!session || !Array.isArray(session.sources) || session.sources.length < 2) {
+    // Shelf/library plays may not have a session — synthesize one from the sources the card carried.
+    const siblings = player.sources && player.sources.length
+      ? player.sources
+      : (player.data && Array.isArray(player.data._sources) ? player.data._sources : null);
+    if (!siblings || siblings.length < 2) return false;
+    session = { title: player.title || '', sources: siblings.slice(), tried: new Set([failedProvider]), pickedSource: null };
+    rememberDetailSession(session);
+  } else {
+    session.tried = new Set([...(session.tried || []), failedProvider]);
+  }
+  const cacheKey = window.CinelabUnify ? window.CinelabUnify.cacheKeyOf(session.title || detailUrl) : String(detailUrl);
+  let health = {}; let lastWorking = {};
+  try {
+    const all = api.sourceHealth ? await api.sourceHealth.getAll() : null;
+    health = all?.health || {};
+    lastWorking = all?.lastWorking || {};
+  } catch { /* keep first-seen order */ }
+  const ranked = window.CinelabSourceHealth
+    ? window.CinelabSourceHealth.rankSources(session.sources, cacheKey, health, lastWorking)
+    : session.sources.slice();
+  const priorTried = new Set(session.tried);
+  priorTried.delete(failedProvider); // nextSource excludes the failed one explicitly
+  const next = window.CinelabSourceFallback && typeof window.CinelabSourceFallback.nextSource === 'function'
+    ? window.CinelabSourceFallback.nextSource(ranked, failedProvider, priorTried)
+    : ranked.find((s) => s.apiName !== failedProvider && !(session.tried || new Set()).has(s.apiName));
+  if (!next) return false;
+  session.pickedSource = null; // the manual pick just failed — outrank nothing
+  session.fallbackTo = null;
+  const target = { apiName: next.apiName, url: next.url, quality: next.quality, year: next.year, name: next.name };
+  pendingFallbackResumeMs = resumeMs > 20000 ? resumeMs : 0; // one-shot; 0 → attachSource uses normal resume rules
+  try {
+    const switched = await switchPlayerProvider(target);
+    if (switched) {
+      toast(`Playing from ${providerDisplayName(target.apiName)}`, 'success');
+      return true;
+    }
+    session.tried = new Set([...(session.tried || []), target.apiName]); // don't re-pick a source we just failed on
+    return false; // switchPlayerProvider toasts its own reason; caller falls back to the detail-screen path
+  } catch (err) {
+    console.warn('in-player redirect failed', err);
+    return false;
+  }
+}
+
+async function handleFatalPlayback() {
   if ($('#player-overlay').hidden || player.failureHandled) return;
   player.failureHandled = true;
   // Capture the position before closePlayer() tears the <video> down — the
@@ -2392,11 +2485,20 @@ function handleFatalPlayback() {
   }
   const failedProvider = player.provider;
   const detailUrl = player.detailUrl;
+  const redirectResumeMs = Number.isFinite(posMs) && posMs > 0 ? posMs : 0;
   try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
+  try {
+    if (await tryRedirectToBetterSource(failedProvider, detailUrl, redirectResumeMs)) {
+      player.failureHandled = false; // the redirect is a fresh attempt on a working source
+      return; // still in the player, same position — no fallback UI needed
+    }
+  } catch (err) {
+    console.warn('source redirect errored', err); // fall through to the detail-screen path
+  }
   closePlayer();
   fallbackToNextSource(failedProvider, detailUrl).then((switched) => {
     if (!switched) toast('This stream failed on every source — choose a source.', 'error', 6000);
-  });
+  }).catch(() => { toast('This stream failed on every source — choose a source.', 'error', 6000); });
 }
 
 function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources }) {
@@ -2562,9 +2664,9 @@ function renderPlayerProviders() {
 }
 
 async function switchPlayerProvider(target) {
-  if (!target || !target.apiName || target.apiName === player.provider) return;
+  if (!target || !target.apiName || target.apiName === player.provider) return false;
   saveProgressNow(); // persist position under the OUTGOING provider's key before it changes
-  const resumeMs = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime * 1000) : 0;
+  const resumeMs = Math.floor(absoluteCurrentSec() * 1000); // absolute — includes any transcode offset
   toast(`Switching to ${providerDisplayName(target.apiName)}…`, 'info');
   try {
     const d = await api.bridge.load(target.apiName, target.url);
@@ -2614,8 +2716,11 @@ async function switchPlayerProvider(target) {
     attachSource(bestLink(links, state.settings?.defaultQuality));
     renderPlayerSources();
     refreshLibraryButton();
+    player.failureHandled = false; // a source switch starts a fresh attempt
+    return true;
   } catch (err) {
     toast(`Couldn’t switch source: ${err.message || err}`, 'error');
+    return false;
   }
 }
 
@@ -2730,6 +2835,8 @@ async function attachSubtitle(sub) {
 
 async function attachSource(link) {
   if (!link) return;
+  setPlayerLoading(true);
+  armStallWatchdog();
   player.current = link;
   const v = video;
   if (player.hls) { player.hls.destroy(); player.hls = null; }
@@ -2806,11 +2913,13 @@ async function attachSource(link) {
     v.addEventListener('loadedmetadata', kick);
   }
   renderPlayerSources();
-  v.play().catch(() => { /* autoplay may need a gesture; user can press play */ });
+  v.play().catch(() => setPlayerLoading(false)); // autoplay may need a gesture — stop the spinner, wait for the user
 }
 
 async function closePlayer() {
   if (!$('#player-overlay').hidden) {
+    clearStallWatchdog();
+    setPlayerLoading(false);
     saveProgressNow();
     await video.pause();
     if (player.hls) { player.hls.destroy(); player.hls = null; }
@@ -2898,7 +3007,7 @@ $('#pc-skip').addEventListener('click', () => {
 
 $('#player-panel-toggle').addEventListener('click', () => { $('#player-panel').hidden = !$('#player-panel').hidden; });
 $('#pc-play').addEventListener('click', togglePlay);
-function togglePlay() { if (video.paused) video.play(); else video.pause(); }
+function togglePlay() { if (video.paused) video.play().catch(() => setPlayerLoading(false)); else video.pause(); }
 
 /* volume: bar + mute toggle, remembered across sessions (localStorage like the search scope) */
 const VOLUME_KEY = 'cinelab.player.volume';
@@ -3099,8 +3208,8 @@ seekEl.addEventListener('pointermove', (e) => { if (seeking) seekFromEvent(e); }
 seekEl.addEventListener('pointerup', () => { seeking = false; });
 seekEl.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 30 : 5;
-  if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); e.preventDefault(); }
-  else if (e.key === 'ArrowRight') { seekToAbsolute(absoluteCurrentSec() + step); e.preventDefault(); }
+  if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); e.preventDefault(); e.stopPropagation(); }
+  else if (e.key === 'ArrowRight') { seekToAbsolute(absoluteCurrentSec() + step); e.preventDefault(); e.stopPropagation(); }
 });
 
 /* next episode helper (keyboard shortcut + autoplay on ended) */

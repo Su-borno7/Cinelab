@@ -5,8 +5,8 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — post-1.0.19 player bug reports (Dec 14, 2026)
-─────────────────────────────────────────────────────────
+DESKTOP 1.0.20 — player fixes (Dec 14, 2026)
+─────────────────────────────────────────────
 [F] A/V desync on MKV/HEVC transcode seeks: -ss restarts used to stream-copy
     the video, which starts at the keyframe at/ before -ss while the AAC-encoded
     audio starts sample-accurately at -ss — the picture ran ahead of the sound.
@@ -21,6 +21,27 @@ UNRELEASED — post-1.0.19 player bug reports (Dec 14, 2026)
     like nothing happened. .pbtn.active now lights the button and fills the
     bookmark glyph; the button carries aria-pressed; refreshLibraryButton no
     longer leaks unhandled rejections when the library store is unavailable.
+[U] In-player buffering spinner: a large spinner shows whenever playback wants
+    data that has not arrived (first load, buffer underrun, source swap,
+    transcode restart) and hides when a frame is playing — or when autoplay is
+    blocked and a user gesture is required instead of endless buffering.
+[F] Source redirect that stays in the player: on a fatal engine error the
+    next-ranked working source for the title is re-resolved in place (same
+    position, same source-switch machinery as the manual "Switch provider"
+    panel) instead of closing the player back to the detail screen. If the
+    in-place redirect fails, it falls back to the old detail-screen path.
+    Shelf/library plays now synthesize a one-source (or unified-card sibling)
+    session, so the redirect and the "Switch provider" panel work there too
+    instead of silently doing nothing when no session existed.
+    switchPlayerProvider resumes at the absolute position (includes any
+    transcode offset) and reports success/failure; failed in-place providers
+    are marked tried so the chain never re-picks them.
+[F] Keyboard double-seek: ArrowLeft/ArrowRight with the seek bar focused seeked
+    twice (seek-bar handler + global shortcut handler). The seek bar stops the
+    event from propagating now.
+[F] Black-screen stalls: a 30s stall watchdog (playback requested, no decodable
+    frame) hands off to the source-redirect path instead of an endless black
+    screen. Paused/ended streams never trigger it.
 
 Legend: [F] = bug fix   [U] = upgrade / new feature
 
