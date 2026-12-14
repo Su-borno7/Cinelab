@@ -16,7 +16,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -66,7 +66,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [] };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0 };
   const updateHandlers = { available: null, ready: null };
   const healthState = { health: {}, lastWorking: {} };
   const libraryStore = new Map();
@@ -173,7 +173,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
           provider,
           links: [
             {
-              source: 'TestHost', name: 'Test 720p', url: 'https://cdn.example.com/video.m3u8',
+              source: 'TestHost', name: 'Test 720p', url: linkUrl || 'https://cdn.example.com/video.m3u8',
               referer: null, quality: 720, headers: {}, type: 'M3U8',
               isM3u8: true, isDash: false, audioTracks: [],
             },
@@ -186,7 +186,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     onUpdateAvailable: (cb) => { updateHandlers.available = cb; return () => {}; },
     onUpdateReady: (cb) => { updateHandlers.ready = cb; return () => {}; },
     transcodeAvailable: async () => !!optsFfmpeg,
-    transcodeProbe: async () => probeResult,
+    transcodeProbe: async () => { calls.transcodeProbeCalls += 1; return probeResult; },
     transcodeUrl: async (url, headers, ssSec) => {
       calls.transcodeUrlCalls.push({ url, ss: ssSec || 0 });
       return `http://127.0.0.1:9999/transcode?u=${encodeURIComponent(url)}&ss=${Math.floor(ssSec || 0)}`;
@@ -708,8 +708,10 @@ test('pickPlaybackMode: MKV or non-AAC audio routes to the transcoder, clean HLS
   assert.equal(pick('https://cdn.example.com/movie.mp4', null), 'legacy', 'MP4 without probe stays legacy');
 });
 
-test('an undecodable audio stream reaches the player through /transcode', async () => {
-  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' } });
+test('a container Chromium cannot demux reaches the player through /transcode', async () => {
+  // HLS/DASH are no longer probed before Play (probe budget applies to non-adaptive
+  // sources) — a .mkv link is what selects the transcoder up front now.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
   const doc = window.document;
   window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
   await flush();
@@ -724,6 +726,25 @@ test('an undecodable audio stream reaches the player through /transcode', async 
   assert.equal(fake.calls.transcodeUrlCalls.length, 1);
   assert.equal(fake.calls.transcodeUrlCalls[0].ss, 0);
   assert.equal(doc.querySelector('#pc-engine').textContent, 'ffmpeg');
+});
+
+test('m3u8 with uncertain audio starts natively — the probe never blocks Play', async () => {
+  // Regression: every Play used to wait on a remote ffprobe (up to 20 s). Adaptive
+  // sources are exempt — the silent-audio watchdog auto-restarts via the sidecar
+  // if the audio turns out undecodable.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  assert.match(video.getAttribute('src') || '', /\/media\?u=/, 'HLS plays through the native path');
+  assert.doesNotMatch(video.getAttribute('src') || '', /\/transcode\?u=/);
+  assert.equal(fake.calls.transcodeProbeCalls, 0, 'no remote ffprobe for adaptive streams');
 });
 
 test('update:available shows a background-download toast, not a modal', async () => {
