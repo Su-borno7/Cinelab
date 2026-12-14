@@ -22,9 +22,13 @@ function stubFetch(handler) {
 }
 
 /** Poll until `pred` holds or we give up — deterministic waiting for the async pump. */
-async function waitFor(pred, tries = 400) {
-  for (let i = 0; i < tries; i += 1) {
+// Wall-clock budget, not a fixed number of microtask ticks — Windows CI runners
+// can need far more than 400 setImmediate rounds for the download chain to finish.
+async function waitFor(pred, timeoutMs = 8000) {
+  const start = Date.now();
+  for (;;) {
     if (pred()) return;
+    if (Date.now() - start >= timeoutMs) throw new Error(`waitFor timed out after ${timeoutMs}ms`);
     await new Promise((r) => setImmediate(r));
   }
 }
