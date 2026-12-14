@@ -2289,8 +2289,10 @@ function saveProgressNow() {
 }
 
 function setPlayIcon(isPlaying) {
-  $('.ic-play', $('#pc-play')).hidden = isPlaying;
-  $('.ic-pause', $('#pc-play')).hidden = !isPlaying;
+  // SVG elements are not HTMLElements: `.hidden = x` does NOT reflect to the
+  // [hidden] attribute (our CSS rule), so toggle the attribute explicitly.
+  $('.ic-play', $('#pc-play')).toggleAttribute('hidden', isPlaying);
+  $('.ic-pause', $('#pc-play')).toggleAttribute('hidden', !isPlaying);
 }
 
 function pokeHud() {
@@ -3354,14 +3356,17 @@ maxBtn.addEventListener('click', async () => {
   await api.window.toggleMaximize();
   syncMaximizeButton();
 });
+function syncMaxIcon(maximized) {
+  // SVGs don't reflect the .hidden property — toggle the attribute (see setPlayIcon).
+  $('.ic-max', maxBtn).toggleAttribute('hidden', maximized);
+  $('.ic-restore', maxBtn).toggleAttribute('hidden', !maximized);
+}
 async function syncMaximizeButton() {
   const maximized = await api.window.isMaximized().catch(() => false);
-  $('.ic-max', maxBtn).hidden = maximized;
-  $('.ic-restore', maxBtn).hidden = !maximized;
+  syncMaxIcon(maximized);
 }
 api.window.onMaximizedChanged((maximized) => {
-  $('.ic-max', maxBtn).hidden = maximized;
-  $('.ic-restore', maxBtn).hidden = !maximized;
+  syncMaxIcon(maximized);
 });
 api.trakt.onChanged((payload) => {
   if (payload && payload.signedIn) {
