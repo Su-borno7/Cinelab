@@ -1,0 +1,176 @@
+# Cinelab Desktop — Player Hardening & Fixes (December 2026)
+
+This document records the problems we found and fixed in the Cinelab desktop player,
+and the releases that followed. Everything here shipped through CI-verified builds on
+the public repository; test counts and run numbers are quoted as recorded.
+
+- **Scope:** desktop (Electron) player only. Android parity remains the priority and
+  was not regressed.
+- **Timeline:** 2026-12-13 → 2026-12-14.
+- **Status at the time of writing:** desktop `1.0.20` published and CI-green.
+
+Legend: **[F]** bug fix · **[U]** new capability · **[S]** shipped release
+
+---
+
+## 1. Playback hardening review (findings 1–9)
+
+A code review of the playback path (`desktop/src/main/transcode.js`, `proxy.js`,
+`preload.js`, `main.js`, `renderer/app.js`) produced nine findings. Worked and shipped:
+
+| # | Finding | Status |
+|---|---------|--------|
+| 1 | Unbounded ffprobe time on flaky streams | **[U/F]** `probeWithBudget()` + skip-probing for URLs that never yield duration/codec info |
+| 2 | `inputArgs` reflected arbitrary headers/flags into ffmpeg | **[F]** strict whitelist; header values flattened & CR/LF stripped |
+| 3 | Bundled ffmpeg was fetched unpinned; checksums were verified by a temporary CI step | **[F]** pinned to `autobuild-2026-12-13-12-49` with repo-stored SHA-256, hard fail on mismatch (linux `d336c0659742b30b56a61865791a31a1e5a956089556516f16df95d9196b7b18`, win `acd91cf543337f4b0b31231c77e494b7b96b69d7d66b6dd2137f312a7960e7d7`); temporary step removed (`76bb0f2`) |
+| 4 | Unlimited concurrent ffmpeg processes | **[F]** cap of 3 transcodes (`MAX_TRANSCODES`), 429 beyond it |
+| 5 | `+faststart` on a never-ending fMP4 pipe (no moov atom to move) | **[F]** removed |
+| 6 | No way to choose between dual audio tracks | **[U]** dual-audio picker in the HUD (`#pc-audio`); restarts the transcode with `-map 0:a:N` (`a=` param, validated ≤15) |
+| 7 | HEVC/MPEG-4-class video Chromium cannot decode | **[F]** re-encode via `libx264 -preset veryfast -crf 23 -pix_fmt yuv420p`; `pickPlaybackMode` routes unsupported video to the sidecar |
+| 8 | macOS packaging | **Skipped by user decision** (2026-12-14) |
+| 9 | Code signing (Windows EV cert, Apple Developer ID) | **Open** — requires user-supplied certificates |
+
+---
+
+## 2. [S] desktop-v1.0.19 — hardening findings 6 & 7 shipped
+
+- Tag `desktop-v1.0.19` (commit `7e39469`, branch `arena/7ffc56f6-skystream`).
+- CI run `49278464496` — 4/4 jobs green (bridge build, Linux package, Windows package, tag checks).
+- Published 2026-12-14T11:48:23Z. Assets:
+  `Cinelab-1.0.19-linux-x86_64.AppImage` (359,491,446 B),
+  `Cinelab-1.0.19-win-x64.exe` (286,271,014 B), blockmap (298,551 B),
+  `latest.yml`, `latest-linux.yml`.
+- Test suite: 279/279 green (5 new transcode/picker regression tests).
+
+---
+
+## 3. Post-1.0.19 bug reports → fixes — commit `b04460f`
+
+User-reported with screenshots after 1.0.19 (Black Clover MKV, engine shown as ffmpeg/HLS.js,
+`0:25 / 0:00` and `0:00 / 0:00` on the time HUD, black video):
+
+### 3.1 [F] "Audio and video get unmatched" — A/V desync on transcode seeks
+- **Root cause:** `-ss` was placed before `-i` (fast seek) while the video was stream-copied
+  (`-c:v copy`). Copied video can only start at the keyframe at/ before the seek point, but the
+  AAC audio is re-encoded sample-accurately at `-ss` — so picture and sound start apart by up
+  to a GOP (often 5–10 s on long-GOP rips).
+- **Fix:** seek restarts (`-ss > 0`) now force the same `libx264 veryfast crf 23 yuv420p`
+  re-encode used for HEVC, so both tracks land on the same timeline. Initial playback
+  (`-ss 0`) still stream-copies. Trade-off accepted: seeks on 4K/long-GOP HEVC cost a
+  re-encode window (correctness over speed).
+
+### 3.2 [F] "I can't forward or backwardsMKV videos" — seek bar dead, duration `0:00`
+- **Root cause:** the fragmented-MP4 pipe from ffmpeg carries no duration and ffprobe often hit
+  its budget on MKVs, so `durationSec` stayed `null` → `0:00 / 0:00`, and click-to-seek was
+  gated on a known duration. Keyboard seeks still worked through the restart path but were
+  unusable together with bug 3.1.
+- **Fix:** the proxy now parses ffmpeg's own `Duration: HH:MM:SS.ss` banner from stderr
+  (`parseFfmpegDuration`), fires a `transcode:duration` IPC once per transcode, and the renderer
+  applies it to the time HUD, seek fill/knob and click-to-seek. (`player.transcode.url` keys the
+  report to the active stream.)
+
+### 3.3 [F] "In Player add to bookmarks don't work" — bookmark button looked inert
+- **Root cause:** the button worked (toggle + toast "Added to library") but the `.active` class
+  it toggles had **no CSS rule anywhere** — zero visual feedback, so the tap read as broken.
+- **Fix:** `.pbtn.active` now tints the button and fills the bookmark glyph solid; the button
+  carries `aria-pressed`; `refreshLibraryButton()` no longer leaks unhandled rejections.
+
+---
+
+## 4. [S] desktop-v1.0.20 — player focus fixes
+
+- Tag `desktop-v1.0.20` (commit `b2c7161`, branch `arena/7ffc56f6-skystream`); docs header
+  refresh in `973be77`.
+- CI run `49287963209` — 4/4 jobs green (5m58s).
+- Published 2026-12-14T12:42:10Z. Assets:
+  `Cinelab-1.0.20-linux-x86_64.AppImage` (359,495,517 B),
+  `Cinelab-1.0.20-win-x64.exe` (286,273,285 B), blockmap (298,568 B),
+  `latest.yml`, `latest-linux.yml`.
+- Test suite: **281/281** green.
+
+### 4.1 [U] Loading spinner in the player
+`#player-loading` overlay (pointer-events: none). Shown while the engine wants data that has
+not arrived — first load, buffer underruns, source swaps, transcode restarts — and hidden on
+`playing`/`canplay`. Also hidden when autoplay is blocked and a user gesture is required, so a
+blocked autoplay no longer presents as an infinite black screen.
+
+### 4.2 [F] Source redirect that stays in the player (better/working source)
+Previously a fatal engine error closed the player and dumped the user back on the detail
+screen (position preserved via a one-shot `pendingFallbackResumeMs` hand-off, but playback did
+not continue). Now:
+
+- `tryRedirectToBetterSource()` marks the failed provider as tried, ranks the title's sources
+  with the persisted source-health stats, picks the next-ranked working one, and re-resolves
+  links **in place** via the same machinery as the manual "Switch provider" panel — the player
+  stays open and resumes at the absolute position (including any transcode `-ss` offset).
+- If the in-place redirect fails, the old detail-screen fallback runs unchanged.
+- Playback started from shelves (Library / Continue watching) synthesized no detail session, so
+  both the redirect and the manual panel silently did nothing there. Sessions are now
+  synthesized on play, seeding sibling sources from unified search cards when available.
+- `switchPlayerProvider()` now returns success/failure, resumes at the absolute position,
+  resets the fatal-failure latch, and re-marks failed providers as tried so the chain never
+  re-picks a dead source. On exhaustion the user lands on the detail screen with the source
+  picker, as before.
+
+### 4.3 [F] ArrowLeft/ArrowRight double-seek
+With the seek bar focused, `ArrowLeft/Right` fired both the seek-bar handler and the global
+shortcut handler → seeked twice. The seek bar stops propagation now.
+
+### 4.4 [F] Endless black screen guard
+New 30 s stall watchdog: playback requested but no decodable frame arrives (e.g. an HLS stream
+whose codec never reaches the decoder) redirects to the next working source instead of hanging
+forever. Paused/ended streams never trigger it. Aggressive by design — a slow-but-alive source
+(< readyState 2 for 30 s) could be redirected; the source picker remains the manual escape.
+
+### 4.5 [F] Position math on source switches
+`switchPlayerProvider` resumed from raw `currentTime`, losing the transcode offset; now uses the
+absolute position. Double-counted timers/a11y nits around `refreshLibraryButton` were cleaned up
+in 3.3.
+
+---
+
+## 5. Verification
+
+- `npm test` → **281 passing, 0 failing** (transcode args, probe parsing, banner-duration
+  reporting, renderer player flows, HEVC routing, dual-audio picker, fatal-error redirect
+  resuming at the captured position).
+- `node --check` on every edited JS file.
+- GitHub Actions: `release-desktop.yml` run `49278464496` (v1.0.19) and `49287963209` (v1.0.20)
+  — both 4/4 green (verify-newer-tag, bridge build, Linux package, Windows package).
+- Artifacts above were uploaded by the workflow; the apps were **not** hand-run on this
+  machine — see §6.
+
+---
+
+## 6. Known limitations / not verified
+
+- In-app auto-update has never been watched end-to-end (the flow is tag → updater; we only
+  observe that published `latest*.yml` files exist).
+- The JVM extension bridge is only ever built by CI; it has not been exercised locally.
+- No code signing yet (Windows EV cert / Apple Developer ID pending user-provided certificates);
+  the installers will trigger SmartScreen prompts.
+- macOS build is deliberately absent (user decision, 2026-12-14).
+- Seek restarts on very long-GOP HEVC re-encode through libx264 even in `veryfast`; on weak
+  hardware expect a noticeable catch-up window after a seek.
+- CI-run artifacts are trusted on faith for behavior I could not observe locally; in-app checks
+  after install should be treated as the real verification.
+
+---
+
+## 7. Traceability
+
+| Commit | Contents |
+|--------|----------|
+| `76bb0f2` | Pin bundled ffmpeg to `autobuild-2026-12-13-12-49`; repo-stored SHA-256, hard fail on mismatch; remove temporary checksum step; drop `print-ffmpeg-hashes.yml` |
+| `849d570` | Findings 6 & 7 — dual-audio picker (`a=` param) + HEVC re-encode (`venc=1`); ffprobe enumerates all audio streams |
+| `7e39469` | **desktop-v1.0.19** cut & tagged |
+| `b04460f` | Post-1.0.19 fixes — seek restarts re-encode (A/V desync), ffmpeg banner duration over `transcode:duration` IPC (seek bar/time HUD), bookmark button pressed state |
+| `b2c7161` | **desktop-v1.0.20** — player loading spinner, in-player source redirect, shelf sessions, double-seek stop, 30 s stall watchdog, absolute resume math |
+| `973be77` | Changelog header refresh |
+
+| Release | Published (UTC) | Workflow run | Title |
+|---------|----------------|--------------|-------|
+| `desktop-v1.0.19` | 2026-12-14T11:48:23Z | `49278464496` | `desktop-v1.0.19` |
+| `desktop-v1.0.20` | 2026-12-14T12:42:10Z | `49287963209` | `desktop-v1.0.20` |
+
+Related files: `docs/DESKTOP-CHANGES.txt` (running changelog), `docs/FEATURES.md` (feature list).
