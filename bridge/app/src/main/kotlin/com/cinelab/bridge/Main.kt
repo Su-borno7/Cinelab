@@ -11,14 +11,18 @@ import com.lagradost.cloudstream3.SubtitleFile
 import com.lagradost.cloudstream3.utils.ExtractorLink
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.charset.StandardCharsets
@@ -38,6 +42,9 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
  * Prints `CINELAB_PORT=<port>` on stdout when ready.
  */
 object Main {
+    /** After the first link is found, how long to keep collecting more before answering. */
+    private const val LINKS_GRACE_MS = 2_500L
+
     private val mapper = ObjectMapper().apply {
         disable(SerializationFeature.FAIL_ON_EMPTY_BEANS)
     }
@@ -252,8 +259,12 @@ object Main {
                                 ?: throw IllegalArgumentException("missing 'data'")
                             val links = ConcurrentLinkedQueue<ExtractorLink>()
                             val subtitles = ConcurrentLinkedQueue<SubtitleFile>()
+                            // loadLinks() only returns after EVERY extractor of the provider has finished,
+                            // which can take minutes when one host is dead. The player needs the first
+                            // working link, so answer shortly after the first link shows up (the rest can
+                            // still arrive during a short grace period) instead of waiting for the slowest.
                             runBlocking {
-                                withTimeout(120_000) {
+                                val job = async(Dispatchers.IO, start = CoroutineStart.DEFAULT) {
                                     provider.loadLinks(
                                         data = data,
                                         isCasting = false,
@@ -261,6 +272,25 @@ object Main {
                                         callback = { links.add(it) },
                                     )
                                 }
+                                val finished = withTimeoutOrNull(120_000) {
+                                    var firstLinkAt = 0L
+                                    while (job.isActive) {
+                                        if (links.isNotEmpty()) {
+                                            if (firstLinkAt == 0L) firstLinkAt = System.nanoTime()
+                                            if ((System.nanoTime() - firstLinkAt) / 1_000_000 >= LINKS_GRACE_MS) break
+                                        }
+                                        delay(50)
+                                    }
+                                    true
+                                }
+                                if (job.isActive) {
+                                    job.cancelAndJoin() // enough links, or timed out: stop the slow extractors
+                                } else {
+                                    // the provider finished (or failed) on its own: keep reporting its error if nothing was found
+                                    val outcome = runCatching { job.await() }
+                                    if (links.isEmpty()) outcome.getOrThrow()
+                                }
+                                if (finished == null && links.isEmpty()) throw IllegalStateException("Timed out while resolving links")
                             }
                             mapOf(
                                 "provider" to provider.name,
