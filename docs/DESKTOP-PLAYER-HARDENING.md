@@ -7,7 +7,7 @@ the public repository; test counts and run numbers are quoted as recorded.
 - **Scope:** desktop (Electron) player only. Android parity remains the priority and
   was not regressed.
 - **Timeline:** 2026-12-13 → 2026-12-14.
-- **Status at the time of writing:** desktop `1.0.21` published and CI-green (supersedes the startup-broken `1.0.20`).
+- **Status at the time of writing:** desktop `1.0.22` published and CI-green (supersedes the startup-broken `1.0.20`).
 
 Legend: **[F]** bug fix · **[U]** new capability · **[S]** shipped release
 
@@ -167,12 +167,13 @@ in 3.3.
 | `b04460f` | Post-1.0.19 fixes — seek restarts re-encode (A/V desync), ffmpeg banner duration over `transcode:duration` IPC (seek bar/time HUD), bookmark button pressed state |
 | `b2c7161` | **desktop-v1.0.20** — player loading spinner, in-player source redirect, shelf sessions, double-seek stop, 30 s stall watchdog, absolute resume math |
 | `973be77` | Changelog header refresh |
-| (post-1.0.21, unreleased) | **Duration pipeline fix**: ffmpeg spawned with `-loglevel info -nostats` (the `Duration:` banner is INFO-level; `warning` suppressed it) and the renderer accepts the upstream `player.current.url` (the subscriber previously compared the loopback transcode URL it never matched) — MKV duration/seek now work. Banner parse is split-chunk safe. **Subtitle persistence**: `player.activeSubtitle` remembered and silently re-attached after every stream rebuild; `.vtt` and SRT/ASS paths both covered |
+| `323fcac` | **Duration pipeline fix** (released as **desktop-v1.0.22**): ffmpeg spawned with `-loglevel info -nostats` (the `Duration:` banner is INFO-level; `warning` suppressed it) and the renderer accepts the upstream `player.current.url` (the subscriber previously compared the loopback transcode URL it never matched) — MKV duration/seek now work. Banner parse is split-chunk safe. **Subtitle persistence**: `player.activeSubtitle` remembered and silently re-attached after every stream rebuild; `.vtt` and SRT/ASS paths both covered |
 | `8f73255` | **Startup no-window fix** (released as **desktop-v1.0.21**): `app.whenReady()` evaluated `broadcastTranscodeDuration` in the MediaProxy options before its `const` declaration (temporal dead zone) → ReferenceError aborted startup before `createWindow()` — the released v1.0.20 showed no window at all. Moved the declaration ahead of the proxy; also hoisted `broadcastBridgeReady` to module scope (was `const` inside `registerIpc()`, a second free-variable ReferenceError once bridge startup resolved); pre-window failures now log and show an error dialog instead of exiting headless. New `test/startup.test.js` simulates the whole startup chain with a stubbed Electron and asserts the window is created and the IPC surface is wired; verified it fails on the v1.0.20 code with the exact production error |
 
 | Release | Published (UTC) | Workflow run | Title |
 |---------|----------------|--------------|-------|
 | `desktop-v1.0.19` | 2026-12-14T11:48:23Z | `49278464496` | `desktop-v1.0.19` |
 | `desktop-v1.0.20` | 2026-12-14T12:42:10Z | `49287963209` | `desktop-v1.0.20` |
+| `desktop-v1.0.21` | 2026-12-14T14:48:56Z | `49312489380` | `desktop-v1.0.21` |
 
 Related files: `docs/DESKTOP-CHANGES.txt` (running changelog), `docs/FEATURES.md` (feature list).

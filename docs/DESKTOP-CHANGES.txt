@@ -1,10 +1,10 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.21)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.22)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — subtitles persist, MKV duration/seek (Dec 14, 2026)
-───────────────────────────────────────────────────────────────
+DESKTOP 1.0.22 — subtitles persist, MKV duration/seek (Dec 14, 2026)
+────────────────────────────────────────────────────────────────
 [F] MKV seek bar dead and "0:00 / 0:00" persisted after 1.0.19: TWO defects in
     the duration pipeline — (1) ffmpeg was spawned with -loglevel warning,
     which SUPPRESSES the "Input #0 … Duration: HH:MM:SS.ss" banner (it's an
