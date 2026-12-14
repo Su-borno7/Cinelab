@@ -194,6 +194,15 @@ jobs:
             exit 1
           fi
 
+      - name: TEMP print ffmpeg checksums
+        if: matrix.name == 'linux'
+        run: |
+          set -euo pipefail
+          curl -fSL --retry 3 --retry-delay 2 "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-13-12-49/checksums.sha256" -o "$RUNNER_TEMP/ffmpeg.sha256"
+          echo "=== FFMPEG_HASHES_BEGIN ==="
+          grep -E "ffmpeg-N-129944-ge061d2c014-(linux64-gpl\.tar\.xz|win64-gpl\.zip)$" "$RUNNER_TEMP/ffmpeg.sha256"
+          echo "=== FFMPEG_HASHES_END ==="
+
       # Static ffmpeg for in-app audio transcode (h264 copied, AC3/DTS/MKV sources → AAC).
       # Downloaded at package time like the JRE; never committed to git.
       - name: Bundle FFmpeg (transcode sidecar)

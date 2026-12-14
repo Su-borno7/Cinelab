@@ -33,7 +33,9 @@ const UNSUPPORTED_CONTAINER = /\.(mkv|avi|wmv|flv|asf|mpg|mpeg|ts|m2ts|mts|vob|3
 
 /** ffprobe/ffmpeg input flags built from the same header dictionary the proxy uses. */
 function inputArgs(url, headers = {}) {
-  const args = [];
+  // Only network protocols: a hostile HLS/DASH playlist could otherwise point ffmpeg at
+  // file:, concat: or subfile: URLs and have it read local files into the stream.
+  const args = ['-protocol_whitelist', 'http,https,tcp,tls,crypto,data'];
   if (/^https?:\/\//i.test(url)) {
     args.push('-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5');
   }
@@ -65,7 +67,8 @@ function buildFfmpegArgs({ url, headers, ss = 0 } = {}) {
   args.push('-map', '0:v:0', '-map', '0:a:0?');
   args.push('-c:v', 'copy');
   args.push('-c:a', 'aac', '-profile:a', 'aac_low', '-b:a', '160k', '-ac', '2');
-  args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof+faststart');
+  // (no +faststart: it rewrites the file afterwards and a pipe cannot be rewritten)
+  args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof');
   args.push('-f', 'mp4', 'pipe:1');
   return args;
 }

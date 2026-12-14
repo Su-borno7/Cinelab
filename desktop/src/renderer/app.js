@@ -2157,6 +2157,23 @@ async function probeLink(link) {
   return result;
 }
 const UNSUPPORTED_CONTAINER_RE = /\.(mkv|avi|wmv|flv|asf|mpg|mpeg|ts|m2ts|mts|vob|3gp|ogm|divx)(\?|#|$)/i;
+
+/**
+ * Press Play must not wait on a remote ffprobe (it used to block the start of EVERY video for
+ * as long as the probe took, up to 20 s). Streams whose container Chromium cannot play need the
+ * duration for the seek bar, so they get a longer budget; adaptive streams are not probed at
+ * all; everything else gets 4 s. A probe that is still running keeps filling the cache, and the
+ * silent-audio watchdog still switches to the transcoder if the sound turns out to be missing.
+ */
+const SKIP_PROBE_RE = /\.(m3u8|mpd|webm)(\?|#|$)/i;
+async function probeWithBudget(link) {
+  const url = link && link.url;
+  if (!url || SKIP_PROBE_RE.test(url)) return null;
+  const budgetMs = UNSUPPORTED_CONTAINER_RE.test(url) ? 10000 : 4000;
+  let timer;
+  const budget = new Promise((resolve) => { timer = setTimeout(() => resolve(null), budgetMs); });
+  try { return await Promise.race([probeLink(link), budget]); } finally { clearTimeout(timer); }
+}
 const UNSUPPORTED_AUDIO_RE = /^(ac-?3|e-?a?c-?3|eac3|dts|dca|truehd|mlp|wma)/i;
 function pickPlaybackMode(url, probe) {
   if (UNSUPPORTED_CONTAINER_RE.test(String(url || ''))) return 'transcode';
@@ -2678,7 +2695,7 @@ async function attachSource(link) {
 
   // ffmpeg sidecar: probe (cached) and route container/audio Chromium can't handle.
   const available = await transcodeAvailable();
-  const probe = available ? await probeLink(link) : null;
+  const probe = available ? await probeWithBudget(link) : null;
   player.lastProbe = probe;
   const mode = available ? pickPlaybackMode(link.url, probe) : 'legacy';
 

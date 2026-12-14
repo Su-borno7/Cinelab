@@ -283,7 +283,8 @@ function registerIpc() {
     const cached = transcodeState.probeCache.get(target);
     if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.result;
     const paths = resolveTranscode();
-    const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: target, headers: safeHeaders });
+    // 8 s, not the 20 s default: the player only waits a few seconds for this anyway
+    const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: target, headers: safeHeaders, timeoutMs: 8000 });
     transcodeState.probeCache.set(target, { at: Date.now(), result });
     return result;
   });

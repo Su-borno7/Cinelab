@@ -31,6 +31,7 @@ const { spawn } = require('child_process');
 const { buildFfmpegArgs } = require('./transcode');
 
 const HEADER_TIMEOUT_MS = 15000;
+const MAX_TRANSCODES = 3;
 
 function proxify(url, headersB64, token) {
   return `/media?u=${encodeURIComponent(url)}${headersB64 ? `&h=${headersB64}` : ''}${token ? `&t=${token}` : ''}`;
@@ -76,6 +77,7 @@ class MediaProxy {
     this.headerTimeoutMs = Number.isFinite(options.headerTimeoutMs) ? options.headerTimeoutMs : HEADER_TIMEOUT_MS;
     // { ffmpegPath, spawnImpl? } — ffmpegPath null/'' → /transcode answers 503.
     this.transcode = options.transcode && options.transcode.ffmpegPath ? options.transcode : null;
+    this.activeTranscodes = 0; // each one is a full ffmpeg process
   }
 
   /** URL for the /transcode route (same token gate as /media). */
@@ -175,6 +177,10 @@ class MediaProxy {
     if (headersB64) {
       try { headers = JSON.parse(Buffer.from(headersB64, 'base64url').toString('utf8')); } catch { headers = {}; }
     }
+    if (this.activeTranscodes >= MAX_TRANSCODES) {
+      res.writeHead(429, { 'Content-Type': 'text/plain' });
+      return res.end('too many transcodes running');
+    }
     const ss = Number(url.searchParams.get('ss') || '0');
     const args = buildFfmpegArgs({ url: target, headers, ss: Number.isFinite(ss) ? ss : 0 });
     const spawnImpl = this.transcode.spawnImpl || spawn;
@@ -186,6 +192,11 @@ class MediaProxy {
       return res.end(`transcode unavailable: ${err && err.message ? err.message : err}`);
     }
 
+    this.activeTranscodes += 1;
+    let counted = true;
+    const release = () => { if (counted) { counted = false; this.activeTranscodes -= 1; } };
+    child.on('close', release);
+    child.on('error', release);
     let stderrTail = '';
     child.stderr && child.stderr.on('data', (d) => { stderrTail = (stderrTail + d).slice(-2000); });
     // The client going away (closing the player, seeking via restart) kills ffmpeg.
