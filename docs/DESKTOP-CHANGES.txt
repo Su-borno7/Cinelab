@@ -1,7 +1,5 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.17, + unreleased)
-  …+ unreleased player fixes after 1.0.19: A/V desync on seek, MKV seek/duration,
-    in-player bookmark button feedback
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.20)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
