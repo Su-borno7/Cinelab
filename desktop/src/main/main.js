@@ -377,14 +377,23 @@ function registerIpc() {
     });
   });
 
+  // Let the renderer know the provider set changed (startup reload, install/enable flows),
+  // so it can refresh instead of sitting on an empty "0 providers" screen.
+  const broadcastBridgeReady = () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('extensions:changed', 'bridge-ready');
+  };
+
   // Re-apply the enabled set to the bridge (extension API registers providers).
   ipcMain.handle('plugins:applyToBridge', async () => {
     const refs = extensions.enabledPluginPaths();
+    let result;
     try {
-      return await bridge.reloadPlugins(refs);
+      result = await bridge.reloadPlugins(refs);
     } catch (err) {
-      return { providers: [], failed: refs.map((r) => ({ internalName: r.internalName, error: String(err.message || err) })) };
+      result = { providers: [], failed: refs.map((r) => ({ internalName: r.internalName, error: String(err.message || err) })) };
     }
+    broadcastBridgeReady();
+    return result;
   });
 
   // --- bridge (extension API) -----------------------------------------------------
@@ -538,9 +547,15 @@ app.whenReady().then(async () => {
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.
   bridge.start().then((ok) => {
-    if (!ok) return;
+    if (!ok) { broadcastBridgeReady(); return; }
     const refs = extensions.enabledPluginPaths();
-    if (refs.length) bridge.reloadPlugins(refs).catch((err) => console.log('[bridge] initial reload failed:', err));
+    if (refs.length) {
+      bridge.reloadPlugins(refs)
+        .catch((err) => console.log('[bridge] initial reload failed:', err))
+        .finally(broadcastBridgeReady);
+    } else {
+      broadcastBridgeReady();
+    }
   });
 
   app.on('activate', () => {
