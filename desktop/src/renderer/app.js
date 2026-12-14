@@ -433,6 +433,7 @@ function posterCardNode(item, provider) {
     if (!src) return;
     const img = document.createElement('img');
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.alt = item.name || '';
     img.src = src;
     img.onerror = () => img.remove();
@@ -985,6 +986,7 @@ function renderHero() {
   const art = el('div', 'hero-art');
   const img = document.createElement('img');
   img.alt = '';
+  img.decoding = 'async';
   img.referrerPolicy = 'no-referrer';
   img.onerror = () => art.remove();
   posterUrl(item).then((src) => {
@@ -1067,6 +1069,7 @@ function exploreCardNode(item) {
   if (item.posterUrl) {
     const img = document.createElement('img');
     img.loading = 'lazy';
+    img.decoding = 'async';
     img.alt = item.name || '';
     img.src = item.posterUrl;
     img.referrerPolicy = 'no-referrer';
@@ -1759,6 +1762,7 @@ async function renderDetail(provider, url) {
   if (posterSrc) {
     const img = document.createElement('img');
     img.className = 'detail-poster';
+    img.decoding = 'async';
     img.src = posterSrc;
     img.alt = d.name || '';
     inner.appendChild(img);
@@ -1884,7 +1888,7 @@ async function renderDetail(provider, url) {
       const node = el('div', 'actor');
       if (a.image) {
         const img = document.createElement('img');
-        img.src = a.image; img.alt = a.name || ''; img.loading = 'lazy';
+        img.src = a.image; img.alt = a.name || ''; img.loading = 'lazy'; img.decoding = 'async';
         img.onerror = () => { img.replaceWith(actorFallback(a.name)); };
         node.appendChild(img);
       } else {
