@@ -598,7 +598,14 @@ function sharesWordWithTitle(candidate, title) {
 }
 
 /* ═══════════ HOME screen ═══════════ */
-async function renderHome() {
+const HOME_CACHE_MS = 10 * 60 * 1000;
+
+/**
+ * `force` (the Refresh/Retry buttons) ignores the cached page and fetches everything again.
+ * The snapshot is keyed on the provider count, the adult setting AND the exact list of
+ * extensions flagged as adult, so toggling those never leaves stale (possibly adult) rows.
+ */
+async function renderHome(force = false) {
   const body = $('#home-body');
   const empty = $('#home-empty');
   const offline = $('#home-offline');
@@ -608,6 +615,22 @@ async function renderHome() {
   $('#home-hero').hidden = true;
   await refreshBridge();
   await renderContinueBlock($('#home-continue'));
+
+  // Coming back to Home within a few minutes: put the rows we already built back on the page
+  // instead of asking every provider again (this used to take minutes on every visit).
+  const snapshot = state.homeSnapshot;
+  const flaggedAdult = JSON.stringify((state.settings && Array.isArray(state.settings.adultExtensions) ? [...state.settings.adultExtensions] : []).sort());
+  if (!force && snapshot && state.bridgeOk && Date.now() - snapshot.at < HOME_CACHE_MS &&
+      snapshot.providerCount === state.providers.length && snapshot.adult === adultContentAllowed() &&
+      snapshot.flaggedAdult === flaggedAdult) {
+    body.replaceChildren(...snapshot.nodes);
+    state.homeHeroItems = snapshot.heroItems.slice();
+    $('#home-sub').textContent = snapshot.sub;
+    offline.hidden = true;
+    empty.hidden = true;
+    renderHero();
+    return;
+  }
 
   const shown = visibleProviders();
   const hiddenAdult = state.providers.length - shown.length;
@@ -682,6 +705,17 @@ async function renderHome() {
     if (failures.length) renderHomeFailures(body, failures);
     renderHero();
     state.homeLoaded = true;
+    if (!isStale() && body.children.length) {
+      state.homeSnapshot = {
+        at: Date.now(),
+        nodes: Array.from(body.children),
+        heroItems: (state.homeHeroItems || []).slice(),
+        sub: $('#home-sub').textContent,
+        providerCount: state.providers.length,
+        adult: adultContentAllowed(),
+        flaggedAdult,
+      };
+    }
   }
 }
 
@@ -696,7 +730,7 @@ function renderHomeFailures(body, failures) {
     details.appendChild(line);
   }
   const retry = el('button', 'btn btn-ghost', 'Retry');
-  retry.addEventListener('click', () => renderHome());
+  retry.addEventListener('click', () => renderHome(true));
   details.appendChild(retry);
   body.appendChild(details);
 }
@@ -3309,13 +3343,13 @@ api.trakt.onChanged((payload) => {
 });
 
 $$('.nav-item').forEach((btn) => btn.addEventListener('click', () => go(btn.dataset.nav)));
-$('#home-refresh').addEventListener('click', () => renderHome());
+$('#home-refresh').addEventListener('click', () => renderHome(true));
 $('#home-offline-retry').addEventListener('click', async () => {
   $('#home-offline-retry').textContent = 'Retrying…';
   await api.plugins.applyToBridge().catch(() => {});
   const ok = await refreshBridge();
   $('#home-offline-retry').textContent = 'Retry';
-  if (ok) renderHome();
+  if (ok) renderHome(true);
 });
 $('#home-empty-cta').addEventListener('click', () => go('extensions'));
 
