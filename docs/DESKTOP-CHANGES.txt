@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.27)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.28)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — REPRODUCED ROOT CAUSE of the progress-bar seek failure (verified end-to-end)
+DESKTOP 1.0.28 — REPRODUCED ROOT CAUSE of the progress-bar seek failure (verified end-to-end)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Every seek on a non-Range origin since 1.0.24 died in ffmpeg's argument parser.
     `buildFfmpegArgs` emitted `-ss <t> -accurate_seek` AFTER `-i` for the output-seek
