@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.28)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.29)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — recent searches never rendered on Search-screen entry (user report)
+DESKTOP 1.0.29 — recent searches never rendered on Search-screen entry (user report)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Recent searches did not appear (and so had no remove button) on the Search screen:**
     #search-history was populated only from runSearch('')'s empty-query branch, never on
@@ -17,7 +17,7 @@ UNRELEASED — recent searches never rendered on Search-screen entry (user repor
 [F] 297/297 tests green (2 new regression tests: entry render + per-item remove,
     clear-all + Undo restore).
 
-UNRELEASED — 1080p "player loads forever then throws an error" (verified fix)
+DESKTOP 1.0.29 — 1080p "player loads forever then throws an error" (verified fix)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **ROOT CAUSE (user report after 1.0.28): 480p works, 1080p dies on seek/source-switch
     to 1080p.** The /transcode route only sent HTTP headers once ffmpeg produced its
