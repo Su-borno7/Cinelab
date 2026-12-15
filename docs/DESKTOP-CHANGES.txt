@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.26)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.27)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — 1.0.26 on-device report: seek restart errors + false "No sound" toast
+DESKTOP 1.0.27 — seek failure chain + false "No sound" toast after 1.0.26 on-device report
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **False "No sound on this stream — switching to the compatible audio track…" toast root-caused:**
     no-cors media is zeroed for Web Audio, so the analyser flatlined on EVERY native
