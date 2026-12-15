@@ -2200,17 +2200,29 @@ video.addEventListener('error', () => {
    source-redirect path instead of leaving the user staring at black. */
 const playerLoadingEl = $('#player-loading');
 let stallWatchdog = null;
+let stallWarnTimer = null;
 function setPlayerLoading(on) {
   if (playerLoadingEl) playerLoadingEl.hidden = !on;
 }
-function armStallWatchdog() {
+function armStallWatchdog(options = {}) {
   clearStallWatchdog();
+  const timeoutMs = Number.isFinite(options.timeoutMs) ? options.timeoutMs : 30000;
+  const onTimeout = typeof options.onTimeout === 'function' ? options.onTimeout : handleFatalPlayback;
+  if (Number.isFinite(options.warnAtMs) && options.warnMessage) {
+    stallWarnTimer = setTimeout(() => { toast(options.warnMessage, 'info', 6000); }, options.warnAtMs);
+    if (stallWarnTimer && typeof stallWarnTimer.unref === 'function') stallWarnTimer.unref();
+  }
   stallWatchdog = setTimeout(() => {
     if ($('#player-overlay').hidden || video.ended || video.paused) return;
-    if (video.readyState < 2) handleFatalPlayback(); // playback wanted, nothing decoded — the source is dead
-  }, 30000);
+    if (video.readyState < 2) onTimeout();
+  }, timeoutMs);
+  // In Node-backed timer implementations (jsdom tests) a long seek budget would keep the
+  // process alive after the run; unref it there. Electron's renderer timer is a number —
+  // the guard is a no-op there.
+  if (stallWatchdog && typeof stallWatchdog.unref === 'function') stallWatchdog.unref();
 }
 function clearStallWatchdog() {
+  if (stallWarnTimer) { clearTimeout(stallWarnTimer); stallWarnTimer = null; }
   if (stallWatchdog) { clearTimeout(stallWatchdog); stallWatchdog = null; }
 }
 video.addEventListener('play', () => { setPlayerLoading(true); armStallWatchdog(); });
@@ -2305,9 +2317,25 @@ function seekToAbsolute(absSec) {
 async function restartTranscodeAt(absSec) {
   const link = player.current;
   if (!link) return;
-  setPlayerLoading(true);
-  armStallWatchdog();
   const offset = Math.max(0, Math.floor(Number(absSec) || 0));
+  setPlayerLoading(true);
+  if (offset > 0) {
+    // A seek restart on a non-Range origin re-decodes from the start — the first frame can be
+    // minutes away, and the source is not dead. The 30 s fatal path (source hop → back to 0:00)
+    // is exactly what killed every seek on this path, so seeks get their own long, non-fatal
+    // budget plus an honest heads-up toast instead.
+    armStallWatchdog({
+      timeoutMs: 20 * 60 * 1000,
+      warnAtMs: 20000,
+      warnMessage: 'Still seeking — this source can’t fast-seek, so the position arrives once the stream reaches it (this can take a while).',
+      onTimeout: () => {
+        setPlayerLoading(false);
+        toast('Seeking gave up on this source. The stream may resume shortly.', 'error', 6000);
+      },
+    });
+  } else {
+    armStallWatchdog();
+  }
   let url = null;
   try { url = await api.transcodeUrl(link.url, playerHeaders(link), offset, { audioIndex: player.audioIndex || 0, reEncodeVideo: player.reEncodeVideo }); }
   catch (err) { setPlayerLoading(false); clearStallWatchdog(); toast(`Audio transcoder unavailable: ${err && err.message ? err.message : err}`, 'error', 5000); return; }

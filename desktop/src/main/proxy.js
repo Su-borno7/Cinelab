@@ -67,7 +67,23 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
  * supported → ffmpeg input seeking works). Any uncertainty (network error, timeout,
  * 405) answers true: keep the status quo and let ffmpeg fail loudly if it must.
  */
-async function probeRangeSupport(target, headers = {}, { timeoutMs = 8000 } = {}) {
+const rangeSupportCache = new Map(); // origin -> boolean — each seek used to re-probe (and re-wait)
+function rangeSupportCached(target, headers) {
+  let origin = null;
+  try { origin = new URL(target).origin; } catch { origin = null; }
+  if (origin && rangeSupportCache.has(origin)) return Promise.resolve(rangeSupportCache.get(origin));
+  return doProbeRangeSupport(target, headers).then(({ ok, definitive }) => {
+    // Only definite HTTP answers are cached — a network-error "true" would force input
+    // seeking forever on a host that may well ignore ranges.
+    if (origin && definitive) {
+      if (rangeSupportCache.size >= 128) rangeSupportCache.clear();
+      rangeSupportCache.set(origin, ok);
+    }
+    return ok;
+  });
+}
+
+async function doProbeRangeSupport(target, headers = {}, { timeoutMs = 4000 } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -77,9 +93,9 @@ async function probeRangeSupport(target, headers = {}, { timeoutMs = 8000 } = {}
       signal: ctl.signal,
     });
     try { await res.body?.cancel(); } catch { /* we only wanted the status line */ }
-    return res.status === 206;
+    return { ok: res.status === 206, definitive: true };
   } catch {
-    return true;
+    return { ok: true, definitive: false }; // network blip — keep the status quo, don't cache it
   } finally {
     clearTimeout(timer);
   }
@@ -220,7 +236,7 @@ class MediaProxy {
     // Seek restarts: decide between fast input seeking and always-correct output seeking.
     let outputSeek = false;
     if (offset > 0) {
-      outputSeek = !(await probeRangeSupport(target, headers));
+      outputSeek = !(await rangeSupportCached(target, headers));
     }
     const args = buildFfmpegArgs({ url: target, headers, ss: offset, audioIndex, reEncodeVideo, outputSeek });
     const spawnImpl = this.transcode.spawnImpl || spawn;

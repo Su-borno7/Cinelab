@@ -8,6 +8,7 @@
  *   tv-series detail → episodes render → episode Play resolves links.
  */
 const test = require('node:test');
+const after = require('node:test').after;
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
@@ -243,6 +244,9 @@ const unifyJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'l
 const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceHealth.js'), 'utf8');
 const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
 
+const createdWindows = [];
+after(() => { for (const w of createdWindows) { try { w.close(); } catch { /* ignore */ } } });
+
 async function boot(opts) {
   const storedScope = opts && opts.storedScope;
   const dom = new JSDOM(html, {
@@ -251,6 +255,7 @@ async function boot(opts) {
     pretendToBeVisual: true,
   });
   const { window } = dom;
+  createdWindows.push(window);
   if (storedScope !== undefined) {
     window.localStorage.setItem('cinelab.search.scope', JSON.stringify(storedScope));
   }
@@ -791,6 +796,49 @@ test('a container Chromium cannot demux reaches the player through /transcode', 
   assert.equal(fake.calls.transcodeUrlCalls.length, 1);
   assert.equal(fake.calls.transcodeUrlCalls[0].ss, 0);
   assert.equal(doc.querySelector('#pc-engine').textContent, 'ffmpeg');
+});
+
+test('seek restarts arm a long non-fatal watchdog, never the 30 s source-hop', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  // Spy on window.setTimeout to record every armed timer
+  const armed = [];
+  const realSetTimeout = window.setTimeout;
+  const realClearTimeout = window.clearTimeout;
+  let timerId = 0;
+  const pending = new Map();
+  window.setTimeout = (fn, ms, ...args) => {
+    const id = ++timerId;
+    pending.set(id, { fn, ms });
+    armed.push(ms);
+    return id;
+  };
+  window.clearTimeout = (id) => { pending.delete(id); };
+  try {
+    const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+    playButtons[0].click();
+    await flush();
+    await flush();
+    await flush();
+    const seek = doc.querySelector('#seek');
+    seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+    seek.setPointerCapture = () => {};
+    armed.length = 0;
+    pending.clear();
+    const ev = new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true });
+    seek.dispatchEvent(ev);
+    await flush();
+    await flush();
+    await flush();
+    assert.ok(!armed.includes(30000), 'a seek restart must not arm the 30 s fatal watchdog');
+    assert.ok(armed.includes(20000), 'a heads-up timer is armed instead');
+    assert.equal(fake.calls.transcodeUrlCalls[fake.calls.transcodeUrlCalls.length - 1].ss, 3600, 'restart carries the seek offset');
+  } finally {
+    window.setTimeout = realSetTimeout;
+    window.clearTimeout = realClearTimeout;
+  }
 });
 
 test('progress bar click restarts the transcode at the clicked offset', async () => {

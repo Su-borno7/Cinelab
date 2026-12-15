@@ -168,6 +168,7 @@ in 3.3.
 | `b2c7161` | **desktop-v1.0.20** — player loading spinner, in-player source redirect, shelf sessions, double-seek stop, 30 s stall watchdog, absolute resume math |
 | `973be77` | Changelog header refresh |
 | `323fcac` | **Duration pipeline fix** (released as **desktop-v1.0.22**)
+| (post-1.0.24, unreleased) | **Seek stall watchdog**: seeks no longer arm the 30 s fatal watchdog (it source-hopped to 00:00 whenever an output-seek restart took >30 s to first frame) — seeks get a 20 min non-fatal budget with a heads-up toast at 20 s; initial plays unchanged. Range probe now 4 s + per-origin definitive-answer cache |
 | (1.0.24) | **Continue Watching removal**: per-card ✕ on both Continue Watching rows (Home/Library) clears the title's progress + `<key>::*` episode records; bookmarks untouched |
 | (1.0.24) | **Seek restart lands on 0:00 fix**: proxy Range-probes the origin before spawning a seek transcode; 206 keeps input seeking, otherwise ffmpeg spawns with `-ss` after `-i` (`-accurate_seek`) — decode-and-discard guarantees the requested position on non-Range origins (input `-ss` was silently ignored there). Click→-ss wiring verified by jsdom test |
 | (post-1.0.22, unreleased) | **Resumable downloads + powerMonitor hooks** (external patch, verified in-repo): `.part` staging, persisted validators, Range/If-Range resume with 206-or-restart semantics, `powerMonitor.suspend/resume` → interruptActive/resumeInterrupted; common-lifecycle Continue Watching registration; seek-disabled toast; busy guards on player download/library + download rows |

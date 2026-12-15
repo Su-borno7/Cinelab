@@ -3,6 +3,20 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — seeking no longer triggers the 30 s fatal watchdog (Dec 15, 2026)
+────────────────────────────────────────────────────────────────────────────
+[F] Follow-up to the 1.0.24 seek fix. On origins that ignore Range, an output-seek
+    transcode cannot emit its first byte until ffmpeg decodes from the start — that
+    can take minutes, yet restartTranscodeAt armed the same 30-second fatal watchdog
+    used for dead sources, so every seek ended with handleFatalPlayback(): the
+    player closed/hopped and the video restarted from 00:00. Seek restarts now arm a
+    long (20 min), non-fatal watchdog with a heads-up toast at 20 s
+    ("this source can't fast-seek…"); initial plays keep the 30 s fatal path. The
+    Range probe also got cheaper: 4 s timeout and a per-origin cache (only definite
+    HTTP answers cached — network errors are re-probed, never cached as "seekable").
+    Renderer test closes jsdom windows (test process exits cleanly; the full suite
+    now finishes in ~8 s). 292/292 tests green.
+
 DESKTOP 1.0.24 — progress-bar seek no longer restarts from 0:00 (Dec 15, 2026)
 ─────────────────────────────────────────────────────────────────────────
 [F] Seeking an MKV through the ffmpeg sidecar re-requested the stream with
