@@ -3,6 +3,14 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — seek hardening after 1.0.25 user report (in progress, do not release yet)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] Range-probe network errors now fall FORWARD to the always-correct output seek
+    (previously returned "host supports Range" → input seek → silent restart from 00:00).
+[F] A <video> error within 90 s of a seek restart now shows "Seek failed on this
+    source — reconnecting." instead of silently source-hopping back to 00:00.
+[F] Awaiting user diagnostics to pin the exact remaining failure mode before next release.
+
 DESKTOP 1.0.25 — seeking no longer triggers the 30 s fatal watchdog (Dec 15, 2026)
 ────────────────────────────────────────────────────────────────────────────
 [F] Follow-up to the 1.0.24 seek fix. On origins that ignore Range, an output-seek

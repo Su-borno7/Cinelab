@@ -2177,6 +2177,7 @@ const player = {
   reEncodeVideo: false,     // probe said video codec is undecodable — ffmpeg re-encodes to h264
   lastProbe: null,          // most recent ffprobe result for the current link (session)
   transcodeAutoTried: false, // watchdog already restarted this source via transcode once
+  lastSeekAt: 0,             // when the last seek restart was issued (drives the error-path toast)
   hideTimer: null,
   lastSave: 0,
   inLibrary: false,
@@ -2189,6 +2190,11 @@ video.addEventListener('error', () => {
   // Fatal error on the native engine. HLS/DASH engines surface their own
   // fatal errors through their libraries; this is the catch-all.
   if (player.hls || player.dash) return;
+  // An error right after a seek restart is (almost always) the seek, not the source —
+  // say so out loud instead of silently hopping sources and restarting from 0:00.
+  if (player.lastSeekAt && Date.now() - player.lastSeekAt < 90000) {
+    toast('Seek failed on this source — reconnecting.', 'error', 5000);
+  }
   handleFatalPlayback();
 });
 
@@ -2346,6 +2352,7 @@ async function restartTranscodeAt(absSec) {
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
+  if (offset > 0) player.lastSeekAt = Date.now();
   renderAudioTrackButton();
   video.removeAttribute('src');
   video.load();

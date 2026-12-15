@@ -95,7 +95,10 @@ async function doProbeRangeSupport(target, headers = {}, { timeoutMs = 4000 } = 
     try { await res.body?.cancel(); } catch { /* we only wanted the status line */ }
     return { ok: res.status === 206, definitive: true };
   } catch {
-    return { ok: true, definitive: false }; // network blip — keep the status quo, don't cache it
+    // Uncertain (network error/timeout/dropped connection) — fall FORWARD to the always-correct
+    // output seek, never back to the input seek that is silently ignored on non-Range origins
+    // and restarts the video from 00:00. Not cached: the next seek re-probes.
+    return { ok: false, definitive: false };
   } finally {
     clearTimeout(timer);
   }
