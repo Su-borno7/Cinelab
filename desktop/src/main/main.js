@@ -8,7 +8,7 @@
  */
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme, powerMonitor } = require('electron');
 
 const { AppState, toPublicSettings } = require('./store');
 const { ExtensionManager } = require('./extensions');
@@ -635,6 +635,18 @@ app.whenReady().then(async () => {
     onUpdate: () => broadcastDownloads(),
     stateFile: path.join(getUserData(), 'downloads.json'),
   });
+  // Network sockets are commonly reset by Windows/Linux sleep. Stop requests before
+  // suspend and resume their validator-checked .part files after the machine wakes.
+  if (powerMonitor && typeof powerMonitor.on === 'function') {
+    powerMonitor.on('suspend', () => { if (downloads) downloads.interruptActive(); });
+    powerMonitor.on('resume', () => {
+      const timer = setTimeout(() => { if (downloads) downloads.resumeInterrupted(); }, 2500);
+      timer.unref?.();
+    });
+  }
+  // Also recover jobs left interrupted by a previous app crash/restart.
+  const recoverTimer = setTimeout(() => { if (downloads) downloads.resumeInterrupted(); }, 5000);
+  recoverTimer.unref?.();
 
   registerIpc();
   createWindow();

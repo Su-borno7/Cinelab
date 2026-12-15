@@ -93,6 +93,8 @@ class DownloadManager {
         proxyBase: typeof e.proxyBase === 'string' ? e.proxyBase : undefined,
         filePath: e.filePath, progress: Number(e.progress) || 0,
         receivedBytes: Number(e.receivedBytes) || 0,
+        etag: typeof e.etag === 'string' ? e.etag : null,
+        lastModified: typeof e.lastModified === 'string' ? e.lastModified : null,
         totalBytes: Number.isFinite(e.totalBytes) ? e.totalBytes : null,
         status, error: status === 'interrupted' ? INTERRUPT_ERROR : (e.error || null),
         createdAt: Number(e.createdAt) || Date.now(),
@@ -119,7 +121,7 @@ class DownloadManager {
       this._saveTimer = null;
       try {
         const jobs = [...this.jobs.values()]
-          .map(({ controller, fileRef, cancelled, ...rest }) => rest)
+          .map(({ controller, fileRef, cancelled, powerInterrupted, ...rest }) => rest)
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, MAX_PERSISTED_JOBS);
         fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
@@ -157,7 +159,7 @@ class DownloadManager {
     // not serialisable data.
     return [...this.jobs.values()]
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(({ controller, fileRef, cancelled, ...job }) => job);
+      .map(({ controller, fileRef, cancelled, powerInterrupted, ...job }) => job);
   }
 
   enqueue({ name, url, headers, referer, proxyBase }) {
@@ -173,7 +175,7 @@ class DownloadManager {
     this.reservedPaths.add(path.resolve(filePath));
     const job = {
       id, name: safe, url, headers: headers || (referer ? { Referer: referer } : {}),
-      proxyBase, filePath, progress: 0, receivedBytes: 0, totalBytes: null,
+      proxyBase, filePath, progress: 0, receivedBytes: 0, etag: null, lastModified: null, totalBytes: null,
       status: 'queued', error: null, createdAt: Date.now(),
     };
     this.jobs.set(id, job);
@@ -205,8 +207,10 @@ class DownloadManager {
     if (job.status === 'downloading') return this.cancel(id);
     this.jobs.delete(id);
     this.reservedPaths.delete(path.resolve(job.filePath));
-    if (deleteFile && job.filePath && fs.existsSync(job.filePath)) {
-      try { fs.unlinkSync(job.filePath); } catch { /* ignore */ }
+    if (deleteFile && job.filePath) {
+      for (const target of [job.filePath, `${job.filePath}.part`]) {
+        try { if (fs.existsSync(target)) fs.unlinkSync(target); } catch { /* ignore */ }
+      }
     }
     this._emit({ id, status: 'removed' });
     this._save({ flush: true });
@@ -229,7 +233,7 @@ class DownloadManager {
     job.error = null;
     job.progress = 0;
     job.receivedBytes = 0;
-    job.totalBytes = null;
+    // Preserve validator + total size so _run() can safely resume the .part file.
     this.reservedPaths.add(path.resolve(job.filePath));
     this._emit(job);
     this._pump();
@@ -249,6 +253,10 @@ class DownloadManager {
       if (next.cancelled) {
         next.status = 'cancelled';
         next.error = null;
+      } else if (next.powerInterrupted) {
+        next.status = 'interrupted';
+        next.error = 'Download paused while the computer was sleeping';
+        next.powerInterrupted = false;
       } else {
         next.status = 'error';
         next.error = String(err && err.message ? err.message : err);
@@ -261,6 +269,27 @@ class DownloadManager {
     }
   }
 
+  /** Abort live requests before OS suspend; their .part files remain resumable. */
+  interruptActive() {
+    for (const job of this.jobs.values()) {
+      if (job.status !== 'downloading' || !job.controller) continue;
+      job.powerInterrupted = true;
+      try { job.controller.abort(new Error('Computer is suspending')); } catch { /* best effort */ }
+    }
+    this._save({ flush: true });
+  }
+
+  /** Requeue jobs interrupted by sleep once networking has had a moment to return. */
+  resumeInterrupted() {
+    for (const job of this.jobs.values()) {
+      if (job.status !== 'interrupted') continue;
+      job.status = 'queued';
+      job.error = null;
+      this._emit(job);
+    }
+    this._pump();
+  }
+
   async _run(job) {
     const h = {};
     for (const [k, v] of Object.entries(job.headers || {})) h[k] = v;
@@ -270,31 +299,65 @@ class DownloadManager {
     const controller = new AbortController();
     job.controller = controller;
     const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
-    if (timer.unref) timer.unref(); // a hung download must not keep the process alive
-    let completed = false;
+    if (timer.unref) timer.unref();
+    const partPath = `${job.filePath}.part`;
     let file = null;
     try {
+      fs.mkdirSync(path.dirname(job.filePath), { recursive: true });
+      let existing = 0;
+      try { existing = fs.statSync(partPath).size; } catch { existing = 0; }
+      // Never append to an unvalidated partial representation. A validator is required
+      // to protect against a media URL serving a different file after sleep.
+      const canResume = existing > 0 && (job.etag || job.lastModified);
+      if (existing > 0 && !canResume) {
+        fs.unlinkSync(partPath);
+        existing = 0;
+      }
       const headers = Object.assign({ 'User-Agent': 'Mozilla/5.0' }, h);
-      const res = await fetch(job.url, { headers, redirect: 'follow', signal: controller.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const total = Number(res.headers.get('content-length') || 0) || null;
-      job.totalBytes = total;
-      file = fs.createWriteStream(job.filePath);
+      if (canResume) {
+        headers.Range = `bytes=${existing}-`;
+        headers['If-Range'] = job.etag || job.lastModified;
+      }
+      let res = await fetch(job.url, { headers, redirect: 'follow', signal: controller.signal });
+      if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
+      let append = false;
+      if (canResume && res.status === 206) {
+        const range = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(res.headers.get('content-range') || '');
+        const responseValidator = res.headers.get('etag') || res.headers.get('last-modified');
+        if (!range || Number(range[1]) !== existing || (responseValidator && responseValidator !== (job.etag || job.lastModified))) {
+          await res.body?.cancel().catch(() => {});
+          // The partial file can never become valid again from this state — drop it so
+          // the next retry actually starts over, as the error message tells the user.
+          try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+          throw new Error('Server returned an invalid range response; retry the download to start again.');
+        }
+        append = true;
+      } else if (res.status === 200) {
+        // Server ignored Range or representation changed: restart cleanly, never append.
+        existing = 0;
+        append = false;
+      } else if (res.status !== 206) {
+        throw new Error(`Unexpected HTTP ${res.status} while resuming`);
+      } else if (!canResume) {
+        throw new Error('Server returned partial content without a valid resume request');
+      }
+      job.etag = res.headers.get('etag') || job.etag || null;
+      job.lastModified = res.headers.get('last-modified') || job.lastModified || null;
+      const contentLength = Number(res.headers.get('content-length') || 0) || null;
+      const contentRange = /^bytes\s+\d+-(\d+)\/(\d+|\*)$/i.exec(res.headers.get('content-range') || '');
+      job.totalBytes = contentRange && contentRange[2] !== '*' ? Number(contentRange[2]) : (contentLength ? existing + contentLength : job.totalBytes);
+      file = fs.createWriteStream(partPath, { flags: append ? 'a' : 'w' });
       let streamError = null;
-      file.on('error', (err) => {
-        streamError = err;
-        try { controller.abort(err); } catch { /* best effort */ }
-      });
+      file.on('error', (err) => { streamError = err; try { controller.abort(err); } catch { /* best effort */ } });
       const reader = res.body.getReader();
-      let received = 0;
+      let received = existing;
       job.fileRef = file;
+      job.receivedBytes = existing;
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
         if (streamError) throw streamError;
         if (job.cancelled) throw new Error('cancelled');
-        // Back-pressure: respect the write buffer instead of ballooning memory on slow disks.
-        // Race the wait against 'error' — a cancelled/destroyed stream emits error, never drain.
         const chunk = Buffer.from(value);
         if (!file.write(chunk)) {
           await new Promise((resolve, reject) => {
@@ -305,7 +368,7 @@ class DownloadManager {
         if (streamError) throw streamError;
         received += value.byteLength;
         job.receivedBytes = received;
-        job.progress = total ? received / total : 0;
+        job.progress = job.totalBytes ? received / job.totalBytes : 0;
         if (received % (512 * 1024) < value.byteLength) this._emit(job);
       }
       await new Promise((resolve, reject) => {
@@ -313,24 +376,31 @@ class DownloadManager {
         file.once('error', reject);
         file.end();
       });
+      file = null;
+      // Validate known length before promoting the partial file.
+      const actual = fs.statSync(partPath).size;
+      if (job.totalBytes && actual !== job.totalBytes) throw new Error(`Incomplete download (${actual}/${job.totalBytes} bytes)`);
+      fs.renameSync(partPath, job.filePath);
+      job.receivedBytes = actual;
       job.status = 'done';
       job.progress = 1;
-      completed = true;
+      job.error = null;
       this._emit(job);
       this._save({ flush: true });
     } catch (err) {
-      // Never leave a partial file behind on failure/cancel/timeout.
-      // Wait for the fd to close first — createWriteStream opens asynchronously,
-      // so unlinking earlier can miss a file that does not exist yet.
       await closeWriteStream(file);
-      if (!completed && job.filePath) {
-        try { fs.unlinkSync(job.filePath); } catch { /* already gone */ }
+      try { job.receivedBytes = fs.statSync(partPath).size; } catch { /* no partial file */ }
+      if (job.cancelled) {
+        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+        job.receivedBytes = 0;
       }
+      // Keep .part on network/power errors for a validator-safe retry.
       throw err;
     } finally {
       clearTimeout(timer);
       job.controller = null;
       job.fileRef = null;
+      this._save({ flush: true });
     }
   }
 }

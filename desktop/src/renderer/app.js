@@ -174,7 +174,8 @@ function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
       const actions = el('div', 'modal-actions');
       const cancel = el('button', 'btn btn-ghost', 'Cancel');
       const confirm = el('button', danger ? 'btn btn-danger' : 'btn btn-accent', confirmLabel);
-      cancel.onclick = () => { close(); resolve(false); };
+      cancel.type = 'button';
+      cancel.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); close(); resolve(false); };
       confirm.onclick = () => { close(); resolve(true); };
       actions.append(cancel, confirm);
       card.appendChild(actions);
@@ -506,7 +507,7 @@ async function continueWatchingEntries() {
       }
       progress = best;
     }
-    if (progress && progress.positionMs > 30000 && (!progress.durationMs || progress.positionMs / progress.durationMs < 0.95)) {
+    if (progress && progress.positionMs > 10000 && (!progress.durationMs || progress.positionMs / progress.durationMs < 0.95)) {
       entries.push({ entry, progress });
     }
   }
@@ -2409,19 +2410,6 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       return;
     }
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources: session ? session.sources : null });
-    // Remember resume info so "continue watching" can find the entry — but don't let
-    // that pollute the user's bookmarks: new auto entries are `hidden` (filtered out
-    // of the library screen and the My List/In library buttons). An entry that
-    // already exists keeps whatever flag it had — playing a manual bookmark must
-    // NOT downgrade it to hidden.
-    const autoKey = `${provider}:${detailUrl}`;
-    let existingAuto = null;
-    try { existingAuto = (await api.library.list()).find((e) => e.key === autoKey) || null; } catch { /* keep default */ }
-    await api.library.upsert({
-      key: autoKey, provider, url: detailUrl, name: title,
-      posterUrl: entry?.posterUrl || null, posterHeaders: entry?.posterHeaders || null, type: entry?.type || null,
-      hidden: existingAuto ? !!existingAuto.hidden : true,
-    });
   } catch (err) {
     if (await noteFailureAndSwitch(provider)) return;
     toast(`Stream resolution failed: ${err.message || err}`, 'error');
@@ -2543,6 +2531,18 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   player.progressKey = episode
     ? `${provider}:${detailUrl}::${episode.season ?? 1}::${episode.episode ?? 0}`
     : `${provider}:${detailUrl}`;
+  // Common playback lifecycle: register a hidden resume marker so Continue Watching
+  // can find this title from every entry point. Hidden entries stay out of bookmarks;
+  // an existing entry keeps whatever flag it had (never downgrade a visible bookmark).
+  const resumeEntryKey = `${provider}:${detailUrl}`;
+  api.library.list().then((items) => {
+    if ((items || []).some((item) => item && item.key === resumeEntryKey)) return null;
+    return api.library.upsert({
+      key: resumeEntryKey, provider, url: detailUrl, name: title || entry?.name || 'Untitled',
+      posterUrl: entry?.posterUrl || null, posterHeaders: entry?.posterHeaders || null,
+      type: entry?.type || null, hidden: true,
+    });
+  }).catch((err) => console.warn('[continue-watching] could not register playback', err));
   $('#player-title').textContent = player.title;
   $('#player-subtitle').textContent = player.subtitle;
   player.sources = Array.isArray(sources) && sources.length ? sources.slice() : [];
@@ -3003,7 +3003,7 @@ function saveProgressNow() {
   if (!Number.isFinite(dur) || dur <= 0) return;
   const positionMs = Math.floor(absoluteCurrentSec() * 1000);
   const durationMs = Math.floor(dur * 1000);
-  if (positionMs > 10000) api.progress.set(player.progressKey, positionMs, durationMs);
+  if (positionMs > 3000) api.progress.set(player.progressKey, positionMs, durationMs).catch((err) => console.warn('[progress] save failed', err));
 }
 
 function setPlayIcon(isPlaying) {
@@ -3045,10 +3045,13 @@ $('#pc-speed').addEventListener('click', () => {
   video.playbackRate = SPEED_STEPS[speedIndex];
   $('#pc-speed').textContent = `${SPEED_STEPS[speedIndex]}×`;
 });
-$('#pc-download').addEventListener('click', () => {
+$('#pc-download').addEventListener('click', async () => {
+  const btn = $('#pc-download');
+  if (btn.disabled) return;
   if (!player.current) { toast('Nothing playing.', 'info'); return; }
   const label = `${player.title}${player.episode ? ` ${episodeSummary(player.episode)}` : ''}`;
-  queueDownload(player.current, label, player.provider, null);
+  btn.disabled = true;
+  try { await queueDownload(player.current, label, player.provider, null); } finally { btn.disabled = false; }
 });
 $('#pc-audio').addEventListener('click', (e) => { e.stopPropagation(); toggleAudioMenu(); });
 $('#pc-skip').addEventListener('click', () => {
@@ -3207,6 +3210,8 @@ $('#silence-dismiss').addEventListener('click', () => { silenceBanner.hidden = t
 
 video.addEventListener('play', () => { setPlayIcon(true); pokeHud(); });
 video.addEventListener('pause', () => { setPlayIcon(false); clearTimeout(player.hideTimer); overlay.classList.remove('hud-hidden'); saveProgressNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgressNow(); });
+window.addEventListener('pagehide', saveProgressNow);
 video.addEventListener('ended', () => {
   setPlayIcon(false);
   $('#pc-skip').hidden = true;
@@ -3255,11 +3260,14 @@ function seekFromEvent(e) {
   const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
   const dur = absoluteDurationSec();
   if (Number.isFinite(dur) && dur > 0) seekToAbsolute(frac * dur);
+  else toast('Seeking is unavailable because this stream has no detected duration.', 'info', 2200);
 }
 let seeking = false;
 seekEl.addEventListener('pointerdown', (e) => { seeking = true; seekEl.setPointerCapture(e.pointerId); seekFromEvent(e); });
 seekEl.addEventListener('pointermove', (e) => { if (seeking) seekFromEvent(e); });
 seekEl.addEventListener('pointerup', () => { seeking = false; });
+seekEl.addEventListener('pointercancel', () => { seeking = false; });
+seekEl.addEventListener('lostpointercapture', () => { seeking = false; });
 seekEl.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 30 : 5;
   if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); e.preventDefault(); e.stopPropagation(); }
@@ -3309,6 +3317,9 @@ async function refreshLibraryButton() {
   }
 }
 $('#pc-library').addEventListener('click', async () => {
+  const libraryButton = $('#pc-library');
+  if (libraryButton.disabled) return;
+  libraryButton.disabled = true;
   const key = `${player.provider}:${player.detailUrl}`;
   const target = !player.inLibrary;
   player.inLibrary = target; // optimistic
@@ -3329,7 +3340,7 @@ $('#pc-library').addEventListener('click', async () => {
     $('#pc-library').classList.toggle('active', !target);
     $('#pc-library').setAttribute('aria-pressed', !target ? 'true' : 'false');
     toast('Library unavailable', 'error');
-  }
+  } finally { libraryButton.disabled = false; }
 });
 
 /* ═══════════ downloads ═══════════ */
@@ -3492,7 +3503,8 @@ function buildDownloadRow(job) {
   const actions = el('div', 'download-actions');
   if (job.status === 'downloading' || job.status === 'queued') {
     const cancel = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>', 'Cancel download');
-    cancel.onclick = () => {
+    cancel.type = 'button';
+    cancel.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation();
       cancel.disabled = true;
       cancel.style.opacity = '0.5';
       cancel.title = 'Cancelling…';
@@ -3516,11 +3528,20 @@ function buildDownloadRow(job) {
   } else {
     if (job.status === 'interrupted' || job.status === 'error' || job.status === 'cancelled') {
       const retry = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Retry download');
-      retry.onclick = async () => { const res = await api.downloads.retry(job.id); if (res && res.ok === false) toast(res.error || 'Could not retry', 'error'); };
+      retry.type = 'button';
+      retry.onclick = async (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        if (retry.disabled) return;
+        retry.disabled = true; retry.title = 'Retrying…';
+        try { const res = await api.downloads.retry(job.id); if (res && res.ok === false) toast(res.error || 'Could not retry', 'error'); }
+        catch (err) { toast(`Couldn’t retry: ${(err && err.message) || err}`, 'error'); }
+        finally { if (retry.isConnected) { retry.disabled = false; retry.title = 'Retry download'; } }
+      };
       actions.appendChild(retry);
     }
     const remove = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Remove from list');
-    remove.onclick = () => api.downloads.remove(job.id, { deleteFile: false });
+    remove.type = 'button';
+    remove.onclick = async (ev) => { ev.preventDefault(); ev.stopPropagation(); if (remove.disabled) return; remove.disabled = true; try { await api.downloads.remove(job.id, { deleteFile: false }); } catch (err) { toast(`Couldn’t remove: ${(err && err.message) || err}`, 'error'); if (remove.isConnected) remove.disabled = false; } };
     actions.appendChild(remove);
     if (job.filePath) {
       const show = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 8l2-3h5l2 2h9v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>', 'Show in folder');
@@ -3533,6 +3554,7 @@ function buildDownloadRow(job) {
 }
 function iconButton(svg, title) {
   const btn = el('button', 'icon-btn');
+  btn.type = 'button';
   btn.innerHTML = svg;
   btn.title = title;
   return btn;
@@ -4155,7 +4177,7 @@ async function renderSettings() {
   // ── Network / updates ─────────────────────────────────────────────────────
   const network = settingsCard('Network', 'How the app fetches repositories and extensions');
   network.appendChild(settingRow('jsDelivr proxy', 'Always fetch GitHub content through cdn.jsdelivr.net (auto-engaged after two consecutive raw.githubusercontent.com failures — undo from the toast)', toggle(!!settings.jsdelivrProxy, (v) => patchSettings({ jsdelivrProxy: v }))));
-  network.appendChild(settingRow('Check extension updates on launch', 'Automatically update all enabled extensions at startup', toggle(!!settings.checkUpdatesOnLaunch, (v) => patchSettings({ checkUpdatesOnLaunch: v }))));
+  network.appendChild(settingRow('Check app and extension updates on launch', 'Check for Cinelab desktop releases and automatically update enabled extensions at startup', toggle(!!settings.checkUpdatesOnLaunch, (v) => patchSettings({ checkUpdatesOnLaunch: v }))));
   body.appendChild(network);
 
   // ── Storage ───────────────────────────────────────────────────────────────

@@ -3,6 +3,28 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — resumable downloads + sleep recovery, Continue Watching lifecycle (Dec 14, 2026)
+────────────────────────────────────────────────────────────────────────────────────────
+[F] Downloads now use a .part staging file (never a visible file until complete),
+    persist ETag/Last-Modified + totalBytes, and on retry send Range + If-Range;
+    HTTP 206 with a matching validator appends, 200 safely restarts from zero,
+    an unusable partial file is discarded. main.js registers powerMonitor
+    suspend/resume hooks: live downloads are aborted as 'powerInterrupted' on
+    suspend and their .part files are requeued ~2.5s after resume (and ~5s after
+    app launch, recovering crash-interrupted jobs). Partial files without a
+    validator are never appended to.
+[F] Continue Watching: registered from the common openPlayer() lifecycle
+    (all entry points, incl. search cards); display threshold lowered 30s → 10s;
+    progress checkpoints at 3s and on pause/timeupdate/visibilitychange/pagehide.
+[F] Seek with unknown duration shows a toast instead of doing nothing;
+    pointercancel/lostpointercapture release the seek-drag state.
+[F] Player Download + library toggle and download rows get busy guards,
+    type=button, awaited IPC and error toasts (no more duplicate enqueues).
+[F] Update-check setting labelled accurately (gates desktop release check too).
+    Seek bar/download/player actions guarded against double-clicks.
+    NOTE: healing happens on resume/relaunch; no exponential backoff; sleep and
+    real-host Range behaviour need on-device verification (unverifiable here).
+
 UNRELEASED — resolving-stream loading icon (Dec 14, 2026)
 ──────────────────────────────────────────────────────────
 [F] The "Resolving stream…" toast now carries a spinner and stays visible until

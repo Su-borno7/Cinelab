@@ -98,7 +98,7 @@ test('http error leaves status error and no partial file', async () => {
   }
 });
 
-test('mid-stream failure deletes the partial file', async () => {
+test('mid-stream failure preserves a partial file for a safe retry', async () => {
   const dir = tmp();
   const restore = stubFetch(async () => erroringStreamResponse(['partial-bytes']));
   try {
@@ -106,7 +106,8 @@ test('mid-stream failure deletes the partial file', async () => {
     const job = dm.enqueue({ name: 'partial', url: 'https://cdn.example.com/b.mp4' });
     await waitFor(() => job.status === 'error');
     assert.equal(job.status, 'error');
-    assert.equal(fs.existsSync(job.filePath), false, 'partial file must be deleted on failure');
+    assert.equal(fs.existsSync(job.filePath), false, 'unfinished data must not appear as a completed download');
+    assert.equal(fs.existsSync(`${job.filePath}.part`), true, 'partial bytes are retained separately');
   } finally {
     restore();
   }
@@ -212,4 +213,36 @@ test('remove(id) drops the job from the persisted registry (after it settles)', 
   } finally {
     restore();
   }
+});
+
+
+test('retry resumes a validator-matched partial file with HTTP Range', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-test-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume', url: 'https://cdn.example.com/resume.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: '"v1"', lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  let seenRange = false;
+  const restore = stubFetch(async (_url, opts = {}) => {
+    seenRange = opts.headers.Range === 'bytes=6-' && opts.headers['If-Range'] === '"v1"';
+    return new Response('world', { status: 206, headers: {
+      'content-length': '5', 'content-range': 'bytes 6-10/11', etag: '"v1"',
+    } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `resume failed: ${dm.list()[0].error}`);
+    assert.equal(seenRange, true, 'retry must send Range and If-Range');
+    assert.equal(fs.readFileSync(filePath, 'utf8'), 'hello world');
+    assert.equal(fs.existsSync(`${filePath}.part`), false);
+  } finally { restore(); }
 });
