@@ -141,14 +141,14 @@ export default function Cta() {
               <div className="absolute -bottom-32 right-1/4 h-72 w-96 rounded-full bg-[#E50914]/20 blur-[110px]" />
             </div>
 
-            {/* ── app at a glance — the Android mark of our launcher icon ── */}
+            {/* ── app at a glance — the same Android wordmark artwork ── */}
             <div className="relative mx-auto flex max-w-4xl flex-col items-center gap-7 text-center sm:flex-row sm:gap-10 sm:text-left">
               <img
-                src="cinelab-icon.png"
-                alt="The Cinelab app icon — a flat red ring-segment C on a black badge, exactly as it appears on Android home screens"
-                width={144}
-                height={144}
-                className="h-28 w-28 shrink-0 rounded-[28%] shadow-[0_18px_50px_-12px_rgba(229,9,20,0.55)] ring-1 ring-white/15 sm:h-36 sm:w-36"
+                src="cinelab-banner.png"
+                alt="The Cinelab logo — a flat red ring-segment C beside the CINELAB wordmark, the same artwork used in the Android app"
+                width={1280}
+                height={360}
+                className="w-full max-w-md shrink-0 rounded-2xl border border-white/10 bg-ink-950 shadow-[0_18px_50px_-18px_rgba(229,9,20,0.5)] ring-1 ring-black/40 sm:max-w-[29rem] lg:max-w-[32rem]"
               />
               <div className="min-w-0">
                 <span className="inline-flex items-center gap-2 rounded-full border border-[#E50914]/40 bg-[#E50914]/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-[#ff6b6b]">
