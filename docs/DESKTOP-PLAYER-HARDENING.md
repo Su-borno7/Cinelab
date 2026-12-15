@@ -7,7 +7,7 @@ the public repository; test counts and run numbers are quoted as recorded.
 - **Scope:** desktop (Electron) player only. Android parity remains the priority and
   was not regressed.
 - **Timeline:** 2026-12-13 → 2026-12-14.
-- **Status at the time of writing:** desktop `1.0.22` published and CI-green (supersedes the startup-broken `1.0.20`).
+- **Status at the time of writing:** desktop `1.0.23` published and CI-green (supersedes the startup-broken `1.0.20`).
 
 Legend: **[F]** bug fix · **[U]** new capability · **[S]** shipped release
 
@@ -178,5 +178,6 @@ in 3.3.
 | `desktop-v1.0.19` | 2026-12-14T11:48:23Z | `49278464496` | `desktop-v1.0.19` |
 | `desktop-v1.0.20` | 2026-12-14T12:42:10Z | `49287963209` | `desktop-v1.0.20` |
 | `desktop-v1.0.21` | 2026-12-14T14:48:56Z | `49312489380` | `desktop-v1.0.21` |
+| `desktop-v1.0.22` | 2026-12-14T16:10:34Z | `49330231901` | `desktop-v1.0.22` |
 
 Related files: `docs/DESKTOP-CHANGES.txt` (running changelog), `docs/FEATURES.md` (feature list).

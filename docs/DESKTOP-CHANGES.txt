@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.22)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.23)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — resumable downloads + sleep recovery, Continue Watching lifecycle (Dec 14, 2026)
+DESKTOP 1.0.23 — resumable downloads, sleep recovery, Continue Watching lifecycle, CSP blob fix, resolving-spinner toast (Dec 14, 2026)
 ────────────────────────────────────────────────────────────────────────────────────────
 [F] Downloads now use a .part staging file (never a visible file until complete),
     persist ETag/Last-Modified + totalBytes, and on retry send Range + If-Range;
@@ -25,14 +25,14 @@ UNRELEASED — resumable downloads + sleep recovery, Continue Watching lifecycle
     NOTE: healing happens on resume/relaunch; no exponential backoff; sleep and
     real-host Range behaviour need on-device verification (unverifiable here).
 
-UNRELEASED — resolving-stream loading icon (Dec 14, 2026)
+DESKTOP 1.0.23 — resolving-stream loading icon (included in 1.0.23)
 ──────────────────────────────────────────────────────────
 [F] The "Resolving stream…" toast now carries a spinner and stays visible until
     bridge link resolution settles (open/fail), instead of being a static 2.5s
     message with no icon. New toastLoading() helper, .toast-loading styles,
     regression test (285/285 green).
 
-UNRELEASED — CSP allows blob: media/workers (Dec 14, 2026)
+DESKTOP 1.0.23 — CSP allows blob: media/workers (included in 1.0.23)
 ───────────────────────────────────────────────────────────
 [F] HLS.JS/DASH playback blocked by Content-Security-Policy: media-src was
     'self' http://127.0.0.1:* with no blob: — hls.js/dash.js attach MediaSource
