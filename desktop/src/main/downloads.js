@@ -188,7 +188,11 @@ class DownloadManager {
     const job = this.jobs.get(id);
     if (!job) return { ok: false };
     job.cancelled = true;
-    if (job.status === 'queued') job.status = 'cancelled';
+    // Flip the status SYNCHRONOUSLY — a big BDIX download on a wedged socket
+    // can take a while for the abort to unwind, and until then the UI kept
+    // showing "downloading", which made the cancel button look dead. Queued
+    // jobs already behaved this way; now every active status does too.
+    if (job.status !== 'done') job.status = 'cancelled';
     if (job.controller) job.controller.abort();
     // Destroying the write stream wakes a loop parked on backpressure
     // (once(file, 'drain')) — abort() alone can't reach that await, which is

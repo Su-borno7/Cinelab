@@ -3,6 +3,18 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — cancel download looks dead (user report on 1.0.30)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **Cancel now flips the job to "cancelled" SYNCHRONOUSLY.** Previously the status only
+    flipped after the abort unwound through the transfer loop — on a multi-GB BDIX file
+    with a wedged/slow socket the pill stayed "downloading" for seconds-to-never and the
+    ✕ appeared dead (verified: the manager itself cancelled in 2 ms when the transfer
+    unwinds). cancel() now sets status="cancelled" for every non-done job immediately,
+    emits synchronously, and the renderer re-renders the row on ok (no waiting on the
+    update event) plus shows "Download cancelled." — buttons rebuild to Retry/Remove.
+[F] 304/304 tests green (2 new: synchronous status flip on a wedged socket, renderer
+    cancel → row flips to cancelled pill + retry button).
+
 DESKTOP 1.0.30 — 1080p forward-seek "Seek failed on this source" storm (user report, on 1.0.29)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **A seek whose ffmpeg died before its first byte is now diagnosable.** The 1.0.29

@@ -3681,8 +3681,10 @@ function buildDownloadRow(job) {
         if (res && res.ok === false) {
           restore();
           toast('That download is no longer active — refreshing the list.', 'info');
-          renderDownloads();
+        } else {
+          toast('Download cancelled.', 'info', 2500);
         }
+        renderDownloads(); // flip the pill immediately — don't wait on the update event
       }).catch((err) => {
         restore();
         toast(`Couldn’t cancel: ${(err && err.message) || err}`, 'error');

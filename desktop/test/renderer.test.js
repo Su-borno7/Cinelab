@@ -229,14 +229,18 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       getLastWorking: async () => null,
       setLastWorking: async () => true,
     },
-    downloads: {
-      list: async () => [],
-      enqueue: async () => ({ id: 'dl-1' }),
-      cancel: async () => ({}),
-      remove: async () => ({}),
-      retry: async () => ({ ok: true }),
-      onUpdate: () => () => {},
-    },
+    downloads: (() => {
+      const jobs = [];
+      return {
+        list: async () => jobs.map((j) => ({ ...j })),
+        enqueue: async (job) => { jobs.push({ id: 'dl-1', status: 'downloading', name: job.name || 'd', url: job.url, progress: 0.4, receivedBytes: 400000000, totalBytes: 1000000000, filePath: '/tmp/dl.bin' }); return { id: 'dl-1' }; },
+        cancel: async (id) => { const j = jobs.find((x) => x.id === id); if (j) j.status = 'cancelled'; return { ok: true }; },
+        remove: async () => ({ ok: true }),
+        retry: async () => ({ ok: true }),
+        onUpdate: () => () => {},
+        __getJobs: jobs,
+      };
+    })(),
   };
   return {
     api, calls, homeItem, healthState, handlers, updateHandlers,
@@ -374,6 +378,27 @@ test('resolving stream toast carries a spinner and clears once links resolve', a
   await new Promise((resolve) => setTimeout(resolve, 350)); // dismiss timeout + remove
   assert.equal(doc.querySelector('#toast-root .toast-loading'), null, 'resolving toast cleared after resolution');
   assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player opened');
+});
+
+test('downloads screen: tapping cancel flips the row to cancelled (pill + buttons)', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ url: 'https://cdn.example.com/huge.mkv', name: 'huge.mkv' });
+  window.location.hash = '#/downloads';
+  await flush();
+  await flush();
+  const row = doc.querySelector('.download-row');
+  assert.ok(row, 'the enqueued job renders as a row');
+  assert.equal(row.querySelector('.status-pill').textContent, 'downloading');
+  const cancel = row.querySelector('button[title="Cancel download"]');
+  assert.ok(cancel, 'an active row carries the cancel button');
+  cancel.click();
+  await flush();
+  await flush();
+  await flush();
+  const pill = doc.querySelector('.download-row .status-pill');
+  assert.equal(pill.textContent, 'cancelled', 'the pill flips to cancelled once cancel lands');
+  assert.ok(doc.querySelector('button[title="Retry download"]'), 'retry becomes available after cancel');
 });
 
 test('movie detail Play resolves links and opens the player overlay', async () => {

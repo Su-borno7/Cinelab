@@ -133,6 +133,23 @@ test('cancel during transfer: status cancelled, partial file deleted', async () 
   }
 });
 
+test('cancel flips status to cancelled synchronously (a wedged socket cannot hold the pill at downloading)', async () => {
+  const dir = tmp();
+  // A fetch that never settles and never rejects on abort — simulates a wedged socket.
+  const restore = stubFetch(() => new Promise(() => {}));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'wedged', url: 'https://cdn.example.com/huge.mkv' });
+    await new Promise((r) => setImmediate(r));
+    const res = dm.cancel(job.id);
+    assert.equal(res.ok, true);
+    assert.equal(dm.jobs.get(job.id).status, 'cancelled', 'status flips synchronously, not after the abort unwinds');
+    assert.equal(dm.jobs.get(job.id).cancelled, true);
+  } finally {
+    restore();
+  }
+});
+
 test('interrupted downloads survive a restart and retry cleanly', async () => {
   const dir = tmp();
   const downloadsDir = path.join(dir, 'd');
