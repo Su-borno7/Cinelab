@@ -68,16 +68,22 @@ function inputArgs(url, headers = {}) {
  * be minutes apart on long-GOP rips (the "audio and video get unmatched" bug). Initial play
  * (ss = 0) stays stream-copy; seeks pay for a veryfast h264 re-encode to stay in sync.
  */
-function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo = false } = {}) {
+function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo = false, outputSeek = false } = {}) {
   // `-loglevel info -nostats`: the `Input #0 … Duration: HH:MM:SS.ss` banner is printed
   // at INFO — the default `warning` level suppresses it entirely, which is why the
   // player never learned the duration and the seek bar stayed dead.
   const args = ['-hide_banner', '-nostats', '-loglevel', 'info', '-nostdin'];
   args.push(...inputArgs(url, headers));
   const offset = Number.isFinite(ss) && ss > 0 ? Math.floor(ss) : 0;
-  if (offset > 0) args.push('-ss', String(offset));
+  // Input seeking (-ss before -i) relies on the upstream supporting byte ranges; when the
+  // proxy's probe says it does not, we fall back to OUTPUT seeking (-ss after -i): ffmpeg
+  // decode-and-discards up to the offset. That is slower but always lands on the right
+  // position — for non-seekable hosts the input -ss is silently ignored, which is why
+  // clicking the progress bar used to restart the video from the very beginning.
+  if (offset > 0 && !outputSeek) args.push('-ss', String(offset));
   const audio = Number.isInteger(audioIndex) && audioIndex >= 0 && audioIndex <= 15 ? audioIndex : 0;
   args.push('-i', String(url));
+  if (offset > 0 && outputSeek) args.push('-ss', String(offset), '-accurate_seek');
   args.push('-map', '0:v:0', '-map', `0:a:${audio}?`);
   if (reEncodeVideo || offset > 0) {
     // HEVC/10-bit/MPEG-4-class video: Chromium shows a black frame for these even after a

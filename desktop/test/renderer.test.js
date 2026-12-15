@@ -757,6 +757,34 @@ test('a container Chromium cannot demux reaches the player through /transcode', 
   assert.equal(doc.querySelector('#pc-engine').textContent, 'ffmpeg');
 });
 
+test('progress bar click restarts the transcode at the clicked offset', async () => {
+  // Seeking on the transcode path re-runs ffmpeg with -ss <clicked seconds>.
+  // Regression: the bar never sent a restart (or sent 0) — clicking anywhere
+  // sent the video back to the beginning.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, 1);
+  assert.equal(fake.calls.transcodeUrlCalls[0].ss, 0);
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  const ev = new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true });
+  seek.dispatchEvent(ev);
+  await flush();
+  await flush();
+  await flush();
+  const calls = fake.calls.transcodeUrlCalls;
+  assert.equal(calls.length, 2, 'the click issued its own transcode restart');
+  assert.equal(calls[1].ss, 3600, 'click at half a 7200 s stream asks ffmpeg for ss=3600');
+});
+
 test('m3u8 with uncertain audio starts natively — the probe never blocks Play', async () => {
   // Regression: every Play used to wait on a remote ffprobe (up to 20 s). Adaptive
   // sources are exempt — the silent-audio watchdog auto-restarts via the sidecar

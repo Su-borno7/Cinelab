@@ -62,6 +62,29 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
   return headers;
 }
 
+/**
+ * Ask the origin for a single byte. Returns true when it answers 206 (byte ranges
+ * supported → ffmpeg input seeking works). Any uncertainty (network error, timeout,
+ * 405) answers true: keep the status quo and let ffmpeg fail loudly if it must.
+ */
+async function probeRangeSupport(target, headers = {}, { timeoutMs = 8000 } = {}) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const res = await fetch(target, {
+      headers: Object.assign({}, headers, { Range: 'bytes=0-0' }),
+      redirect: 'follow',
+      signal: ctl.signal,
+    });
+    try { await res.body?.cancel(); } catch { /* we only wanted the status line */ }
+    return res.status === 206;
+  } catch {
+    return true;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function safeTokenEqual(a, b) {
   const bufA = Buffer.from(String(a || ''));
   const bufB = Buffer.from(String(b || ''));
@@ -190,10 +213,16 @@ class MediaProxy {
       return res.end('too many transcodes running');
     }
     const ss = Number(url.searchParams.get('ss') || '0');
+    const offset = Number.isFinite(ss) && ss > 0 ? Math.floor(ss) : 0;
     const audioRaw = Number(url.searchParams.get('a') || '0');
     const audioIndex = Number.isInteger(audioRaw) && audioRaw >= 0 && audioRaw <= 15 ? audioRaw : 0;
     const reEncodeVideo = url.searchParams.get('venc') === '1';
-    const args = buildFfmpegArgs({ url: target, headers, ss: Number.isFinite(ss) ? ss : 0, audioIndex, reEncodeVideo });
+    // Seek restarts: decide between fast input seeking and always-correct output seeking.
+    let outputSeek = false;
+    if (offset > 0) {
+      outputSeek = !(await probeRangeSupport(target, headers));
+    }
+    const args = buildFfmpegArgs({ url: target, headers, ss: offset, audioIndex, reEncodeVideo, outputSeek });
     const spawnImpl = this.transcode.spawnImpl || spawn;
     let child;
     try {

@@ -38,6 +38,20 @@ test('buildFfmpegArgs: -ss restarts re-encode video (seek keeps A/V aligned), no
   assert.ok(headersAt !== -1 && /Referer: https:\/\/ex\.com\//.test(args[headersAt + 1]), 'headers passed via -headers');
 });
 
+test('buildFfmpegArgs: outputSeek puts -ss after -i (decode-and-discard, works on non-Range hosts)', () => {
+  const args = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', ss: 3600, outputSeek: true });
+  const i = args.indexOf('-i');
+  const ss = args.indexOf('-ss');
+  assert.ok(ss !== -1 && i !== -1 && ss > i, '-ss must FOLLOW -i (output seeking)');
+  assert.equal(args[ss + 1], '3600');
+  assert.ok(args.includes('-accurate_seek'), 'accurate seek decode discards to the exact second');
+  const cv = args.indexOf('-c:v');
+  assert.equal(args[cv + 1], 'libx264', 'still re-encodes for A/V alignment');
+  // input-seek default unchanged
+  const fast = transcode.buildFfmpegArgs({ url: 'https://ex.com/v.mkv', ss: 3600 });
+  assert.ok(fast.indexOf('-ss') < fast.indexOf('-i'), 'default stays input seeking');
+});
+
 test('buildFfmpegArgs: zero/absent offset omits -ss entirely', () => {
   assert.equal(transcode.buildFfmpegArgs({ url: 'https://ex.com/a.mp4' }).includes('-ss'), false);
   assert.equal(transcode.buildFfmpegArgs({ url: 'https://ex.com/a.mp4', ss: 0 }).includes('-ss'), false);
@@ -138,6 +152,18 @@ test('probeRemote: parses ffprobe JSON, surfaces failures', async () => {
   assert.match(failed.error, /403|exit 1/);
 });
 
+function startLocalUpstream(handler, t) {
+  const server = http.createServer(handler);
+  return new Promise((resolve, reject) => {
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const port = server.address().port;
+      t.after(() => new Promise((res) => { server.closeAllConnections(); server.close(() => res()); }));
+      resolve(`http://127.0.0.1:${port}`);
+    });
+  });
+}
+
 function requestRaw(port, { path, headers = {}, method = 'GET' } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path, headers, method }, (res) => {
@@ -150,8 +176,13 @@ function requestRaw(port, { path, headers = {}, method = 'GET' } = {}) {
   });
 }
 
-test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through', async (t) => {
+test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through (Range-honoring host)', async (t) => {
   const payload = Buffer.from('FAKEMP4DATA-fragmented');
+  // Local upstream that answers single-byte Range requests with 206 → input seeking is kept.
+  const base = await startLocalUpstream((req, res) => {
+    if (req.headers.range) { res.writeHead(206, { 'content-range': 'bytes 0-0/100', 'content-length': '1' }); return res.end('x'); }
+    res.writeHead(200, { 'content-type': 'video/x-matroska', 'content-length': '100' }); res.end('x');
+  }, t);
   const { spawnImpl, calls } = fakeSpawn({ chunks: [payload.subarray(0, 8), payload.subarray(8)] });
   const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
@@ -160,7 +191,7 @@ test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through', async
   const denied = await requestRaw(proxy.port, { path: `/transcode?u=${encodeURIComponent('https://ex.com/a.mkv')}` });
   assert.equal(denied.status, 403);
 
-  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', { Referer: 'https://ex.com/' }, 90);
+  const url = proxy.transcodeUrlFor(`${base}/a.mkv`, { Referer: 'https://ex.com/' }, 90);
   const parsed = new URL(url);
   const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
   assert.equal(res.status, 200);
@@ -168,8 +199,32 @@ test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through', async
   assert.equal(res.body.toString(), payload.toString(), 'streamed bytes pass through untouched');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].cmd, '/fake/ffmpeg');
-  assert.ok(calls[0].args.includes('-ss'), 'offset forwarded to ffmpeg');
-  assert.equal(calls[0].args[calls[0].args.indexOf('-ss') + 1], '90');
+  const ss = calls[0].args.indexOf('-ss');
+  const i = calls[0].args.indexOf('-i');
+  assert.ok(ss !== -1 && i !== -1 && ss < i, 'a 206 host keeps fast input seeking');
+  assert.equal(calls[0].args[ss + 1], '90');
+});
+
+test('/transcode: seek falls back to output seeking when the origin ignores Range (the "progress bar restarts from 0" fix)', async (t) => {
+  // Upstream that ignores Range and answers 200 always. ffmpeg's input -ss would be silently
+  // ignored there, so the proxy must place -ss AFTER -i instead.
+  const base = await startLocalUpstream((req, res) => {
+    res.writeHead(200, { 'content-type': 'video/x-matroska', 'content-length': '100' }); res.end('x');
+  }, t);
+  const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = proxy.transcodeUrlFor(`${base}/a.mkv`, null, 90);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  const ss = calls[0].args.indexOf('-ss');
+  const i = calls[0].args.indexOf('-i');
+  assert.ok(ss !== -1 && i !== -1 && ss > i, 'output seeking: -ss placed AFTER -i');
+  assert.equal(calls[0].args[ss + 1], '90');
+  assert.ok(calls[0].args.includes('-accurate_seek'), 'decode-and-discard to the exact second');
 });
 
 test('/transcode: a=1&venc=1 select the second audio track and re-encode video', async (t) => {
