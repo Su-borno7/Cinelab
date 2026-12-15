@@ -3,6 +3,13 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — resolving-stream loading icon (Dec 14, 2026)
+──────────────────────────────────────────────────────────
+[F] The "Resolving stream…" toast now carries a spinner and stays visible until
+    bridge link resolution settles (open/fail), instead of being a static 2.5s
+    message with no icon. New toastLoading() helper, .toast-loading styles,
+    regression test (285/285 green).
+
 UNRELEASED — CSP allows blob: media/workers (Dec 14, 2026)
 ───────────────────────────────────────────────────────────
 [F] HLS.JS/DASH playback blocked by Content-Security-Policy: media-src was

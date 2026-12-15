@@ -103,6 +103,27 @@ function toast(message, type = 'info', timeout = 4200) {
 }
 
 /**
+ * Persistent loading toast for long-running work (e.g. bridge link resolution).
+ * Unlike toast(), it carries a spinner and does not auto-expire; the caller
+ * decides when the work settles via the returned dismiss function.
+ */
+function toastLoading(message) {
+  const root = $('#toast-root');
+  const node = el('div', 'toast info toast-loading');
+  const spinner = el('div', 'spinner toast-spinner');
+  spinner.setAttribute('aria-hidden', 'true');
+  const text = el('span', 'toast-text', message);
+  node.setAttribute('role', 'status');
+  node.append(spinner, text);
+  root.appendChild(node);
+  return () => {
+    node.style.opacity = '0';
+    node.style.transform = 'translateX(24px)';
+    setTimeout(() => node.remove(), 300);
+  };
+}
+
+/**
  * Undoable action toast (Section 8: auto jsDelivr switch). Stays up until the
  * user acts or dismisses; the message itself is the undo affordance.
  */
@@ -2365,7 +2386,7 @@ async function playEpisode(provider, url, d, ep, button) {
 
 async function startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList }) {
   if (button) { button.disabled = true; }
-  toast('Resolving stream…', 'info', 2500);
+  const dismissResolving = toastLoading('Resolving stream…');
   let session = state.detailSessions.get(detailUrl) || null;
   if (!session) {
     const siblings = entry && Array.isArray(entry._sources) && entry._sources.length ? entry._sources.slice() : null;
@@ -2405,6 +2426,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
     if (await noteFailureAndSwitch(provider)) return;
     toast(`Stream resolution failed: ${err.message || err}`, 'error');
   } finally {
+    dismissResolving();
     if (button) button.disabled = false;
   }
 }

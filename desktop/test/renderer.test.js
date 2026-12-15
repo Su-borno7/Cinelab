@@ -299,6 +299,33 @@ test('search runs, renders results, and navigates to detail', async () => {
   assert.match(doc.querySelector('#screen-detail').textContent, /Test Movie/);
 });
 
+test('resolving stream toast carries a spinner and clears once links resolve', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const origLoadLinks = fake.api.bridge.loadLinks;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  fake.api.bridge.loadLinks = async (provider, data, episode) => {
+    await gate;
+    return origLoadLinks(provider, data, episode);
+  };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  const loading = doc.querySelector('#toast-root .toast-loading');
+  assert.ok(loading, 'resolving toast shown while the bridge is pending');
+  assert.ok(loading.querySelector('.spinner'), 'loading toast carries a spinner icon');
+  assert.match(loading.textContent, /Resolving stream/);
+  release();
+  await flush();
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 350)); // dismiss timeout + remove
+  assert.equal(doc.querySelector('#toast-root .toast-loading'), null, 'resolving toast cleared after resolution');
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player opened');
+});
+
 test('movie detail Play resolves links and opens the player overlay', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
