@@ -3,6 +3,28 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — 1.0.26 on-device report: seek restart errors + false "No sound" toast
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **False "No sound on this stream — switching to the compatible audio track…" toast root-caused:**
+    no-cors media is zeroed for Web Audio, so the analyser flatlined on EVERY native
+    source (video audibly playing, toast fired anyway) and auto-restarted the stream
+    ~8 s in. Proxy-served media is now requested with crossorigin="anonymous"
+    (proxy responses carry Access-Control-Allow-Origin: *), so the analyser reads
+    real samples; raw-URL fallbacks keep the default so playback can't be CORS-blocked.
+[F] **Seek restart could 429 itself (MAX_TRANSCODES=3) and surface as a fatal video error:**
+    seek restarts abandoned the old same-target ffmpeg asynchronously; repeated/drag seeks
+    pinned the slot cap. The proxy now retires (SIGKILLs) in-flight same-target transcodes
+    before counting against the cap — the cap still protects genuinely different sources.
+[F] **Video error within 90 s of a seek restart no longer provider-hops:** the player
+    re-attaches the SAME source at the clicked position once (pendingFallbackResumeMs);
+    only a second failure falls into the redirect/hop chain. Ends the "This stream failed
+    on every source — choose a source." after every seek on no-Range origins.
+[F] **Resume position (Continue Watching, >20 s) now re-attaches through the seek-aware
+    sidecar even on the legacy/native path** — Chromium silently dropped the resume
+    currentTime on no-Range origins, losing the saved position.
+[F] 294/294 tests green (2 new regression tests: unseekable-native-seek → ffmpeg restart;
+    post-seek video error → same-source recovery).
+
 DESKTOP 1.0.26 — seek hardening after 1.0.25 user report (NATIVE engine)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] Range-probe network errors now fall FORWARD to the always-correct output seek

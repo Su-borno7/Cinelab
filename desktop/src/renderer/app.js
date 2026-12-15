@@ -399,6 +399,20 @@ async function mediaUrl(url, headers) {
     return url;
   }
 }
+/**
+ * Loopback-proxy media carries Access-Control-Allow-Origin: * — request it with
+ * crossorigin="anonymous" so the audio analyser gets real samples instead of the
+ * zeros a no-cors element is forced to emit (no-cors is why "No sound on this
+ * stream" toasted on streams with perfectly audible audio). Raw-URL fallbacks keep
+ * the default so CORS can never block playback outright.
+ */
+function applyMediaCrossOrigin(src) {
+  try {
+    if (src && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(src)) video.crossOrigin = 'anonymous';
+    else video.removeAttribute('crossorigin');
+  } catch { /* never break playback over a media attribute */ }
+}
+
 function posterUrl(item, sizePx) {
   // Most posters are plain https; only route through the proxy when headers exist.
   const url = item.posterUrl;
@@ -2178,6 +2192,7 @@ const player = {
   lastProbe: null,          // most recent ffprobe result for the current link (session)
   transcodeAutoTried: false, // watchdog already restarted this source via transcode once
   lastSeekAt: 0,             // when the last seek restart was issued (drives the error-path toast)
+  seekRecoveryUsed: false,   // one same-source recovery per source after a seek restart fails (never hop providers)
   hideTimer: null,
   lastSave: 0,
   inLibrary: false,
@@ -2190,10 +2205,21 @@ video.addEventListener('error', () => {
   // Fatal error on the native engine. HLS/DASH engines surface their own
   // fatal errors through their libraries; this is the catch-all.
   if (player.hls || player.dash) return;
-  // An error right after a seek restart is (almost always) the seek, not the source —
-  // say so out loud instead of silently hopping sources and restarting from 0:00.
-  if (player.lastSeekAt && Date.now() - player.lastSeekAt < 90000) {
+  // An error right after a seek restart is (almost always) the seek, not the source.
+  // Re-attach the SAME source at the clicked spot once — source-hopping after a seek
+  // is what exhausted the provider list and closed the player.
+  const seekRecent = player.lastSeekAt && Date.now() - player.lastSeekAt < 90000;
+  if (seekRecent) {
     toast('Seek failed on this source — reconnecting.', 'error', 5000);
+    if (!player.seekRecoveryUsed) {
+      player.seekRecoveryUsed = true;
+      pendingFallbackResumeMs = Math.max(1000, Math.floor(absoluteCurrentSec() * 1000));
+      const link = player.current;
+      if (link) {
+        attachSource(link).catch(() => handleFatalPlayback());
+        return;
+      }
+    }
   }
   handleFatalPlayback();
 });
@@ -2373,6 +2399,7 @@ async function restartTranscodeAt(absSec) {
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
   if (offset > 0) player.lastSeekAt = Date.now();
+  applyMediaCrossOrigin(url);
   renderAudioTrackButton();
   video.removeAttribute('src');
   video.load();
@@ -2997,6 +3024,7 @@ async function attachSource(link) {
   player.audioIndex = 0;
   player.reEncodeVideo = false;
   player.transcodeAutoTried = false;
+  player.seekRecoveryUsed = false;
   hideAudioMenu();
   renderAudioTrackButton();
 
@@ -3020,7 +3048,10 @@ async function attachSource(link) {
     resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
   }
 
-  if (mode === 'transcode') {
+  // Resume positions must land on the requested second even on origins without byte
+  // ranges — native Chromium silently ignores currentTime there. Re-attach through the
+  // sidecar (the same path the FFMPEG engine seeks use) instead of dropping the resume.
+  if (mode === 'transcode' || (resume > 0 && available)) {
     await restartTranscodeAt(resume);
     if (player.episode && state.settings?.skipIntroSeconds > 0 && resume <= 0 && player.transcode) {
       restartTranscodeAt(state.settings.skipIntroSeconds); // intro skip rides on the -ss offset
@@ -3029,6 +3060,7 @@ async function attachSource(link) {
   }
 
   const src = await mediaUrl(link.url, headers);
+  applyMediaCrossOrigin(src);
   const isM3u8 = link.isM3u8 || /\.m3u8(\?|$)/i.test(link.url);
   const isDash = link.isDash || /\.mpd(\?|$)/i.test(link.url);
   let engine = 'native';
@@ -3084,6 +3116,7 @@ async function closePlayer() {
     renderAudioTrackButton();
     player.activeSubtitle = null;
     player.transcodeAutoTried = false;
+    player.seekRecoveryUsed = false;
     silenceWatchStop();
     $('#pc-skip').hidden = true;
     player.skipSegments = [];

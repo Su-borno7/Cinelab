@@ -120,10 +120,43 @@ class MediaProxy {
     // { ffmpegPath, spawnImpl? } — ffmpegPath null/'' → /transcode answers 503.
     this.transcode = options.transcode && options.transcode.ffmpegPath ? options.transcode : null;
     this.activeTranscodes = 0; // each one is a full ffmpeg process
+    this.transcodeChildren = new Map(); // target -> Set<{child, release}> for the per-target retire path below
     // Fired once per transcode as soon as ffmpeg prints its input banner
     // ("Duration: HH:MM:SS.ss"), so the renderer can draw a real seek bar for
     // sources whose duration it cannot get any other way (piped fMP4, event HLS).
     this.onDuration = typeof options.onDuration === 'function' ? options.onDuration : null;
+  }
+
+  registerTranscodeChild(target, child, release) {
+    let set = this.transcodeChildren.get(target);
+    if (!set) { set = new Set(); this.transcodeChildren.set(target, set); }
+    set.add({ child, release });
+  }
+
+  unregisterTranscodeChild(target, child) {
+    const set = this.transcodeChildren.get(target);
+    if (!set) return;
+    for (const entry of [...set]) {
+      if (entry.child === child) set.delete(entry);
+    }
+    if (set.size === 0) this.transcodeChildren.delete(target);
+  }
+
+  /**
+   * A seek restart abandons the stream it replaces (the renderer aborts the old media
+   * request, but the browser's abort is asynchronous). Without this, the old child keeps
+   * pinning a slot against MAX_TRANSCODES while the new request arrives — repeated seeks
+   * filled the cap and 429'd, which the player surfaced as a fatal video error. Retire
+   * same-target in-flight children immediately instead.
+   */
+  retireAbandonedTranscodes(target) {
+    const set = this.transcodeChildren.get(target);
+    if (!set || set.size === 0) return;
+    for (const entry of [...set]) {
+      try { entry.release(); } catch { /* release must never throw */ }
+      try { entry.child.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+    this.transcodeChildren.delete(target);
   }
 
   /** URL for the /transcode route (same token gate as /media). */
@@ -227,6 +260,7 @@ class MediaProxy {
     if (headersB64) {
       try { headers = JSON.parse(Buffer.from(headersB64, 'base64url').toString('utf8')); } catch { headers = {}; }
     }
+    this.retireAbandonedTranscodes(target);
     if (this.activeTranscodes >= MAX_TRANSCODES) {
       res.writeHead(429, { 'Content-Type': 'text/plain' });
       return res.end('too many transcodes running');
@@ -253,9 +287,15 @@ class MediaProxy {
 
     this.activeTranscodes += 1;
     let counted = true;
-    const release = () => { if (counted) { counted = false; this.activeTranscodes -= 1; } };
+    const release = () => {
+      if (!counted) return;
+      counted = false;
+      this.activeTranscodes = Math.max(0, this.activeTranscodes - 1);
+      this.unregisterTranscodeChild(target, child);
+    };
     child.on('close', release);
     child.on('error', release);
+    this.registerTranscodeChild(target, child, release);
     let stderrTail = '';
     let durationReported = false;
     child.stderr && child.stderr.on('data', (d) => {

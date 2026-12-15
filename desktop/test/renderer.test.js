@@ -869,6 +869,75 @@ test('progress bar click restarts the transcode at the clicked offset', async ()
   assert.equal(calls[1].ss, 3600, 'click at half a 7200 s stream asks ffmpeg for ss=3600');
 });
 
+test('seek on an unseekable NATIVE stream routes to the ffmpeg restart', async () => {
+  // Chromium cannot seek a no-Range origin (seekable.length === 0) and silently drops
+  // `currentTime` assignments — clicking the bar used to do nothing (or reload at 00:00).
+  // The click must now arm the same ffmpeg restart path the FFMPEG engine uses.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/movie.mp4' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#pc-engine').textContent, 'native', 'starts on the native engine');
+  const video = doc.querySelector('#player-video');
+  Object.defineProperty(video, 'duration', { configurable: true, value: 7200 });
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  const calls = fake.calls.transcodeUrlCalls;
+  assert.equal(calls.length, 1, 'the unseekable native seek issued its own transcode restart');
+  assert.equal(calls[0].ss, 3600, 'click at half a 7200 s stream asks ffmpeg for ss=3600');
+  assert.equal(doc.querySelector('#pc-engine').textContent, 'ffmpeg');
+});
+
+test('video error right after a seek re-attaches the SAME source, never provider-hops', async () => {
+  // A <video> error inside 90 s of a seek restart used to fall into handleFatalPlayback:
+  // close the player, hop every provider, and die with "failed on every source".
+  // It must instead recover by re-attaching the same source at the clicked position once.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  const callsBefore = fake.calls.transcodeUrlCalls.length;
+  const video = doc.querySelector('#player-video');
+  video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+  const calls = fake.calls.transcodeUrlCalls;
+  assert.ok(calls.length > callsBefore, 'the error recovery re-attached the source instead of provider-hopping');
+  assert.equal(calls[calls.length - 1].ss, 3600, 'recovery resumes at the clicked position');
+  assert.doesNotMatch($toastRootText(doc), /failed on every source/, 'no source-exhaustion toast for a seek error');
+});
+
+function $toastRootText(doc) {
+  const root = doc.querySelector('#toast-root');
+  return root ? root.textContent || '' : '';
+}
+
 test('m3u8 with uncertain audio starts natively — the probe never blocks Play', async () => {
   // Regression: every Play used to wait on a remote ffprobe (up to 20 s). Adaptive
   // sources are exempt — the silent-audio watchdog auto-restarts via the sidecar
