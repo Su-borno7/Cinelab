@@ -4382,6 +4382,9 @@ async function renderSettings() {
 
   // ── About ───────────────────────────────────────────────────────────────────
   const about = settingsCard('About', 'Cinelab');
+  const madeWith = el('div', 'setting-row made-with-suborno');
+  madeWith.appendChild(el('div', 'setting-label', 'Made with 💙 by Suborno'));
+  about.appendChild(madeWith);
   about.appendChild(settingRow('Updates', 'Updates download in the background and install on restart', (() => {
     const wrap = el('div', 'update-check');
     const b = el('button', 'btn btn-small btn-ghost', 'Check for updates');

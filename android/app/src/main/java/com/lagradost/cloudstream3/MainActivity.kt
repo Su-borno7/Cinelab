@@ -213,6 +213,7 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
         private const val PLUGIN_UPDATE_CHECK_INTERVAL_MS = 12L * 60L * 60L * 1000L
         private const val APP_UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
         private const val JSDELIVR_PROBE_FAIL_COUNT_KEY = "jsdelivr_probe_fail_count_key"
+        private const val MADE_WITH_SUBORNO_SHOWN_KEY = "made_with_suborno_shown_v1"
 
         var activityResultLauncher: ActivityResultLauncher<Intent>? = null
 
@@ -2115,6 +2116,23 @@ class MainActivity : AppCompatActivity(), ColorPickerDialogListener, BiometricCa
 
         // Start the download queue
         DownloadQueueManager.init(this)
+
+        // A one-time hello from the app's maker. Keep the copy identical to the
+        // credit shown in Settings; the SharedPreferences marker makes it show
+        // only on the first launch of this install/profile.
+        if (!settingsManager.getBoolean(MADE_WITH_SUBORNO_SHOWN_KEY, false)) {
+            val shown = safe {
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.app_name)
+                    .setMessage(R.string.made_with_suborno)
+                    .setPositiveButton(R.string.ok, null)
+                    .show()
+                true
+            } == true
+            if (shown) {
+                settingsManager.edit { putBoolean(MADE_WITH_SUBORNO_SHOWN_KEY, true) }
+            }
+        }
     }
 
     /** Biometric stuff **/

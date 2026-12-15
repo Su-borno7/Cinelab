@@ -152,6 +152,20 @@
                     android:textColor="?attr/textColor"
                     tools:text="21/03/2024 09:02 pm" />
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/made_with_suborno"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingStart="16dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="16dp"
+                android:paddingBottom="18dp"
+                android:text="@string/made_with_suborno"
+                android:textColor="?attr/textColor"
+                android:textSize="13sp"
+                android:textStyle="normal" />
         </LinearLayout>
     </ScrollView>
 </androidx.constraintlayout.widget.ConstraintLayout>

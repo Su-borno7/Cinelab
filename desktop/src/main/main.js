@@ -657,6 +657,18 @@ app.whenReady().then(async () => {
 
   registerIpc();
   createWindow();
+  // One-time first-open credit. Flags live outside settings.json so the renderer
+  // never sees or writes the marker.
+  if (!state.getFlag('madeWithSubornoShownV1')) {
+    state.setFlag('madeWithSubornoShownV1', true);
+    dialog.showMessageBox({
+      type: 'info',
+      title: 'Cinelab',
+      message: 'Made with 💙 by Suborno',
+      buttons: ['OK'],
+      noLink: true,
+    }).catch((err) => console.log('[first-open] credit dialog failed:', err && err.message ? err.message : err));
+  }
   seedVerifiedCatalogueRepo();
   autoCheckUpdates();
   reachability.probeInBackground().then((ok) => {
