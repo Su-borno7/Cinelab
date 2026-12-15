@@ -48,7 +48,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p website/download
-          TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" --jq '[.[] | select(.prerelease == false and (.tag_name | startswith("android-v")))][0].tag_name // ""')
+          # 100 (API max): desktop-v1.0.x releases are cut far more often than android-v*,
+          # and a 20-row window no longer reaches the latest stable Android release.
+          TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select(.prerelease == false and (.tag_name | startswith("android-v")))][0].tag_name // ""')
           if [ -z "$TAG" ]; then
             echo "No stable android-v* release found; refusing to deploy a site whose APK link would 404."
             exit 1
