@@ -189,5 +189,6 @@ in 3.3.
 | `desktop-v1.0.24` | 2026-12-15T07:09:27Z | `49484780154` | `desktop-v1.0.24` |
 | `desktop-v1.0.25` | 2026-12-15T08:16:23Z | `49495129315` | `desktop-v1.0.25` |
 | `desktop-v1.0.26` | 2026-12-15T09:19:29Z | `49505730514` | `desktop-v1.0.26` |
+| `desktop-v1.0.27` | 2026-12-15T09:52:32Z | `49511703904` | `desktop-v1.0.27` |
 
 Related files: `docs/DESKTOP-CHANGES.txt` (running changelog), `docs/FEATURES.md` (feature list).
