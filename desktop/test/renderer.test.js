@@ -213,7 +213,15 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
         list: async () => [...store.entries()].map(([key, v]) => ({ key, ...v })),
       };
     })(),
-    history: { list: async () => ['earlier search'], add: async () => ['earlier search'], clear: async () => {} },
+    history: (() => {
+      let items = ['earlier search'];
+      return {
+        list: async () => [...items],
+        add: async (q) => { const t = String(q || '').trim(); if (t && !items.includes(t)) items = [t, ...items]; return [...items]; },
+        clear: async () => { items = []; },
+        remove: async (q) => { items = items.filter((x) => x !== q); return [...items]; },
+      };
+    })(),
     sourceHealth: {
       getAll: async () => healthState,
       record: async (p) => { calls.recordArgs.push(p); return {}; },
@@ -1081,6 +1089,45 @@ test('typing shows a history suggestion; clicking it runs the search', async () 
   assert.equal(input.value, 'earlier search');
   assert.match(doc.querySelector('#search-meta').textContent, /result/i);
   assert.equal(doc.querySelector('#search-suggestions').hidden, true, 'suggestions hide after submit');
+});
+
+test('search screen entry renders recent searches with per-item remove buttons', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  await flush();
+  const wrap = doc.querySelector('#search-history');
+  assert.equal(wrap.hidden, false, 'recent searches are visible on entry');
+  const chip = [...wrap.querySelectorAll('.history-chip')].find((c) => /earlier search/.test(c.textContent));
+  assert.ok(chip, 'the fake history item rendered as a chip');
+  const remove = chip.querySelector('button[title="Remove from history"]');
+  assert.ok(remove, 'each chip carries a remove button');
+  remove.click();
+  await flush();
+  await flush();
+  assert.ok(!/earlier search/.test(wrap.textContent), 'clicking × removes the entry');
+});
+
+test('clear recent searches empties the list; Undo restores it', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/search';
+  await flush();
+  await flush();
+  const wrap = doc.querySelector('#search-history');
+  const clearAll = wrap.querySelector('.history-clear-all');
+  assert.ok(clearAll, 'a Clear recent searches action is offered');
+  clearAll.click();
+  await flush();
+  await flush();
+  assert.equal(wrap.querySelectorAll('.history-chip').length, 0, 'the list is emptied');
+  const undo = [...doc.querySelectorAll('#toast-root button')].find((b) => /undo/i.test(b.textContent));
+  assert.ok(undo, 'an Undo action is offered after clearing');
+  undo.click();
+  await flush();
+  await flush();
+  assert.ok([...wrap.querySelectorAll('.history-chip')].some((c) => /earlier search/.test(c.textContent)), 'Undo restores the entries');
 });
 
 test('query with no matches falls back to recent searches', async () => {

@@ -773,3 +773,19 @@ input, select, textarea { font-family: inherit; }
 /* in-player buffering/loading spinner (pointer-events none so the HUD stays clickable) */
 .player-loading { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; pointer-events: none; }
 .spinner-large { width: 46px; height: 46px; border-width: 3px; }
+
+/* Recent-searches utility button (2026-12-15) — Android parity: clear-all with Undo */
+.history-clear-all {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  font-size: 11.5px;
+  border-radius: 99px;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--border);
+  cursor: pointer;
+  transition: color .15s ease, border-color .15s ease, background .15s ease;
+}
+.history-clear-all:hover { color: var(--text); border-color: var(--text-faint); background: var(--surface-2); }
+.history-clear-all:active { transform: scale(.98); }

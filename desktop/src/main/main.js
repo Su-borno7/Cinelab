@@ -528,6 +528,7 @@ function registerIpc() {
   ipcMain.handle('history:list', () => state.historyList());
   ipcMain.handle('history:add', (_event, query) => state.historyAdd(query));
   ipcMain.handle('history:clear', () => state.historyClear());
+  ipcMain.handle('history:remove', (_event, query) => state.historyRemove(query));
 
   // --- downloads -----------------------------------------------------------------------
   ipcMain.handle('downloads:list', () => downloads.list());

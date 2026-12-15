@@ -324,6 +324,16 @@ class AppState {
     this.history.save();
   }
 
+  /** Remove a single search-history entry (exact match). Returns the updated list. */
+  historyRemove(query) {
+    const q = String(query == null ? '' : query).trim();
+    if (!q) return this.historyList();
+    const items = this.historyList().filter((item) => item !== q);
+    this.history.data = { items };
+    this.history.save();
+    return items;
+  }
+
   /** Merge imported history (newest-first) with existing entries; imported wins ordering; capped at 24. */
   historyImport(listNewestFirst) {
     const incoming = Array.isArray(listNewestFirst) ? listNewestFirst : [];

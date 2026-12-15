@@ -3,6 +3,20 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — recent searches never rendered on Search-screen entry (user report)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **Recent searches did not appear (and so had no remove button) on the Search screen:**
+    #search-history was populated only from runSearch('')'s empty-query branch, never on
+    screen entry, so the block rendered empty. Entry into Search (with a blank box) now
+    calls renderHistory(); clearing the box re-renders; typing hides the chips.
+[F] **A proper per-entry delete path:** new `history:remove` IPC (store.historyRemove,
+    exact match) replaces the O(n) clear-then-re-add shuffle in the chip's × button.
+[F] **Android parity additions:** the chip row now ends with a "Clear recent searches"
+    action (dashed pill); clearing offers an Undo toast (app's established pattern),
+    which restores the previous list (order preserved). × buttons carry aria-labels.
+[F] 297/297 tests green (2 new regression tests: entry render + per-item remove,
+    clear-all + Undo restore).
+
 UNRELEASED — 1080p "player loads forever then throws an error" (verified fix)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **ROOT CAUSE (user report after 1.0.28): 480p works, 1080p dies on seek/source-switch

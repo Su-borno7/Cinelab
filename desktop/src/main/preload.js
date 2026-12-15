@@ -122,6 +122,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     list: () => invoke('history:list'),
     add: (query) => invoke('history:add', query),
     clear: () => invoke('history:clear'),
+    remove: (query) => invoke('history:remove', query),
   },
 
   downloads: {

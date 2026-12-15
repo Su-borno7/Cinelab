@@ -267,6 +267,11 @@ function renderRoute() {
   else if (screen === 'extensions') renderExtensions();
   else if (screen === 'settings') renderSettings();
   else if (screen === 'detail') renderDetail(parts[1] || '', decodeURIComponent(parts.slice(2).join('/') || ''));
+  else if (screen === 'search') {
+    const q = searchInput.value.trim();
+    $('#search-history').hidden = !!q;
+    if (!q) { hideSuggestions(); renderHistory(); }
+  }
 }
 function go(route) { navigate(`#/${route}`); }
 function rememberDetailSession(session) {
@@ -1614,21 +1619,48 @@ function renderSearchGrid() {
   $('#search-more').hidden = ![...state.searchHasNext.values()].some(Boolean);
 }
 
+/**
+ * Recent searches under the (blank) search box — Android's history list, parity port:
+ * a chip per term, an × to delete the single entry, and a "Clear recent searches"
+ * action with an Undo toast (no destructive confirm dialogs, per app convention).
+ */
 async function renderHistory() {
   const wrap = $('#search-history');
+  if (!wrap) return;
   wrap.innerHTML = '';
-  const items = await api.history.list();
+  let items = [];
+  try { items = await api.history.list(); } catch { items = []; }
   if (!items.length) return;
-  for (const item of items.slice(0, 10)) {
+  for (const item of items.slice(0, 12)) {
     const chip = el('span', 'history-chip');
+    chip.title = item;
     chip.appendChild(document.createTextNode(item));
     const remove = el('button', null, '×');
     remove.title = 'Remove from history';
-    remove.onclick = async (ev) => { ev.stopPropagation(); const next = (await api.history.list()).filter((x) => x !== item); await api.history.clear(); for (const q of next.reverse()) await api.history.add(q); renderHistory(); };
+    remove.setAttribute('aria-label', `Remove “${item}” from recent searches`);
+    remove.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      try { if (api.history.remove) await api.history.remove(item); } catch { /* fall through to re-render */ }
+      renderHistory();
+    });
     chip.appendChild(remove);
-    chip.onclick = () => { searchInput.value = item; runSearch(true); };
+    chip.addEventListener('click', () => { searchInput.value = item; runSearch(true); });
     wrap.appendChild(chip);
   }
+  const clearAll = el('button', 'history-clear-all', 'Clear recent searches');
+  clearAll.type = 'button';
+  clearAll.setAttribute('aria-label', 'Clear all recent searches');
+  clearAll.addEventListener('click', async () => {
+    let prev = [];
+    try { prev = await api.history.list(); } catch { prev = []; }
+    try { await api.history.clear(); } catch { /* best effort */ }
+    renderHistory();
+    toastWithAction('Recent searches cleared.', 'Undo', async () => {
+      for (const q of prev.slice().reverse()) { try { await api.history.add(q); } catch { /* best effort restore */ } }
+      renderHistory();
+    });
+  });
+  wrap.appendChild(clearAll);
 }
 
 let searchSeq = 0; // bumped on every new search so late answers from an old one are dropped
@@ -1717,7 +1749,10 @@ searchInput.addEventListener('keydown', (e) => {
   }
 });
 searchInput.addEventListener('input', debounce(() => {
+  const q = searchInput.value.trim();
   $('#search-clear').hidden = !searchInput.value;
+  $('#search-history').hidden = !!q;
+  if (!q) renderHistory(); // the box was cleared — re-render the chips
   updateSuggestions();
 }, 300));
 $('#search-clear').addEventListener('click', () => { searchInput.value = ''; runSearch(true); searchInput.focus(); });
