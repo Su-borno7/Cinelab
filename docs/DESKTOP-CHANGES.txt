@@ -3,6 +3,30 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — 1080p forward-seek "Seek failed on this source" storm (user report, on 1.0.29)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **A seek whose ffmpeg died before its first byte is now diagnosable.** The 1.0.29
+    flush commits a 200 at ~1 s; when ffmpeg later exits without emitting any stdout
+    the response goes out empty (Chromium → <video> error) and the WHY was invisible.
+    The proxy now fires `onTranscodeFail` (target/offset/stderr tail) in every path
+    where ffmpeg exits without producing a byte; the main process broadcasts it as
+    `transcode:failed`; the renderer joins the ffmpeg tail into the "Seek failed"
+    toast and logs it to the console. A failed seek now tells the user the real
+    reason instead of a generic toast.
+[F] **Seek-error toast storm silenced:** every <video> error inside 90 s of a seek
+    restart used to re-emit "Seek failed on this source — reconnecting." — rapid
+    forward taps stacked a dozen identical toasts. Now at most one per seek; the flag
+    resets on each new seek.
+[F] **Uncertain Range probes are briefly cached:** network-error/timeout probe answers
+    used to re-probe on every seek (4 s + an extra connection each time). Some hosts
+    kill the probe's own connection — the re-probe then doubled connection pressure on
+    an already-hostile origin. Uncertain answers are cached 2 minutes; a seek's
+    double-connect is only re-paid after the TTL. Definitive HTTP answers unchanged.
+[F] NOT fixed this round (needs on-device diagnostics): WHY ffmpeg dies instantly on
+    the user's BDIX host — a 6-minute 1080p MKV deep seek works end-to-end locally
+    (headers 1.06 s, moov at ~1.2 s, valid stream). The stderr tail from this build
+    will identify the cause on the user's machine. 302/302 tests green (5 new).
+
 DESKTOP 1.0.29 — recent searches never rendered on Search-screen entry (user report)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Recent searches did not appear (and so had no remove button) on the Search screen:**

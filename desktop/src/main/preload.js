@@ -103,6 +103,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   transcodeProbe: (target, headers) => invoke('transcode:probe', target, headers),
   transcodeUrl: (target, headers, ssSec, opts) => invoke('transcode:url', target, headers, ssSec, opts),
   onTranscodeDuration: subscribe('transcode:duration'),
+  onTranscodeFailed: subscribe('transcode:failed'),
 
   library: {
     list: () => invoke('library:list'),

@@ -618,8 +618,14 @@ app.whenReady().then(async () => {
     try { mainWindow.webContents.send('transcode:duration', { url, durationSec }); } catch { /* window gone */ }
   };
 
+  const broadcastTranscodeFail = (info) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try { console.error('[transcode] ffmpeg exited before first byte (ss=%s): %s', info && info.offset, info && info.tail); } catch { /* ignore */ }
+    try { mainWindow.webContents.send('transcode:failed', info); } catch { /* window gone */ }
+  };
+
   resolveTranscode();
-  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration });
+  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration, onTranscodeFail: broadcastTranscodeFail });
   await proxy.start();
   transcodeAvailable().catch(() => {}); // log-and-cache in the background
 

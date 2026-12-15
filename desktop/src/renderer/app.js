@@ -2229,6 +2229,8 @@ const player = {
   transcodeAvailable: false, // sidecar presence learned at attach time — the seek fallback depends on it
   lastSeekAt: 0,             // when the last seek restart was issued (drives the error-path toast)
   seekRecoveryUsed: false,   // one same-source recovery per source after a seek restart fails (never hop providers)
+  seekErrorToastShown: false, // the "Seek failed" toast shows at most once per seek operation (storm guard)
+  lastTranscodeFail: null,    // { tail, at } — ffmpeg died before its first byte (from main); included in the toast
   hideTimer: null,
   lastSave: 0,
   inLibrary: false,
@@ -2246,7 +2248,12 @@ video.addEventListener('error', () => {
   // is what exhausted the provider list and closed the player.
   const seekRecent = player.lastSeekAt && Date.now() - player.lastSeekAt < 90000;
   if (seekRecent) {
-    toast('Seek failed on this source — reconnecting.', 'error', 5000);
+    if (!player.seekErrorToastShown) {
+      player.seekErrorToastShown = true;
+      const fail = player.lastTranscodeFail && Date.now() - player.lastTranscodeFail.at < 8000 ? player.lastTranscodeFail : null;
+      const detail = fail && fail.tail ? (fail.tail.split(/\r?\n/).filter(Boolean).slice(-1)[0] || '').trim() : '';
+      toast(detail ? `Seek failed on this source — reconnecting. (${detail.slice(0, 180)})` : 'Seek failed on this source — reconnecting.', 'error', 6000);
+    }
     if (!player.seekRecoveryUsed) {
       player.seekRecoveryUsed = true;
       pendingFallbackResumeMs = Math.max(1000, Math.floor(absoluteCurrentSec() * 1000));
@@ -2424,7 +2431,7 @@ async function restartTranscodeAt(absSec) {
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
-  if (offset > 0) player.lastSeekAt = Date.now();
+  if (offset > 0) { player.lastSeekAt = Date.now(); player.seekErrorToastShown = false; }
   applyMediaCrossOrigin(url);
   renderAudioTrackButton();
   video.removeAttribute('src');
@@ -4544,6 +4551,15 @@ $('#downloads-clear-done').addEventListener('click', async () => {
   for (const job of finished) await api.downloads.remove(job.id, { deleteFile: false });
   renderDownloads();
 });
+
+if (typeof api.onTranscodeFailed === 'function') {
+  api.onTranscodeFailed((info) => {
+    if (info && info.tail) {
+      player.lastTranscodeFail = { tail: String(info.tail), at: Date.now() };
+      try { console.error('[transcode] ffmpeg failed before first byte (ss=%s):\n%s', info.offset, info.tail); } catch { /* ignore */ }
+    }
+  });
+}
 
 api.onExtensionsChanged((eventName) => {
   if (eventName === 'bridge-ready') {

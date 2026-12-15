@@ -132,6 +132,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       applyToBridge: async () => ({ providers: [], failed: [] }),
     },
     onExtensionsChanged: (cb) => { handlers.extChanged = cb; return () => {}; },
+    onTranscodeFailed: (cb) => { handlers.transcodeFail = cb; return () => {}; },
     bridge: {
       status: async () => ({ running: true }),
       providers: async () => {
@@ -939,6 +940,60 @@ test('video error right after a seek re-attaches the SAME source, never provider
   assert.ok(calls.length > callsBefore, 'the error recovery re-attached the source instead of provider-hopping');
   assert.equal(calls[calls.length - 1].ss, 3600, 'recovery resumes at the clicked position');
   assert.doesNotMatch($toastRootText(doc), /failed on every source/, 'no source-exhaustion toast for a seek error');
+});
+
+test('repeated video errors inside the seek window raise ONE seek-failed toast (no storm)', async () => {
+  const { window } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  for (let i = 0; i < 5; i += 1) video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  await flush();
+  const occurrences = ($toastRootText(doc).match(/Seek failed on this source/g) || []).length;
+  assert.equal(occurrences, 1, `the seek-failure toast must fire once per seek, got ${occurrences}`);
+});
+
+test('a seek failure surfaces the ffmpeg stderr tail in the toast (diagnosing dead transcodes)', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  fake.handlers.transcodeFail({ offset: 3600, tail: 'some ffmpeg banner\nError opening output files: boom — Invalid argument\n' });
+  const video = doc.querySelector('#player-video');
+  video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  await flush();
+  assert.match($toastRootText(doc), /Invalid argument/, 'the ffmpeg reason reaches the user instead of a generic toast');
 });
 
 function $toastRootText(doc) {

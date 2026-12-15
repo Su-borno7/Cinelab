@@ -330,6 +330,52 @@ test('/transcode: ffmpeg producing nothing yields 502', async (t) => {
   assert.match(res.body.toString(), /403/);
 });
 
+test('/transcode: ffmpeg dying without producing bytes calls onTranscodeFail with the stderr tail', async (t) => {
+  const { spawnImpl } = fakeSpawn({ chunks: [], code: 1, stderr: 'x264 encoder not found\n' });
+  const seen = [];
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 502, 'ffmpeg died before the ~1 s flush → 502 as before');
+  assert.equal(seen.length, 1, 'diagnostic callback fires exactly once');
+  assert.match(seen[0].tail, /x264 encoder not found/);
+  assert.equal(seen[0].offset, 0);
+});
+
+test('/transcode: onTranscodeFail does NOT fire when ffmpeg streams bytes', async (t) => {
+  const { spawnImpl } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
+  const seen = [];
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  assert.equal(seen.length, 0, 'a healthy stream does not raise a failure diagnostic');
+});
+
+test('/transcode: a network-uncertain Range probe is cached briefly (no re-probe per seek)', async (t) => {
+  // Host kills the probe's connection (BDIX single-connection tokens do this). The probe
+  // answers "uncertain" — before this fix every seek re-probed (4 s + another connection).
+  let hits = 0;
+  const base = await startLocalUpstream((req, res) => { hits += 1; req.socket.destroy(); }, t);
+  const { spawnImpl } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  for (let i = 0; i < 2; i += 1) {
+    const url = proxy.transcodeUrlFor(`${base}/a.mkv`, null, 90);
+    const parsed = new URL(url);
+    const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+    assert.equal(res.status, 200);
+  }
+  assert.equal(hits, 1, 'the uncertain probe answer is cached instead of re-probing on the next seek');
+});
+
 test('/transcode: 503 when the sidecar is missing', async (t) => {
   const proxy = new MediaProxy();
   await proxy.start();

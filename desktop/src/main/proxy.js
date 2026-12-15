@@ -64,20 +64,25 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
 
 /**
  * Ask the origin for a single byte. Returns true when it answers 206 (byte ranges
- * supported → ffmpeg input seeking works). Definite answers are cached per origin.
- * Network-error/timeout/405 answers are fail-forward (output seeking) and never cached.
+ * supported → ffmpeg input seeking works). Definite HTTP answers are cached per origin
+ * forever; network-error/timeout answers are also cached, but only briefly — some hosts
+ * kill the probe's own connection, and re-probing on every seek doubles connection
+ * pressure (and the 4 s wait) against a host that is already rate-limiting us.
  */
-const rangeSupportCache = new Map(); // origin -> boolean — each seek used to re-probe (and re-wait)
+const rangeSupportCache = new Map(); // origin -> { ok, definitive, at }
+const RANGE_PROBE_UNCERTAIN_TTL_MS = 2 * 60 * 1000;
 function rangeSupportCached(target, headers) {
   let origin = null;
   try { origin = new URL(target).origin; } catch { origin = null; }
-  if (origin && rangeSupportCache.has(origin)) return Promise.resolve(rangeSupportCache.get(origin));
+  if (origin) {
+    const hit = rangeSupportCache.get(origin);
+    if (hit && (hit.definitive || Date.now() - hit.at < RANGE_PROBE_UNCERTAIN_TTL_MS)) return Promise.resolve(hit.ok);
+    rangeSupportCache.delete(origin);
+  }
   return doProbeRangeSupport(target, headers).then(({ ok, definitive }) => {
-    // Only definite HTTP answers are cached — a network-error "true" would force input
-    // seeking forever on a host that may well ignore ranges.
-    if (origin && definitive) {
+    if (origin) {
       if (rangeSupportCache.size >= 128) rangeSupportCache.clear();
-      rangeSupportCache.set(origin, ok);
+      rangeSupportCache.set(origin, { ok, definitive, at: Date.now() });
     }
     return ok;
   });
@@ -125,6 +130,10 @@ class MediaProxy {
     // ("Duration: HH:MM:SS.ss"), so the renderer can draw a real seek bar for
     // sources whose duration it cannot get any other way (piped fMP4, event HLS).
     this.onDuration = typeof options.onDuration === 'function' ? options.onDuration : null;
+    // Fired when ffmpeg exits WITHOUT producing a single stdout byte — the renderer
+    // needs this to explain a dead seek transcode (the 200 response has already
+    // committed by then, so no 502/diagnostic can reach it otherwise).
+    this.onTranscodeFail = typeof options.onTranscodeFail === 'function' ? options.onTranscodeFail : null;
   }
 
   registerTranscodeChild(target, child, release) {
@@ -298,6 +307,12 @@ class MediaProxy {
     this.registerTranscodeChild(target, child, release);
     let stderrTail = '';
     let durationReported = false;
+    let firstByte = false;
+    const reportFail = () => {
+      if (firstByte) return; // ffmpeg got far enough to produce bytes — nothing to report
+      firstByte = true;      // report once per transcode
+      try { if (this.onTranscodeFail) this.onTranscodeFail({ target, offset, tail: stderrTail }); } catch { /* diagnostics must never break the response */ }
+    };
     child.stderr && child.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d).slice(-4000);
       if (!durationReported && this.onDuration) {
@@ -325,6 +340,7 @@ class MediaProxy {
       try { res.flushHeaders(); } catch { /* socket may already be gone */ }
     };
     const sendFail = () => {
+      reportFail();
       if (responded) return;
       responded = true;
       const tail = stderrTail.split(/\r?\n/).filter((l) => l.trim()).slice(-1)[0] || 'no output from ffmpeg';
@@ -340,6 +356,7 @@ class MediaProxy {
 
     try {
       child.stdout.on('data', (chunk) => {
+        firstByte = true;
         clearFlush();
         writeOkHead();
         if (!res.write(chunk)) {
@@ -348,9 +365,9 @@ class MediaProxy {
           res.once('drain', () => { try { child.stdout.resume(); } catch { /* gone */ } });
         }
       });
-      child.stdout.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
-      child.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
-      child.on('close', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
+      child.stdout.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
+      child.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
+      child.on('close', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
     } catch {
       clearFlush();
       sendFail();
