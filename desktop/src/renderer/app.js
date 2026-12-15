@@ -2312,11 +2312,31 @@ function absoluteDurationSec() {
   }
   return Number.isFinite(video.duration) ? video.duration : NaN;
 }
+/**
+ * Native playback on a host without byte ranges cannot seek: Chromium silently
+ * ignores `currentTime` assignments (and on some origins reloads from byte 0,
+ * which is why clicks appeared to "restart the video at 00:00"). When the browser
+ * reports zero seekable ranges, the click is handed to the ffmpeg seek restart
+ * instead — ffmpeg honors `-ss` from byte 0 even on non-Range origins. The video
+ * element picks up the transcoded stream via the same code path the FFMPEG
+ * engine uses; if ffmpeg itself is unavailable it toasts instead of failing silently.
+ */
+function nativeSeekPossible() {
+  try {
+    const s = video.seekable;
+    if (s && typeof s.length === 'number') return s.length > 0;
+    return true; // no information — don't change native behavior
+  } catch {
+    return true;
+  }
+}
+
 function seekToAbsolute(absSec) {
   const dur = absoluteDurationSec();
   let t = Math.max(0, Number(absSec) || 0);
   if (Number.isFinite(dur) && dur > 0) t = Math.min(dur, t);
   if (player.transcode) { restartTranscodeAt(t); return; }
+  if (!nativeSeekPossible()) { restartTranscodeAt(t); return; }
   video.currentTime = t;
 }
 

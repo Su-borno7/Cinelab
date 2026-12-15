@@ -64,8 +64,8 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
 
 /**
  * Ask the origin for a single byte. Returns true when it answers 206 (byte ranges
- * supported → ffmpeg input seeking works). Any uncertainty (network error, timeout,
- * 405) answers true: keep the status quo and let ffmpeg fail loudly if it must.
+ * supported → ffmpeg input seeking works). Definite answers are cached per origin.
+ * Network-error/timeout/405 answers are fail-forward (output seeking) and never cached.
  */
 const rangeSupportCache = new Map(); // origin -> boolean — each seek used to re-probe (and re-wait)
 function rangeSupportCached(target, headers) {

@@ -9,7 +9,11 @@ UNRELEASED — seek hardening after 1.0.25 user report (in progress, do not rele
     (previously returned "host supports Range" → input seek → silent restart from 00:00).
 [F] A <video> error within 90 s of a seek restart now shows "Seek failed on this
     source — reconnecting." instead of silently source-hopping back to 00:00.
-[F] Awaiting user diagnostics to pin the exact remaining failure mode before next release.
+[F] **ROOT-CAUSE FIX (NATIVE engine): `video.seekable` reports zero ranges on non-Range
+    origins — Chromium silently ignores `currentTime` assignments, which is why clicking
+    the progress bar appeared to "reset to 0:00". Unseekable native seeks now route to the
+    ffmpeg seek restart (`restartTranscodeAt`), the same path the FFMPEG engine uses.
+[F] Awaiting user diagnostics on the exact remaining MKV failure mode (if any).
 
 DESKTOP 1.0.25 — seeking no longer triggers the 30 s fatal watchdog (Dec 15, 2026)
 ────────────────────────────────────────────────────────────────────────────
