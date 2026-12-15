@@ -299,6 +299,42 @@ test('search runs, renders results, and navigates to detail', async () => {
   assert.match(doc.querySelector('#screen-detail').textContent, /Test Movie/);
 });
 
+test('continue watching cards carry a remove button that clears progress', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/movie', provider: 'fakeprovider', url: 'https://example.com/movie', name: 'Test Movie', posterUrl: null, type: 'Movie', hidden: true });
+  await fake.api.progress.set('fakeprovider:https://example.com/movie', 300000, 3600000);
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const cards = doc.querySelectorAll('#library-continue .continue-grid .poster-card');
+  assert.equal(cards.length, 1, 'seeded title appears in Continue Watching');
+  const removeBtn = cards[0].querySelector('.continue-remove');
+  assert.ok(removeBtn, 'remove button present on the card');
+  assert.equal(removeBtn.type, 'button');
+  removeBtn.click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelectorAll('#library-continue .poster-card').length, 0, 'card is removed');
+  assert.equal(await fake.api.progress.get('fakeprovider:https://example.com/movie'), null, 'progress record cleared');
+});
+
+test('continue watching removal clears episode-keyed progress too', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/series', provider: 'fakeprovider', url: 'https://example.com/series', name: 'Test Series', posterUrl: null, type: 'TvSeries', hidden: true });
+  await fake.api.progress.set('fakeprovider:https://example.com/series::1::2', 240000, 2400000);
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const cards = doc.querySelectorAll('#library-continue .continue-grid .poster-card');
+  assert.equal(cards.length, 1, 'series appears via its episode progress');
+  cards[0].querySelector('.continue-remove').click();
+  await flush();
+  await flush();
+  assert.equal(await fake.api.progress.get('fakeprovider:https://example.com/series::1::2'), null, 'episode progress cleared with the title');
+});
+
 test('resolving stream toast carries a spinner and clears once links resolve', async () => {
   const { window, fake } = await boot();
   const doc = window.document;

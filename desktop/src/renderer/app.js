@@ -514,6 +514,22 @@ async function continueWatchingEntries() {
   return entries;
 }
 
+/** Clear one Continue Watching entry: delete the title's progress record and all
+ *  `<key>::<season>::<episode>` episode records hanging off it. Hidden resume-marker
+ *  library entries are kept (they are invisible and re-arm on next play); visible
+ *  bookmarks are never touched. */
+async function removeFromContinueWatching(key) {
+  let all = [];
+  try { all = (api.progress.list ? await api.progress.list() : []) || []; } catch { all = []; }
+  const keys = new Set([key]);
+  for (const p of all) {
+    if (p && typeof p.key === 'string' && p.key.startsWith(`${key}::`)) keys.add(p.key);
+  }
+  for (const k of keys) {
+    try { await api.progress.clear(k); } catch { /* keep removing the rest */ }
+  }
+}
+
 async function renderContinueBlock(container, { onEmpty } = {}) {
   container.innerHTML = '';
   const entries = await continueWatchingEntries();
@@ -532,6 +548,30 @@ async function renderContinueBlock(container, { onEmpty } = {}) {
       strip.appendChild(fill);
       card.appendChild(strip);
     }
+    const remove = el('button', 'continue-remove');
+    remove.type = 'button';
+    remove.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    remove.title = 'Remove from Continue Watching';
+    remove.setAttribute('aria-label', `Remove ${entry.name || 'this title'} from Continue Watching`);
+    remove.addEventListener('click', async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation(); // never navigate to the detail screen
+      if (remove.disabled) return;
+      remove.disabled = true;
+      try {
+        await removeFromContinueWatching(entry.key);
+      } catch (err) {
+        remove.disabled = false;
+        toast(`Couldn’t remove: ${(err && err.message) || err}`, 'error');
+        return;
+      }
+      card.remove();
+      if (!row.querySelector('.poster-card')) {
+        container.hidden = true;
+        if (onEmpty) onEmpty();
+      }
+    });
+    card.appendChild(remove);
     row.appendChild(card);
   }
   container.appendChild(row);

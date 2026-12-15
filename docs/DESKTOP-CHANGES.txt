@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.23)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.24)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — progress-bar seek no longer restarts from 0:00 (Dec 15, 2026)
+DESKTOP 1.0.24 — progress-bar seek no longer restarts from 0:00 (Dec 15, 2026)
 ─────────────────────────────────────────────────────────────────────────
 [F] Seeking an MKV through the ffmpeg sidecar re-requested the stream with
     ?ss=<sec>. ffmpeg's input-seek (-ss before -i) is silently ignored on HTTP
@@ -19,6 +19,10 @@ UNRELEASED — progress-bar seek no longer restarts from 0:00 (Dec 15, 2026)
     requested position instead of 00:00.
     Tests: 289/289 green (new: click-offset renderer test, input-vs-output seek
     proxy tests, outputSeek args test). Real origins still need on-device verification.
+[F] Continue Watching cards (Home and Library) now carry a remove button:
+    clears the title's progress record and every `<key>::<season>::<episode>`
+    record hanging off it. Bookmarks are never touched; hidden resume markers
+    stay hidden. Verified by 2 new renderer tests (291/291 green).
 
 DESKTOP 1.0.23 — resumable downloads, sleep recovery, Continue Watching lifecycle, CSP blob fix, resolving-spinner toast (Dec 14, 2026)
 ────────────────────────────────────────────────────────────────────────────────────────
