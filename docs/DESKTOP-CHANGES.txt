@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.25)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.26)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — seek hardening after 1.0.25 user report (in progress, do not release yet)
+DESKTOP 1.0.26 — seek hardening after 1.0.25 user report (NATIVE engine)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] Range-probe network errors now fall FORWARD to the always-correct output seek
     (previously returned "host supports Range" → input seek → silent restart from 00:00).
