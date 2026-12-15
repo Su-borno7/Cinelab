@@ -1,5 +1,18 @@
 import { useEffect, useState } from "react";
-import { AppWindow, Download, MonitorDown, ShieldCheck, Smartphone, Star, Terminal } from "lucide-react";
+import {
+  AppWindow,
+  BadgeCheck,
+  Clapperboard,
+  Download,
+  ListPlus,
+  MonitorDown,
+  Play,
+  ShieldCheck,
+  Smartphone,
+  Star,
+  Terminal,
+  Wifi,
+} from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
 
 // Fallbacks for the desktop cards when the unauthenticated releases API is
@@ -8,9 +21,9 @@ import { Reveal } from "../hooks/useReveal";
 // advance (the live API path already resolves the newest assets when it
 // works, so this only affects the offline fallback).
 const DESKTOP_WINDOWS_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.9/Cinelab-1.0.9-win-x64.exe";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.30/Cinelab-1.0.30-win-x64.exe";
 const DESKTOP_LINUX_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.9/Cinelab-1.0.9-linux-x86_64.AppImage";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.30/Cinelab-1.0.30-linux-x86_64.AppImage";
 const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=15";
 
 type LiveAsset = { v?: string; size?: string; url?: string };
@@ -82,6 +95,32 @@ const platforms = [
   },
 ];
 
+// The same four promises the app makes on launch screens and store listings.
+const glancePoints = [
+  { icon: BadgeCheck, label: "Free & open source" },
+  { icon: Clapperboard, label: "Community extensions (CloudStream-compatible)" },
+  { icon: Wifi, label: "Download & watch offline" },
+  { icon: ShieldCheck, label: "No account — ever" },
+];
+
+const steps = [
+  {
+    icon: Download,
+    title: "1. Get the build",
+    desc: "Pick Android, Windows or Linux below and install it — nothing else is required.",
+  },
+  {
+    icon: ListPlus,
+    title: "2. Add an extension repo",
+    desc: "Extensions → Add repository → paste a community .cs3 repo URL. Everything is opt-in.",
+  },
+  {
+    icon: Play,
+    title: "3. Press play",
+    desc: "Pick a provider and press play. Subtitles, resume and downloads included.",
+  },
+];
+
 export default function Cta() {
   const live = useReleases();
   const metaFor = (p: (typeof platforms)[number]) => {
@@ -102,22 +141,60 @@ export default function Cta() {
               <div className="absolute -bottom-32 right-1/4 h-72 w-96 rounded-full bg-[#E50914]/20 blur-[110px]" />
             </div>
 
-            <div className="relative mx-auto max-w-2xl text-center">
-              <span className="glass inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold text-zinc-200">
-                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                Free & open source — forever
-              </span>
-              <h2 className="mt-6 font-display text-4xl font-bold tracking-tight text-white sm:text-5xl">
-                Your cinema is{" "}
-                <span className="font-accent font-normal italic text-gradient">waiting.</span>
-              </h2>
-              <p className="mx-auto mt-4 max-w-xl text-base leading-relaxed text-zinc-300 sm:text-lg">
-                Download Cinelab in under a minute. Add your favourite sources, press play —
-                and never pay a streaming bill again.
-              </p>
+            {/* ── app at a glance — the Android mark of our launcher icon ── */}
+            <div className="relative mx-auto flex max-w-4xl flex-col items-center gap-7 text-center sm:flex-row sm:gap-10 sm:text-left">
+              <img
+                src="cinelab-icon.png"
+                alt="The Cinelab app icon — a flat red ring-segment C on a black badge, exactly as it appears on Android home screens"
+                width={144}
+                height={144}
+                className="h-28 w-28 shrink-0 rounded-[28%] shadow-[0_18px_50px_-12px_rgba(229,9,20,0.55)] ring-1 ring-white/15 sm:h-36 sm:w-36"
+              />
+              <div className="min-w-0">
+                <span className="inline-flex items-center gap-2 rounded-full border border-[#E50914]/40 bg-[#E50914]/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-[#ff6b6b]">
+                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                  Cinelab at a glance
+                </span>
+                <h2 className="mt-4 font-display text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl">
+                  Your cinema is{" "}
+                  <span className="font-accent font-normal italic text-gradient">waiting.</span>
+                </h2>
+                <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-300">
+                  Zero setup, no account, no subscription — movies, series and anime streamed from community extensions, in one app.
+                </p>
+                <ul className="mt-5 flex flex-wrap justify-center gap-2 sm:justify-start">
+                  {glancePoints.map((point) => (
+                    <li
+                      key={point.label}
+                      className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-zinc-200"
+                    >
+                      <point.icon className="h-3.5 w-3.5 text-[#ff6b6b]" aria-hidden="true" />
+                      {point.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
 
-            <div className="relative mx-auto mt-12 grid grid-cols-1 max-w-4xl gap-4 sm:grid-cols-3">
+            {/* ── installation guide — three steps, no account, no signup ── */}
+            <ol className="relative mx-auto mt-12 grid max-w-4xl grid-cols-1 gap-3 sm:grid-cols-3">
+              {steps.map((step) => (
+                <li
+                  key={step.title}
+                  className="glass flex items-start gap-3 rounded-2xl border border-white/5 p-4"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E50914]/20 ring-1 ring-[#E50914]/40">
+                    <step.icon className="h-4.5 w-4.5 text-[#ff6b6b]" aria-hidden="true" />
+                  </span>
+                  <span>
+                    <span className="block text-sm font-bold text-white">{step.title}</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-zinc-400">{step.desc}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+
+            <div className="relative mx-auto mt-10 grid grid-cols-1 max-w-4xl gap-4 sm:grid-cols-3">
               {platforms.map((p, i) => {
                 const { href, detail } = metaFor(p);
                 return (
