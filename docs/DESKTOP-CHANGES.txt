@@ -3,6 +3,23 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — progress-bar seek no longer restarts from 0:00 (Dec 15, 2026)
+─────────────────────────────────────────────────────────────────────────
+[F] Seeking an MKV through the ffmpeg sidecar re-requested the stream with
+    ?ss=<sec>. ffmpeg's input-seek (-ss before -i) is silently ignored on HTTP
+    origins that do not honor byte ranges — the click "worked" only in that the
+    video restarted, from the very beginning. The renderer's click→-ss wiring was
+    verified correct by a new jsdom test (click at 50% of a 7200 s stream asks for
+    ss=3600); the failure was below the app, at ffmpeg's HTTP demuxer.
+    Fix: before spawning a seek transcode the proxy probes the origin with a
+    single-byte Range request — 206 → keep fast input seeking; 200/error
+    → spawn with OUTPUT seeking (-ss after -i, -accurate_seek, decode-and-discard,
+    still re-encoding video) which always lands on the requested position, at the
+    cost of decoding from the start. Non-seekable sources now restart at the
+    requested position instead of 00:00.
+    Tests: 289/289 green (new: click-offset renderer test, input-vs-output seek
+    proxy tests, outputSeek args test). Real origins still need on-device verification.
+
 DESKTOP 1.0.23 — resumable downloads, sleep recovery, Continue Watching lifecycle, CSP blob fix, resolving-spinner toast (Dec 14, 2026)
 ────────────────────────────────────────────────────────────────────────────────────────
 [F] Downloads now use a .part staging file (never a visible file until complete),
