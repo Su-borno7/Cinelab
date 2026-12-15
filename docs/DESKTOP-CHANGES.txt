@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.29)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.30)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — 1080p forward-seek "Seek failed on this source" storm (user report, on 1.0.29)
+DESKTOP 1.0.30 — 1080p forward-seek "Seek failed on this source" storm (user report, on 1.0.29)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **A seek whose ffmpeg died before its first byte is now diagnosable.** The 1.0.29
     flush commits a 200 at ~1 s; when ffmpeg later exits without emitting any stdout
