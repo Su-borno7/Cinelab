@@ -3,6 +3,24 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — REPRODUCED ROOT CAUSE of the progress-bar seek failure (verified end-to-end)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **Every seek on a non-Range origin since 1.0.24 died in ffmpeg's argument parser.
+    `buildFfmpegArgs` emitted `-ss <t> -accurate_seek` AFTER `-i` for the output-seek
+    path; `-accurate_seek` is an input-only option, so ffmpeg aborted instantly with
+    "Option accurate_seek cannot be applied to output url pipe:1 / Error opening output
+    files: Invalid argument". The proxy answered 502, the <video> fired 'error', and the
+    renderer source-hopped/restarted from 00:00 — the "progress bar problem".
+    Reproduced deterministically on a local no-Range host with a 226 MB 1080p MKV:
+    1.0.27 pipeline → HTTP 502 in 0.08 s; with the fix → HTTP 200, first byte 11.4 s,
+    decode-and-discard to ss=180, valid MP4 (duration 3:00, h264/aac, zero decode errors).
+    Fix: output seeking emits only `-ss <t>` after `-i` (sample-accurate by construction).
+[F] **Native seeks are now ALWAYS the sidecar** — `currentTime` is never trusted for seeks
+    (no-Range hosts drop it silently; "seekable-looking" answers vary by host). Falls back
+    to currentTime only when the sidecar binary is missing.
+[F] Seek stall watchdog budget 20 → 45 min (decode-and-discard on long jumps).
+[F] jsdom regression tests updated; 294/294 green.
+
 DESKTOP 1.0.27 — seek failure chain + false "No sound" toast after 1.0.26 on-device report
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **False "No sound on this stream — switching to the compatible audio track…" toast root-caused:**

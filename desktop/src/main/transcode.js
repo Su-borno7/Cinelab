@@ -83,7 +83,11 @@ function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo =
   if (offset > 0 && !outputSeek) args.push('-ss', String(offset));
   const audio = Number.isInteger(audioIndex) && audioIndex >= 0 && audioIndex <= 15 ? audioIndex : 0;
   args.push('-i', String(url));
-  if (offset > 0 && outputSeek) args.push('-ss', String(offset), '-accurate_seek');
+  // Output seeking: -ss AFTER -i is inherently sample-accurate (decode-and-discard up to
+  // the target). `-accurate_seek` is an INPUT-only option and ffmpeg aborts with
+  // "cannot be applied to output url" when it lands after -i (this exact bug made every
+  // seek on non-Range origins die with Error opening output files: Invalid argument).
+  if (offset > 0 && outputSeek) args.push('-ss', String(offset));
   args.push('-map', '0:v:0', '-map', `0:a:${audio}?`);
   if (reEncodeVideo || offset > 0) {
     // HEVC/10-bit/MPEG-4-class video: Chromium shows a black frame for these even after a

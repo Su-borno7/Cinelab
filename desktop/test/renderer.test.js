@@ -869,10 +869,10 @@ test('progress bar click restarts the transcode at the clicked offset', async ()
   assert.equal(calls[1].ss, 3600, 'click at half a 7200 s stream asks ffmpeg for ss=3600');
 });
 
-test('seek on an unseekable NATIVE stream routes to the ffmpeg restart', async () => {
-  // Chromium cannot seek a no-Range origin (seekable.length === 0) and silently drops
-  // `currentTime` assignments — clicking the bar used to do nothing (or reload at 00:00).
-  // The click must now arm the same ffmpeg restart path the FFMPEG engine uses.
+test('native-source seek routes through the ffmpeg restart (untrusted currentTime)', async () => {
+  // currentTime is never trusted for seeks on this origin class (no-Range hosts silently
+  // drop it; "seekable-looking" answers vary by host). The click must ALWAYS go through
+  // the ffmpeg restart path, whatever the browser claims.
   const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/movie.mp4' });
   const doc = window.document;
   window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;

@@ -44,7 +44,7 @@ test('buildFfmpegArgs: outputSeek puts -ss after -i (decode-and-discard, works o
   const ss = args.indexOf('-ss');
   assert.ok(ss !== -1 && i !== -1 && ss > i, '-ss must FOLLOW -i (output seeking)');
   assert.equal(args[ss + 1], '3600');
-  assert.ok(args.includes('-accurate_seek'), 'accurate seek decode discards to the exact second');
+  assert.ok(!args.includes('-accurate_seek'), 'output seeking must not carry the input-only -accurate_seek (ffmpeg aborts: "cannot be applied to output url")');
   const cv = args.indexOf('-c:v');
   assert.equal(args[cv + 1], 'libx264', 'still re-encodes for A/V alignment');
   // input-seek default unchanged
@@ -224,7 +224,7 @@ test('/transcode: seek falls back to output seeking when the origin ignores Rang
   const i = calls[0].args.indexOf('-i');
   assert.ok(ss !== -1 && i !== -1 && ss > i, 'output seeking: -ss placed AFTER -i');
   assert.equal(calls[0].args[ss + 1], '90');
-  assert.ok(calls[0].args.includes('-accurate_seek'), 'decode-and-discard to the exact second');
+  assert.ok(!calls[0].args.includes('-accurate_seek'), 'no input-only -accurate_seek in output-seek args');
 });
 
 test('/transcode: a=1&venc=1 select the second audio track and re-encode video', async (t) => {

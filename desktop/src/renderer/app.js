@@ -2191,6 +2191,7 @@ const player = {
   reEncodeVideo: false,     // probe said video codec is undecodable — ffmpeg re-encodes to h264
   lastProbe: null,          // most recent ffprobe result for the current link (session)
   transcodeAutoTried: false, // watchdog already restarted this source via transcode once
+  transcodeAvailable: false, // sidecar presence learned at attach time — the seek fallback depends on it
   lastSeekAt: 0,             // when the last seek restart was issued (drives the error-path toast)
   seekRecoveryUsed: false,   // one same-source recovery per source after a seek restart fails (never hop providers)
   hideTimer: null,
@@ -2339,30 +2340,20 @@ function absoluteDurationSec() {
   return Number.isFinite(video.duration) ? video.duration : NaN;
 }
 /**
- * Native playback on a host without byte ranges cannot seek: Chromium silently
- * ignores `currentTime` assignments (and on some origins reloads from byte 0,
- * which is why clicks appeared to "restart the video at 00:00"). When the browser
- * reports zero seekable ranges, the click is handed to the ffmpeg seek restart
- * instead — ffmpeg honors `-ss` from byte 0 even on non-Range origins. The video
- * element picks up the transcoded stream via the same code path the FFMPEG
- * engine uses; if ffmpeg itself is unavailable it toasts instead of failing silently.
+ * Seeks on native playback are ALWAYS handed to the ffmpeg sidecar when it is
+ * available. Chromium's `currentTime` is not trustworthy on this app's origins:
+ * no-Range hosts silently drop it (video appears to reset to 00:00), and even
+ * "seekable-looking" responses vary by origin. The sidecar honors `-ss` — instant
+ * input seeking on 206 hosts, decode-and-discard elsewhere (verified end-to-end:
+ * first byte ~11 s for a 3-minute offset on a 1080p MKV, zero parse errors).
+ * Only when the sidecar is missing do we fall back to currentTime.
  */
-function nativeSeekPossible() {
-  try {
-    const s = video.seekable;
-    if (s && typeof s.length === 'number') return s.length > 0;
-    return true; // no information — don't change native behavior
-  } catch {
-    return true;
-  }
-}
-
 function seekToAbsolute(absSec) {
   const dur = absoluteDurationSec();
   let t = Math.max(0, Number(absSec) || 0);
   if (Number.isFinite(dur) && dur > 0) t = Math.min(dur, t);
   if (player.transcode) { restartTranscodeAt(t); return; }
-  if (!nativeSeekPossible()) { restartTranscodeAt(t); return; }
+  if (player.transcodeAvailable && player.current) { restartTranscodeAt(t); return; }
   video.currentTime = t;
 }
 
@@ -2377,7 +2368,7 @@ async function restartTranscodeAt(absSec) {
     // is exactly what killed every seek on this path, so seeks get their own long, non-fatal
     // budget plus an honest heads-up toast instead.
     armStallWatchdog({
-      timeoutMs: 20 * 60 * 1000,
+      timeoutMs: 45 * 60 * 1000,
       warnAtMs: 20000,
       warnMessage: 'Still seeking — this source can’t fast-seek, so the position arrives once the stream reaches it (this can take a while).',
       onTimeout: () => {
@@ -3025,6 +3016,7 @@ async function attachSource(link) {
   player.reEncodeVideo = false;
   player.transcodeAutoTried = false;
   player.seekRecoveryUsed = false;
+  player.transcodeAvailable = false;
   hideAudioMenu();
   renderAudioTrackButton();
 
@@ -3032,6 +3024,7 @@ async function attachSource(link) {
 
   // ffmpeg sidecar: probe (cached) and route container/audio Chromium can't handle.
   const available = await transcodeAvailable();
+  player.transcodeAvailable = !!available;
   const probe = available ? await probeWithBudget(link) : null;
   player.lastProbe = probe;
   player.audioTracks = probe && Array.isArray(probe.audioStreams) ? probe.audioStreams : [];
@@ -3117,6 +3110,7 @@ async function closePlayer() {
     player.activeSubtitle = null;
     player.transcodeAutoTried = false;
     player.seekRecoveryUsed = false;
+    player.transcodeAvailable = false;
     silenceWatchStop();
     $('#pc-skip').hidden = true;
     player.skipSegments = [];
