@@ -312,37 +312,49 @@ class MediaProxy {
     // The client going away (closing the player, seeking via restart) kills ffmpeg.
     res.on('close', () => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
 
-    let started = false;
-    try {
-      for await (const chunk of child.stdout) {
-        if (!started) {
-          started = true;
-          res.writeHead(200, {
-            'Content-Type': 'video/mp4',
-            'Cache-Control': 'no-store',
-            'Accept-Ranges': 'none',
-            'Access-Control-Allow-Origin': '*',
-          });
-        }
-        if (!res.write(chunk)) {
-          // bounded backpressure: give up waiting for drain if the client finished or was destroyed
-          await new Promise((resolve) => {
-            const done = () => { res.removeListener('drain', done); res.removeListener('close', done); resolve(); };
-            res.once('drain', done);
-            res.once('close', done);
-          });
-        }
-        if (res.destroyed) break;
-      }
-    } catch { /* stream broke mid-way — handled by the started flag below */ }
-
-    if (!started) {
+    let responded = false;
+    const writeOkHead = () => {
+      if (responded) return;
+      responded = true;
+      res.writeHead(200, {
+        'Content-Type': 'video/mp4',
+        'Cache-Control': 'no-store',
+        'Accept-Ranges': 'none',
+        'Access-Control-Allow-Origin': '*',
+      });
+      try { res.flushHeaders(); } catch { /* socket may already be gone */ }
+    };
+    const sendFail = () => {
+      if (responded) return;
+      responded = true;
       const tail = stderrTail.split(/\r?\n/).filter((l) => l.trim()).slice(-1)[0] || 'no output from ffmpeg';
       if (!res.headersSent) res.writeHead(502, { 'Content-Type': 'text/plain' });
       res.end(`Transcode failed: ${tail}`);
-      return;
+    };
+    // Flush 200 headers quickly — an output-seek restart can legitimately sit before its
+    // first frame for minutes (decode-and-discard from byte 0), and Chromium's media stack
+    // kills headerless responses, which surfaced as "player loads forever then errors" on
+    // 1080p. The 1 s grace preserves the 502 diagnostic for instant argument/parse failures.
+    const flushTimer = setTimeout(writeOkHead, 1000);
+    const clearFlush = () => clearTimeout(flushTimer);
+
+    try {
+      child.stdout.on('data', (chunk) => {
+        clearFlush();
+        writeOkHead();
+        if (!res.write(chunk)) {
+          // bounded backpressure: pause ffmpeg until the client drains
+          child.stdout.pause();
+          res.once('drain', () => { try { child.stdout.resume(); } catch { /* gone */ } });
+        }
+      });
+      child.stdout.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
+      child.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
+      child.on('close', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); });
+    } catch {
+      clearFlush();
+      sendFail();
     }
-    res.end();
   }
 
   async _serveMedia(req, res, url) {

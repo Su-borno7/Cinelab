@@ -287,6 +287,37 @@ test('parseFfmpegDuration: pulls HH:MM:SS.ss from the banner, rejects junk', () 
   assert.equal(transcode.parseFfmpegDuration('no duration here'), null);
 });
 
+test('/transcode: 200 headers flush BEFORE ffmpeg produces its first byte', async (t) => {
+  // Regression for the 1080p "player loads forever then throws an error" report: an
+  // output-seek restart can take minutes before its first frame; Node only flushes
+  // writeHead on first write, so the response headers used to leave with the first
+  // chunk (and Chromium kills headerless responses). Headers must go out in ~1 s.
+  const slowSpawn = () => {
+    const child = new EventEmitter();
+    const s = new Readable({ read() {} });
+    child.stdout = s;
+    child.stderr = new Readable({ read() {} });
+    child.kill = () => { s.destroy(); };
+    setTimeout(() => { s.push(Buffer.from('FRAG')); s.push(null); child.emit('close', 0); }, 2500);
+    return child;
+  };
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: slowSpawn } });
+  await proxy.start();
+  t.after(() => proxy.stop());
+  // ss=0 keeps the Range probe out of the path — headers must flush at ~1 s regardless.
+  const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
+  const t0 = Date.now();
+  const headersAt = await new Promise((resolve, reject) => {
+    const req = http.get(url, (res) => {
+      const at = Date.now() - t0;
+      res.resume();
+      res.on('end', () => resolve(at));
+    });
+    req.on('error', reject);
+  });
+  assert.ok(headersAt < 2000, `headers must flush before the first byte (flush timer ~1 s), got ${headersAt} ms`);
+});
+
 test('/transcode: ffmpeg producing nothing yields 502', async (t) => {
   const { spawnImpl } = fakeSpawn({ chunks: [], code: 1, stderr: 'Server returned 403 Forbidden' });
   const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });

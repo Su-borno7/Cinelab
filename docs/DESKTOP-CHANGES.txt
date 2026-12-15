@@ -3,6 +3,26 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — 1080p "player loads forever then throws an error" (verified fix)
+─────────────────────────────────────────────────────────────────────────────────────
+[F] **ROOT CAUSE (user report after 1.0.28): 480p works, 1080p dies on seek/source-switch
+    to 1080p.** The /transcode route only sent HTTP headers once ffmpeg produced its
+    first stdout chunk — which for an output seek is AFTER decode-and-discard from
+    byte 0 (seconds for 480p, minutes for 1080p). Node buffers writeHead until the
+    first body write, so the response never left until then — and Chromium's media
+    stack kills headerless responses, surfacing as "<video> error" and the
+    "Seek failed on this source" toast loop (8 stacked toasts in the user's report).
+[F] FIX: the /transcode route now flushes 200 headers within ~1 s (flush timer),
+    calls res.flushHeaders() (writeHead alone does NOT flush in Node ≥13), streams
+    ffmpeg stdout with pause/resume backpressure, and keeps a 1 s grace so instant
+    ffmpeg failures still produce a 502 with the stderr tail.
+[F] Verified end-to-end on a local no-Range origin + 226 MB 1080p MKV (ss=180):
+    BEFORE: first headers at ffmpeg's first byte (11.3 s here, minutes for 1080p).
+    AFTER: 200 headers at 1.06 s; body streams normally afterward.
+[F] New regression test asserts headers flush before first byte (~1 s). 295/295 green.
+[F] NOTE: this is independent of the 1.0.28 -accurate_seek fix — both had to land for
+    1080p seeks to work. The 480p path simply squeaked under the headerless timeout.
+
 DESKTOP 1.0.28 — REPRODUCED ROOT CAUSE of the progress-bar seek failure (verified end-to-end)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Every seek on a non-Range origin since 1.0.24 died in ffmpeg's argument parser.
