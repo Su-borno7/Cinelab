@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.24)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.25)
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
-UNRELEASED — seeking no longer triggers the 30 s fatal watchdog (Dec 15, 2026)
+DESKTOP 1.0.25 — seeking no longer triggers the 30 s fatal watchdog (Dec 15, 2026)
 ────────────────────────────────────────────────────────────────────────────
 [F] Follow-up to the 1.0.24 seek fix. On origins that ignore Range, an output-seek
     transcode cannot emit its first byte until ffmpeg decodes from the start — that
