@@ -24,7 +24,7 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
       <img
         src={poster.img}
         alt={`${poster.title} poster art`}
-        className="poster-edge aspect-[2/3] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.07]"
+        className="aspect-[2/3] w-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.07]"
         loading="lazy"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent opacity-90 transition-opacity duration-500 group-hover:opacity-100" />

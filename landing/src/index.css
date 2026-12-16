@@ -133,37 +133,14 @@ html.js .reveal.is-visible,
   transform: none;
 }
 
-/* ---------- Helpers ---------- */
+/* Text accents: solid colours only — no background-clip:text. Some WebKit
+   builds fail to clip at paint time and show a giant gradient box instead. */
 .text-gradient {
-  color: #ffffff;
-}
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .text-gradient {
-    background: linear-gradient(100deg, #ff6b6b 0%, #e50914 55%, #b81d24 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
+  color: #ff8f8f;
 }
 
 .shimmer-text {
   color: #ff8f8f;
-}
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .shimmer-text {
-    background: linear-gradient(
-      100deg,
-      #e50914 20%,
-      #ff8f8f 40%,
-      #ffffff 52%,
-      #e50914 75%
-    );
-    background-size: 200% auto;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: shimmer 5s linear infinite;
-  }
 }
 
 .glass {
@@ -214,12 +191,6 @@ html.js .reveal.is-visible,
 .marquee-mask {
   -webkit-mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
   mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
-}
-/* Darkens poster art edges so white-heavy one-sheets never glare against the page.
-   Radial mask fades the outer artwork into the dark backdrop. */
-.poster-edge {
-  -webkit-mask-image: radial-gradient(80% 80% at 50% 50%, #000 55%, transparent 100%);
-  mask-image: radial-gradient(80% 80% at 50% 50%, #000 55%, transparent 100%);
 }
 @media (hover: hover) and (pointer: fine) {
   .marquee-paused:hover .marquee-track {

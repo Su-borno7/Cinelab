@@ -35,12 +35,7 @@ export default function Navbar() {
         )}
       >
         <div
-          className={cn(
-            "pointer-events-none absolute inset-x-3 top-2 -z-10 rounded-3xl border transition-all duration-500 sm:inset-x-4",
-            scrolled
-              ? "inset-y-1 border-white/10 bg-ink-950/70 shadow-2xl shadow-black/40 backdrop-blur-xl"
-              : "inset-y-0 border-transparent bg-transparent",
-          )}
+          className="pointer-events-none absolute inset-0 -z-10 rounded-3xl border border-white/10 bg-ink-950/90 shadow-2xl shadow-black/40 backdrop-blur-xl"
           aria-hidden="true"
         />
         <Logo />
