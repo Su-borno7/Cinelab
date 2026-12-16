@@ -3,6 +3,17 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — command palette (feature #3 of the desktop pro-features batch)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] **Ctrl/Cmd+K opens a fuzzy command palette** (also Ctrl/Cmd+Shift+P). Navigate to
+    any screen, focus search, toggle reduce motion, toggle hardware acceleration
+    (restart-flagged), check for updates, reload the bridge with the current
+    extensions, import an Android backup — or run a raw search straight from the box
+    ("Search for <query>"). `/` still focuses search; arrows/Enter/Escape drive the
+    list; mouse hover tracks the active row. Palette closes via its own cleanup and
+    restores the shared modal shell for the next dialog.
+[+] 304/304 tests green (renderer boot smoke test exercises the new keydown path).
+
 UNRELEASED — cancel download looks dead (user report on 1.0.30)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Cancel now flips the job to "cancelled" SYNCHRONOUSLY.** Previously the status only

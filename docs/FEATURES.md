@@ -69,7 +69,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   results" only appears once every provider has answered. Client-side **Movies / Series /
   Anime / year** filter chips (Series includes cartoons, Asian dramas and documentaries)
   with a "Clear filters" empty state; **Load more** queries only providers with more
-  pages. Keyboard: `/` or **Ctrl/Cmd+K** focuses search (never while typing), arrows move
+  pages. Keyboard: `/` focuses search, **Ctrl/Cmd+K** (or Ctrl/Cmd+Shift+P) opens the
+  **command palette** — fuzzy-search every navigation target plus quick actions
+  (toggle reduce motion / hardware acceleration, check for updates, reload the
+  extension bridge, import an Android backup, or run a raw search). Arrows move
   between cards, Enter opens, Escape clears.
 - **Source health & ranking** — the detail screen auto-loads the best-ranked source for a
   title. A **Source** button opens a picker with a green/amber/red/grey health dot per

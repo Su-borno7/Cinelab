@@ -163,6 +163,7 @@ function closeModal() {
   const root = $('#modal-root');
   const card = $('#modal-card');
   if (card._cleanup) card._cleanup();
+  card.classList.remove('palette');
   root.hidden = true;
 }
 function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
@@ -1807,7 +1808,12 @@ document.addEventListener('keydown', (e) => {
   }
   if (!inField && (e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
     e.preventDefault();
-    goAndFocusSearch();
+    openCommandPalette();
+    return;
+  }
+  if (!inField && (e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'p' || e.key === 'P')) {
+    e.preventDefault();
+    openCommandPalette();
     return;
   }
   if (e.key === 'Escape' && !inField) {
@@ -1816,6 +1822,144 @@ document.addEventListener('keydown', (e) => {
     else hideSuggestions();
   }
 });
+
+/* ═══════════ command palette (Ctrl/Cmd+K or Ctrl/Cmd+Shift+P) ═══════════ */
+const PALETTE_ICONS = {
+  home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M6 10v9h12v-9"/>',
+  explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
+  library: '<path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/>',
+  downloads: '<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/>',
+  extensions: '<path d="M10 3.5h4a1 1 0 0 1 1 1V6a2 2 0 0 1 2 2h1.5a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H17a2 2 0 0 1-2 2v1.5a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V16a2 2 0 0 0-2-2H6.5a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1H8a2 2 0 0 1 2-2V4.5a1 1 0 0 1 1-1z"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/>',
+  refresh: '<path d="M20 5v6h-6"/><path d="M4 19v-6h6"/><path d="M5.6 9a8 8 0 0 1 13.4-2L20 9M4 13l1-2a8 8 0 0 0 13.4 2"/>',
+  chip: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  motion: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>',
+  restore: '<path d="M3 12a9 9 0 1 0 3.2-6.8L4 7"/><path d="M4 3v5h5"/><path d="M12 12h.01"/>',
+  bolt: '<path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2z"/>',
+};
+const paletteIcon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PALETTE_ICONS[name] || PALETTE_ICONS.search}</svg>`;
+
+function paletteFuzzy(query, text) {
+  const q = String(query).toLowerCase();
+  const t = String(text).toLowerCase();
+  if (!q) return 1;
+  let ti = 0, score = 0, streak = 0;
+  for (let qi = 0; qi < q.length; qi++) {
+    const c = q[qi];
+    if (c === ' ') continue;
+    let found = -1;
+    for (let j = ti; j < t.length; j++) { if (t[j] === c) { found = j; break; } }
+    if (found === -1) return 0;
+    streak = found === ti ? streak + 1 : 1;
+    score += streak * 2 + ((found === 0 || t[found - 1] === ' ' || t[found - 1] === '-') ? 3 : 0);
+    ti = found + 1;
+  }
+  return score;
+}
+
+function buildPaletteCommands() {
+  const s = state.settings || {};
+  const go = (route) => () => navigate(route);
+  return [
+    { title: 'Go to Home', hint: 'Navigate', icon: 'home', run: go('#/home') },
+    { title: 'Go to Explore', hint: 'Navigate', icon: 'explore', run: go('#/explore') },
+    { title: 'Go to Search', hint: '/', icon: 'search', run: go('#/search') },
+    { title: 'Go to Library', hint: 'Navigate', icon: 'library', run: go('#/library') },
+    { title: 'Go to Downloads', hint: 'Navigate', icon: 'downloads', run: go('#/downloads') },
+    { title: 'Go to Extensions', hint: 'Navigate', icon: 'extensions', run: go('#/extensions') },
+    { title: 'Go to Settings', hint: 'Navigate', icon: 'settings', run: go('#/settings') },
+    { title: 'Focus the search box', hint: '/', icon: 'search', run: () => goAndFocusSearch() },
+    { title: s.reduceMotion ? 'Turn animations back on' : 'Reduce motion (disable animations)', hint: 'Accessibility', icon: 'motion',
+      run: async () => { await patchSettings({ reduceMotion: !s.reduceMotion }); toast(s.reduceMotion ? 'Animations enabled.' : 'Reduce motion enabled.', 'success'); } },
+    { title: s.hardwareAcceleration ? 'Disable hardware acceleration' : 'Enable hardware acceleration', hint: 'Requires restart', icon: 'chip',
+      run: async () => { await patchSettings({ hardwareAcceleration: !s.hardwareAcceleration }); toast('Hardware acceleration ' + (s.hardwareAcceleration ? 'disabled' : 'enabled') + ' — restart Cinelab to apply.', 'info'); } },
+    { title: 'Check for updates', hint: 'Updates', icon: 'refresh',
+      run: async () => {
+        toast('Checking for updates…', 'info');
+        try {
+          const r = await api.checkForUpdates();
+          if (r.status === 'current') toast('You are on the latest version.', 'success');
+          else if (r.status === 'update-available') toast(`Update available — v${r.version || ''}`.trim(), 'info');
+          else if (r.status === 'update-ready') toast(`Update ready to install — v${r.version || ''}`.trim(), 'success');
+          else toast(`Update check: ${r.message || r.status || 'unknown result'}`, 'error');
+        } catch (err) { toast(`Update check failed: ${(err && err.message) || err}`, 'error'); }
+      } },
+    { title: 'Reload extensions into the bridge', hint: 'Extensions', icon: 'bolt',
+      run: async () => {
+        try { await api.plugins.applyToBridge(); toast('Extensions reloaded into the bridge.', 'success'); }
+        catch (err) { toast(`Reload failed: ${(err && err.message) || err}`, 'error'); }
+      } },
+    { title: 'Import Android backup (library, history, progress)', hint: 'Settings', icon: 'restore',
+      run: async () => { try { await api.backup.import(); } catch (err) { toast(`Backup import failed: ${(err && err.message) || err}`, 'error'); } } },
+  ];
+}
+
+function openCommandPalette() {
+  if (!$('#modal-root')) return;
+  openModal((card) => {
+    card.classList.add('palette');
+    const box = el('div', 'palette-box');
+    const input = el('input', 'palette-input');
+    input.type = 'text';
+    input.placeholder = 'Type a command or search…';
+    input.setAttribute('aria-label', 'Command palette');
+    input.autocomplete = 'off';
+    input.autocapitalize = 'off';
+    input.spellcheck = false;
+    const list = el('div', 'palette-list');
+    list.setAttribute('role', 'listbox');
+    const foot = el('div', 'palette-foot');
+    foot.innerHTML = '<span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> run</span><span><kbd>esc</kbd> close</span>';
+    box.append(input, list, foot);
+    card.appendChild(box);
+
+    const all = buildPaletteCommands();
+    let rows = [];
+    let active = 0;
+    const syncActive = () => {
+      [...list.children].forEach((n, i) => n.classList.toggle('active', i === active));
+      const node = list.children[active];
+      if (node) node.scrollIntoView({ block: 'nearest' });
+    };
+    const render = () => {
+      const q = input.value.trim();
+      let items = q
+        ? all.map((c) => ({ c, s: paletteFuzzy(q, c.title) })).filter((x) => x.s > 0).sort((a, b) => b.s - a.s).map((x) => x.c)
+        : all;
+      if (q) {
+        items = items.concat([{ title: `Search for “${q}”`, hint: 'Search', icon: 'search',
+          run: () => { navigate('#/search'); renderRoute(); searchInput.value = q; $('#search-clear').hidden = false; runSearch(true); } }]);
+      }
+      rows = items;
+      active = 0;
+      list.innerHTML = '';
+      if (!items.length) { list.appendChild(el('div', 'palette-empty', 'Nothing matches that.')); return; }
+      items.forEach((cmd, i) => {
+        const row = el('button', `palette-row${i === 0 ? ' active' : ''}`);
+        row.type = 'button';
+        row.setAttribute('role', 'option');
+        const icon = el('span', 'palette-icon');
+        icon.innerHTML = paletteIcon(cmd.icon);
+        row.appendChild(icon);
+        row.appendChild(el('span', 'palette-label', cmd.title));
+        if (cmd.hint) row.appendChild(el('span', 'palette-hint', cmd.hint));
+        row.addEventListener('mousemove', () => { if (active !== i) { active = i; syncActive(); } });
+        row.addEventListener('click', () => { closeModal(); cmd.run(); });
+        list.appendChild(row);
+      });
+    };
+    input.addEventListener('input', render);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(rows.length - 1, active + 1); syncActive(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); syncActive(); }
+      else if (e.key === 'Enter') { e.preventDefault(); const cmd = rows[active]; if (cmd) { closeModal(); cmd.run(); } }
+      else if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) { e.preventDefault(); closeModal(); }
+    });
+    render();
+    requestAnimationFrame(() => input.focus());
+  });
+}
 
 /* ═══════════ DETAIL screen ═══════════ */
 const detailScreen = $('#screen-detail');
