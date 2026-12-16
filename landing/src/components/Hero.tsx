@@ -50,7 +50,7 @@ export function PhoneMockup() {
             <img
               src={featured.img}
               alt={`${featured.title} key art`}
-              className="aspect-[16/10] w-full object-cover transition-transform duration-700 group-hover:scale-105"
+              className="poster-edge aspect-[16/10] w-full object-cover transition-transform duration-700 group-hover:scale-105"
               loading="eager"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
@@ -80,7 +80,7 @@ export function PhoneMockup() {
                 <img
                   src={poster.img}
                   alt=""
-                  className="h-11 w-9 rounded-lg object-cover"
+                  className="poster-edge h-11 w-9 rounded-lg object-cover"
                   loading="lazy"
                 />
                 <div className="min-w-0 flex-1">
@@ -250,7 +250,7 @@ export default function Hero() {
                 style={{ transform: "translate(calc(var(--px, 0) * 16px), calc(var(--py, 0) * 12px))" }}
               >
                 <div className="flex items-center gap-2.5">
-                  <img src={byId("breaking-bad").img} alt="" className="h-10 w-8 rounded-lg object-cover" loading="lazy" />
+                  <img src={byId("breaking-bad").img} alt="" className="poster-edge h-10 w-8 rounded-lg object-cover" loading="lazy" />
                   <div className="min-w-0">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-[#ff6b6b]">Now playing</p>
                     <p className="truncate text-[13px] font-semibold text-white">Breaking Bad · S5 E14</p>

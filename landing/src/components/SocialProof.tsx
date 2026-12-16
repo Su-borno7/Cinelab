@@ -9,7 +9,7 @@ import {
   Star,
 } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
-import { posters } from "../data/content";
+import { darkPosters } from "../data/content";
 
 const ecosystem = [
   { icon: Code2, label: "Open source on GitHub" },
@@ -28,7 +28,7 @@ function PosterCard({ img, title, rating }: { img: string; title: string; rating
       <img
         src={img}
         alt={`${title} poster art`}
-        className="aspect-[2/3] w-full object-cover transition-transform duration-700 group-hover:scale-110"
+        className="poster-edge aspect-[2/3] w-full object-cover transition-transform duration-700 group-hover:scale-110"
         loading="lazy"
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-80 transition-opacity duration-500 group-hover:opacity-100" />
@@ -44,8 +44,8 @@ function PosterCard({ img, title, rating }: { img: string; title: string; rating
 }
 
 export default function SocialProof() {
-  const rowA = posters;
-  const rowB = [...posters].reverse();
+  const rowA = darkPosters;
+  const rowB = [...darkPosters].reverse();
 
   return (
     <section className="relative overflow-x-hidden py-16 sm:py-20" aria-label="Social proof">

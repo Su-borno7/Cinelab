@@ -137,7 +137,7 @@ export default function Features() {
               <div className="mt-6 space-y-3" aria-hidden="true">
                 {[posters[1], posters[7]].map((p, i) => (
                   <div key={p.id} className="flex items-center gap-3">
-                    <img src={p.img} alt="" className="h-10 w-8 rounded-md object-cover" loading="lazy" />
+                    <img src={p.img} alt="" className="poster-edge h-10 w-8 rounded-md object-cover" loading="lazy" />
                     <div className="flex-1">
                       <div className="flex justify-between text-[11px]">
                         <span className="font-semibold text-zinc-200">{p.title}</span>

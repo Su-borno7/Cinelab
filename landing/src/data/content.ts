@@ -36,6 +36,13 @@ export const posters: Poster[] = [
   { id: "barbie", title: "Barbie", year: 2023, genre: "Comedy · Adventure", category: "family", categoryLabel: "Family", rating: 6.9, quality: "4K", img: "posters/barbie.jpg", duration: "1h 54m" },
 ];
 
+/* Posters that stay dark in small rails and device mockups. The full catalogue
+   still uses `posters`; these only avoid the bright-white/pink one-sheets in
+   high-visibility tickers. */
+export const darkPosters = posters.filter(
+  (poster) => !["one-piece", "deadpool-and-wolverine", "barbie", "f1"].includes(poster.id),
+);
+
 export const stats = [
   { value: 0, suffix: "", label: "Ads, trackers & telemetry", decimals: 0 },
   { value: 3, suffix: "", label: "Native platforms", decimals: 0 },

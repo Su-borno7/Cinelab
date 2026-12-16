@@ -10,13 +10,14 @@ import {
   Tv,
 } from "lucide-react";
 import { Reveal } from "../hooks/useReveal";
-import { posters } from "../data/content";
+import { darkPosters } from "../data/content";
 import { PhoneMockup } from "./Hero";
 
-const tvPosters = posters.slice(0, 4);
+const byId = (id: string) => darkPosters.find((poster) => poster.id === id)!;
+const tvPosters = [byId("dune-part-two"), byId("oppenheimer"), byId("breaking-bad"), byId("wednesday")];
 const pcRows = [
-  { poster: posters[2], label: "Breaking Bad · S5 E14", progress: 78 },
-  { poster: posters[9], label: "Demon Slayer · Entertainment District", progress: 42 },
+  { poster: byId("breaking-bad"), label: "Breaking Bad · S5 E14", progress: 78 },
+  { poster: byId("wednesday"), label: "Wednesday · Never Grow Up", progress: 42 },
 ];
 
 function TvFrame() {
@@ -60,7 +61,7 @@ function TvFrame() {
                         : "border-white/10 opacity-75"
                     }`}
                   >
-                    <img src={poster.img} alt="" className="h-full w-full object-cover" />
+                    <img src={poster.img} alt="" className="poster-edge h-full w-full object-cover" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-transparent" />
                     {index === 0 && (
                       <div className="absolute inset-x-1.5 bottom-1.5 h-1 overflow-hidden rounded-full bg-white/20">
@@ -143,7 +144,7 @@ function PcFrame() {
               <p className="text-[7px] font-semibold uppercase tracking-[0.16em] text-zinc-600 sm:text-[8px]">Continue watching</p>
               {pcRows.map((row) => (
                 <div key={row.poster.id} className="flex items-center gap-2 rounded-lg bg-white/[0.03] p-1.5">
-                  <img src={row.poster.img} alt="" className="h-8 w-6 rounded object-cover sm:h-9 sm:w-7" />
+                  <img src={row.poster.img} alt="" className="poster-edge h-8 w-6 rounded object-cover sm:h-9 sm:w-7" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[7px] font-semibold text-zinc-200 sm:text-[8px]">{row.label}</p>
                     <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
