@@ -1,5 +1,6 @@
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
+import DeviceShowcase from "./components/DeviceShowcase";
 import SocialProof from "./components/SocialProof";
 import Features from "./components/Features";
 import Showcase from "./components/Showcase";
@@ -22,6 +23,7 @@ export default function App() {
       <Navbar />
       <main>
         <Hero />
+        <DeviceShowcase />
         <SocialProof />
         <Features />
         <Showcase />

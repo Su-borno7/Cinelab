@@ -20,7 +20,7 @@ const continueWatching = [
   { poster: byId("demon-slayer"), progress: 42, label: "Entertainment District Arc" },
 ];
 
-function PhoneMockup() {
+export function PhoneMockup() {
   return (
     <div className="relative mx-auto w-[290px] sm:w-[320px]">
       {/* device frame */}
