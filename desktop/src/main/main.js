@@ -8,7 +8,7 @@
  */
 const path = require('path');
 const fs = require('fs');
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, nativeTheme, powerMonitor, Notification } = require('electron');
 
 const { AppState, toPublicSettings } = require('./store');
 const { ExtensionManager } = require('./extensions');
@@ -637,9 +637,25 @@ app.whenReady().then(async () => {
     onLog: (line) => console.log('[bridge]', line),
   });
 
+  const notifiedDone = new Set();
+  const notifyDone = (job) => {
+    if (!job || job.status !== 'done' || notifiedDone.has(job.id)) return;
+    notifiedDone.add(job.id);
+    if (notifiedDone.size > 200) notifiedDone.delete(notifiedDone.values().next().value);
+    const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null;
+    // No notification while the user is already looking at the app — the
+    // downloads screen shows the transition live.
+    if (win && win.isFocused()) return;
+    if (!Notification || !Notification.isSupported || !Notification.isSupported()) return;
+    try {
+      const n = new Notification({ title: 'Download complete', body: job.name || 'Cinelab', silent: false });
+      n.on('click', () => { if (win) { win.show(); win.focus(); } });
+      n.show();
+    } catch (err) { console.log('[downloads] notification failed:', err && err.message ? err.message : err); }
+  };
   downloads = new DownloadManager({
     getDownloadDir,
-    onUpdate: () => broadcastDownloads(),
+    onUpdate: (job) => { broadcastDownloads(); notifyDone(job); },
     stateFile: path.join(getUserData(), 'downloads.json'),
   });
   // Network sockets are commonly reset by Windows/Linux sleep. Stop requests before

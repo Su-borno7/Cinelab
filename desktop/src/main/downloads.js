@@ -30,6 +30,23 @@ const MAX_PERSISTED_JOBS = 150; // oldest finished jobs are dropped from the on-
 const SAVE_DEBOUNCE_MS = 400;
 const INTERRUPT_ERROR = 'Interrupted by app restart';
 
+// Transient-failure auto-retry: up to two re-queues per job, with backoff,
+// before the job is surfaced as failed. Retrying a 404 or an HLS rejection
+// would just fail again, so those never qualify.
+const AUTO_RETRY_DELAYS_MS = [2000, 6000];
+function isTransientDownloadError(err) {
+  const msg = String((err && err.message) || err || '').toLowerCase();
+  const http = /http (\d{3})/.exec(msg);
+  if (http) {
+    const code = Number(http[1]);
+    // 4xx (and unexpected-resuming oddities) are permanent — retrying will not help.
+    return code === 429 || code >= 500;
+  }
+  // Network/stream failures (fetch rejects, connection resets, socket hang-ups,
+  // incomplete downloads) are transient by nature.
+  return true;
+}
+
 function sanitizeFileName(name) {
   return String(name || 'download')
     .replace(/[/\\:*?"<>|]/g, '_')
@@ -55,10 +72,11 @@ class DownloadManager {
    *   onUpdate: (job) => void — fired on every visible change
    *   stateFile: path for the persisted job registry — omit for memory-only (tests)
    */
-  constructor({ getDownloadDir, onUpdate, stateFile = null }) {
+  constructor({ getDownloadDir, onUpdate, stateFile = null, autoRetryDelays = AUTO_RETRY_DELAYS_MS }) {
     this.getDownloadDir = getDownloadDir;
     this.onUpdate = onUpdate || (() => {});
     this.stateFile = stateFile;
+    this.autoRetryDelays = Array.isArray(autoRetryDelays) && autoRetryDelays.length ? autoRetryDelays : AUTO_RETRY_DELAYS_MS;
     this.jobs = new Map(); // id -> job
     this.reservedPaths = new Set(); // paths claimed by live/restored jobs — collision-free enqueue
     this.active = 0;
@@ -237,6 +255,8 @@ class DownloadManager {
     job.error = null;
     job.progress = 0;
     job.receivedBytes = 0;
+    job.autoRetries = 0;
+    delete job.nextRetryAt;
     // Preserve validator + total size so _run() can safely resume the .part file.
     this.reservedPaths.add(path.resolve(job.filePath));
     this._emit(job);
@@ -246,7 +266,8 @@ class DownloadManager {
 
   async _pump() {
     if (this.active >= MAX_CONCURRENT) return;
-    const next = [...this.jobs.values()].find((j) => j.status === 'queued');
+    const now = Date.now();
+    const next = [...this.jobs.values()].find((j) => j.status === 'queued' && !(j.nextRetryAt && j.nextRetryAt > now));
     if (!next) return;
     this.active += 1;
     next.status = 'downloading';
@@ -261,6 +282,19 @@ class DownloadManager {
         next.status = 'interrupted';
         next.error = 'Download paused while the computer was sleeping';
         next.powerInterrupted = false;
+      } else if (isTransientDownloadError(err) && (next.autoRetries || 0) < this.autoRetryDelays.length) {
+        next.autoRetries = (next.autoRetries || 0) + 1;
+        const delay = this.autoRetryDelays[next.autoRetries - 1] || 6000;
+        next.status = 'queued';
+        next.error = `Retrying after a network error (attempt ${next.autoRetries + 1} of ${this.autoRetryDelays.length + 1})…`;
+        next.nextRetryAt = Date.now() + delay;
+        this._emit(next);
+        const timer = setTimeout(() => {
+          if (!next.nextRetryAt) return;
+          delete next.nextRetryAt;
+          if (next.status === 'queued') this._pump();
+        }, delay);
+        if (timer.unref) timer.unref();
       } else {
         next.status = 'error';
         next.error = String(err && err.message ? err.message : err);

@@ -3,6 +3,35 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — downloads: quality picker, completion notification, transient auto-retry (feature #9 of the desktop pro-features batch)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] **Quality picker before a download starts.** The player's Download button and both
+    download paths on the detail screen (first episode for episodes/anime/multi-part
+    titles, direct file for movies/other) now list every DIRECT (non-HLS/DASH) link,
+    best quality first, showing "720p/1080p/…", the stream name and its source. Picking
+    one queues it; <=1 direct link skips the dialog entirely; Cancel (or closing the
+    dialog) aborts without downloading; HLS/DASH-only titles still state there is no
+    downloadable stream.
+[+] **Desktop completion notification when the window is not focused.** A job finishing
+    while Cinelab is in the background now raises a system notification titled
+    "Download complete" with the file name; clicking it shows and focuses the window.
+    Foreground completions raise no notification (the Downloads screen shows it live).
+[+] **Transient failures auto-retry with backoff before giving up.** HTTP 429/5xx and
+    network/stream errors (connection reset, socket hang-up, incomplete download)
+    re-queue the job up to twice (2 s then 6 s backoff) with a
+    "Retrying after a network error (attempt N of 3)…" note on the row; the partial
+    file is kept for validator-safe resume when possible, otherwise restarted cleanly.
+    HTTP 4xx is permanent and fails immediately — it is never retried. Retry backoff
+    is injectable for tests. Manual Retry resets the counter.
+[F] Modal shell now supports an onClose hook so dialogs awaiting a choice settle when
+    dismissed with Escape/backdrop instead of hanging the await forever.
+[+] 309/309 tests green (2 updated expectations — permanent-failure test now uses
+    404 since 500 is retried; mid-stream test injects near-zero backoff — plus 5 new:
+    HTTP 500 exhausts auto-retry then lands in error, mid-stream failure recovers on
+    retry, picker opens for multiple direct links (HLS excluded) and queues the picked
+    link, Escape dismisses the picker without queueing, single direct link skips the
+    dialog).
+
 UNRELEASED — picture-in-picture mini player (feature #1 of the desktop pro-features batch)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **PiP button in the player control bar** (next to fullscreen, also `P`). Pops the

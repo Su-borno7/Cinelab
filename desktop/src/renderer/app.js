@@ -148,11 +148,12 @@ function toastWithAction(message, actionLabel, onAction, timeout = 15000) {
   setTimeout(dismiss, timeout);
 }
 
-function openModal(buildContent) {
+function openModal(buildContent, onClose) {
   const root = $('#modal-root');
   const card = $('#modal-card');
   card.innerHTML = '';
   buildContent(card, closeModal);
+  card._onclose = typeof onClose === 'function' ? onClose : null;
   root.hidden = false;
   function onKey(e) { if (e.key === 'Escape') closeModal(); }
   document.addEventListener('keydown', onKey);
@@ -163,6 +164,12 @@ function closeModal() {
   const root = $('#modal-root');
   const card = $('#modal-card');
   if (card._cleanup) card._cleanup();
+  const onclose = card._onclose;
+  card._onclose = null;
+  if (onclose) {
+    // Modal closed without picking anything (Escape, backdrop, Cancel).
+    try { onclose(); } catch (err) { console.error('[modal] onclose failed:', err); }
+  }
   card.classList.remove('palette');
   root.hidden = true;
 }
@@ -3379,7 +3386,14 @@ $('#pc-download').addEventListener('click', async () => {
   if (!player.current) { toast('Nothing playing.', 'info'); return; }
   const label = `${player.title}${player.episode ? ` ${episodeSummary(player.episode)}` : ''}`;
   btn.disabled = true;
-  try { await queueDownload(player.current, label, player.provider, null); } finally { btn.disabled = false; }
+  try {
+    const direct = directDownloadLinks(player.links);
+    const pool = direct.length ? direct : (!player.current.isM3u8 && !player.current.isDash ? [player.current] : []);
+    if (!pool.length) { toast('This title has no direct (non-HLS) stream to download.', 'error'); return; }
+    const link = await pickDownloadLink(pool);
+    if (!link) return;
+    await queueDownload(link, label, player.provider, null);
+  } finally { btn.disabled = false; }
 });
 $('#pc-audio').addEventListener('click', (e) => { e.stopPropagation(); toggleAudioMenu(); });
 $('#pc-skip').addEventListener('click', () => {
@@ -3672,6 +3686,44 @@ $('#pc-library').addEventListener('click', async () => {
   } finally { libraryButton.disabled = false; }
 });
 
+/* Download quality picker — shown when the provider offers several direct
+   (non-HLS) variants. Sorted best-first; closing the modal cancels. */
+function directDownloadLinks(links) {
+  return (Array.isArray(links) ? links : [])
+    .filter((l) => l && l.url && !l.isM3u8 && !l.isDash)
+    .sort((a, b) => (Number.isFinite(b.quality) ? b.quality : 0) - (Number.isFinite(a.quality) ? a.quality : 0));
+}
+function pickDownloadLink(links) {
+  const direct = directDownloadLinks(links);
+  if (direct.length <= 1) return Promise.resolve(direct[0] || null);
+  return new Promise((resolve) => {
+    openModal((card, close) => {
+      card.classList.add('source-picker');
+      card.appendChild(el('h2', null, 'Choose quality'));
+      card.appendChild(el('p', null, 'Pick a download quality — best first. Closing this cancels the download.'));
+      const list = el('div', 'source-picker-list');
+      for (const link of direct) {
+        const row = el('button', 'source-picker-row');
+        row.type = 'button';
+        const q = Number.isFinite(link.quality) ? `${link.quality}p` : 'HD';
+        const name = link.name || link.type || 'Source';
+        row.appendChild(el('span', 'link-kind', q));
+        const mid = el('span', 'source-picker-name', name);
+        row.appendChild(mid);
+        row.appendChild(el('span', 'source-picker-stats', link.source || ''));
+        row.onclick = () => { resolve(link); close(); };
+        list.appendChild(row);
+      }
+      card.appendChild(list);
+      const cancel = el('button', 'btn btn-ghost', 'Cancel');
+      cancel.type = 'button';
+      cancel.style.marginTop = '12px';
+      cancel.onclick = () => { resolve(null); close(); };
+      card.appendChild(cancel);
+    }, () => resolve(null));
+  });
+}
+
 /* ═══════════ downloads ═══════════ */
 async function downloadDetail(d, provider, url, button) {
   const kind = d.kind || 'unknown';
@@ -3683,9 +3735,10 @@ async function downloadDetail(d, provider, url, button) {
     button.disabled = true;
     try {
       const res = await api.bridge.loadLinks(provider, ep.data, ep.episode != null ? String(ep.episode) : null);
-      const links = ((res && res.links) || []).filter((l) => !l.isM3u8);
+      const links = directDownloadLinks((res && res.links) || []);
       if (!links.length) { toast('No downloadable (non-HLS) stream found for this episode.', 'error'); return; }
-      const best = bestLink(links, 'highest');
+      const best = await pickDownloadLink(links);
+      if (!best) return;
       await queueDownload(best, `${d.name || 'episode'} ${episodeSummary(ep)}`, provider, button);
     } finally { button.disabled = false; }
     return;
@@ -3695,9 +3748,10 @@ async function downloadDetail(d, provider, url, button) {
   button.disabled = true;
   try {
     const res = await api.bridge.loadLinks(provider, data, null);
-    const links = ((res && res.links) || []).filter((l) => l.url && !l.isM3u8);
+    const links = directDownloadLinks((res && res.links) || []);
     if (!links.length) { toast('No direct (non-HLS) stream found to download.', 'error'); return; }
-    const best = bestLink(links, 'highest');
+    const best = await pickDownloadLink(links);
+    if (!best) return;
     await queueDownload(best, d.name || 'download', provider, button);
   } finally { button.disabled = false; }
 }

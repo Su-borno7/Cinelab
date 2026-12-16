@@ -1448,3 +1448,84 @@ test('play/pause icons toggle the hidden attribute during playback', async () =>
   video.dispatchEvent(new window.Event('pause'));
   assert.deepEqual(state(), [false, true], 'paused: resume icon visible again');
 });
+
+test('download quality picker: multiple direct links open the chooser; HLS excluded; pick queues that link', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const origEnqueue = fake.api.downloads.enqueue;
+  let enqueued = null;
+  fake.api.downloads.enqueue = async (job) => { enqueued = job; return origEnqueue(job); };
+  fake.api.bridge.loadLinks = async (provider) => ({
+    provider,
+    links: [
+      { source: 'HostA', name: 'Stream 1080p', url: 'https://cdn.example.com/1080.mp4', referer: null, quality: 1080, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+      { source: 'HostB', name: 'Stream 480p', url: 'https://cdn.example.com/480.mp4', referer: null, quality: 480, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+      { source: 'HostC', name: 'HLS master', url: 'https://cdn.example.com/master.m3u8', referer: null, quality: 2160, headers: {}, type: 'M3U8', isM3u8: true, isDash: false, audioTracks: [] },
+    ],
+    subtitles: [],
+  });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const dlBtn = [...doc.querySelectorAll('button')].find((b) => b.title === 'Download a stream');
+  assert.ok(dlBtn, 'detail screen carries a Download button');
+  dlBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'picker opens when more than one direct link exists');
+  assert.match(modal.textContent, /Choose quality/);
+  const rows = modal.querySelectorAll('.source-picker-row');
+  assert.equal(rows.length, 2, 'the HLS link is excluded from the picker');
+  assert.match(rows[0].textContent, /1080p/);
+  rows[0].click();
+  await flush();
+  assert.equal(enqueued && enqueued.url, 'https://cdn.example.com/1080.mp4');
+});
+
+test('download quality picker: Escape dismisses without enqueuing anything', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  let enqueued = 0;
+  const origEnqueue = fake.api.downloads.enqueue;
+  fake.api.downloads.enqueue = async (job) => { enqueued += 1; return origEnqueue(job); };
+  fake.api.bridge.loadLinks = async (provider) => ({
+    provider,
+    links: [
+      { source: 'HostA', name: 'Stream 1080p', url: 'https://cdn.example.com/1080.mp4', referer: null, quality: 1080, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+      { source: 'HostB', name: 'Stream 480p', url: 'https://cdn.example.com/480.mp4', referer: null, quality: 480, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+    ],
+    subtitles: [],
+  });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const dlBtn = [...doc.querySelectorAll('button')].find((b) => b.title === 'Download a stream');
+  assert.ok(dlBtn);
+  dlBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false);
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'Escape closes the picker');
+  assert.equal(enqueued, 0, 'no download was queued');
+});
+
+test('download quality picker: a single direct link skips the dialog and queues immediately', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const origEnqueue = fake.api.downloads.enqueue;
+  let enqueued = null;
+  fake.api.downloads.enqueue = async (job) => { enqueued = job; return origEnqueue(job); };
+  fake.api.bridge.loadLinks = async (provider) => ({
+    provider,
+    links: [
+      { source: 'HostA', name: 'Stream 720p', url: 'https://cdn.example.com/only.mp4', referer: null, quality: 720, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+    ],
+    subtitles: [],
+  });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const dlBtn = [...doc.querySelectorAll('button')].find((b) => b.title === 'Download a stream');
+  dlBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no dialog for a single candidate');
+  assert.equal(enqueued && enqueued.url, 'https://cdn.example.com/only.mp4');
+});

@@ -86,7 +86,7 @@ test('a completed download lands on disk, reaches done, and is persisted', async
 
 test('http error leaves status error and no partial file', async () => {
   const dir = tmp();
-  const restore = stubFetch(async () => new Response('nope', { status: 500 }));
+  const restore = stubFetch(async () => new Response('nope', { status: 404 }));
   try {
     const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
     const job = dm.enqueue({ name: 'broken', url: 'https://cdn.example.com/a.mp4' });
@@ -98,11 +98,51 @@ test('http error leaves status error and no partial file', async () => {
   }
 });
 
+test('transient HTTP 500 is retried automatically and eventually reaches error', async () => {
+  const dir = tmp();
+  let calls = 0;
+  const restore = stubFetch(async () => { calls += 1; return new Response('nope', { status: 500 }); });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [20, 40] });
+    const job = dm.enqueue({ name: 'flaky', url: 'https://cdn.example.com/a.mp4' });
+    await waitFor(() => job.status === 'error');
+    assert.equal(job.status, 'error');
+    assert.equal(job.autoRetries, 2, 'two automatic retries were consumed');
+    assert.equal(calls, 3, 'initial attempt plus two retries');
+    assert.equal(fs.existsSync(job.filePath), false);
+  } finally {
+    restore();
+  }
+});
+
+test('transient mid-stream failure retries from scratch and then succeeds', async () => {
+  const dir = tmp();
+  let calls = 0;
+  const restore = stubFetch(async () => {
+    calls += 1;
+    return calls === 1
+      ? erroringStreamResponse(['partial-bytes'])
+      : streamResponse(['full ', 'payload'], { contentLength: 12 });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [20, 40] });
+    const job = dm.enqueue({ name: 'recovers', url: 'https://cdn.example.com/a.mp4' });
+    await waitFor(() => job.status === 'done');
+    assert.equal(job.status, 'done');
+    assert.equal(fs.readFileSync(job.filePath, 'utf8'), 'full payload');
+    assert.equal(calls, 2);
+  } finally {
+    restore();
+  }
+});
+
 test('mid-stream failure preserves a partial file for a safe retry', async () => {
   const dir = tmp();
   const restore = stubFetch(async () => erroringStreamResponse(['partial-bytes']));
   try {
-    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    // Auto-retry will re-run the download twice before giving up; inject a
+    // near-zero backoff so the test does not wait on the production delays.
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [10, 20] });
     const job = dm.enqueue({ name: 'partial', url: 'https://cdn.example.com/b.mp4' });
     await waitFor(() => job.status === 'error');
     assert.equal(job.status, 'error');

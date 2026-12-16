@@ -189,7 +189,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 ### Your data
 
 - **Library** — bookmarks plus continue-watching, with poster cards and a one-click clear.
-- **Downloads queue** — direct (non-HLS) media files; cancel, remove, "clear finished",
+- **Downloads queue** — direct (non-HLS) media files; pick a quality from a best-first
+  chooser before queueing (single candidate skips the dialog); transient network/HTTP-5xx
+  failures auto-retry with backoff (4xx is permanent); background completions raise a
+  desktop notification you can click to focus the app; cancel, remove, "clear finished",
   open containing folder. Progress is saved locally.
 - **Search history** — stored locally, removable per-entry or cleared with the list.
 
