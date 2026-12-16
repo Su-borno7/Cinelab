@@ -131,7 +131,7 @@ export default function Cta() {
     };
   };
   return (
-    <section id="download" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Download Cinelab">
+    <section id="download" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Download Cinelab">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Reveal variant="zoom">
           <div className="grain relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-[#E50914]/25 via-ink-900 to-ink-950 px-6 py-14 sm:px-10 sm:py-16 lg:px-16">

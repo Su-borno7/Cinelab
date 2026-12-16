@@ -60,7 +60,7 @@ export default function Faq() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <section id="faq" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Frequently asked questions">
+    <section id="faq" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Frequently asked questions">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
           <div>

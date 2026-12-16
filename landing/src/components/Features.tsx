@@ -43,7 +43,7 @@ export { SectionHeading };
 
 export default function Features() {
   return (
-    <section id="features" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Features">
+    <section id="features" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Features">
       <div
         className="pointer-events-none absolute left-1/2 top-0 h-[400px] w-[700px] -translate-x-1/2 rounded-full bg-[#E50914]/10 blur-[140px]"
         aria-hidden="true"

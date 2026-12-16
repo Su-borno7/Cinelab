@@ -40,7 +40,7 @@ const socials = [
 
 export default function Footer() {
   return (
-    <footer className="relative border-t border-white/5 bg-ink-950" aria-label="Footer">
+    <footer className="relative overflow-x-hidden border-t border-white/5 bg-ink-950" aria-label="Footer">
       <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1.3fr_2fr]">
           <div>

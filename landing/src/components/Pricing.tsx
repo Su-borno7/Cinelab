@@ -22,7 +22,7 @@ const typicalPains = [
 
 export default function Pricing() {
   return (
-    <section id="pricing" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Pricing">
+    <section id="pricing" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Pricing">
       <div
         className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-[#E50914]/12 blur-[150px]"
         aria-hidden="true"

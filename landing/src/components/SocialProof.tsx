@@ -48,7 +48,7 @@ export default function SocialProof() {
   const rowB = [...posters].reverse();
 
   return (
-    <section className="relative py-16 sm:py-20" aria-label="Social proof">
+    <section className="relative overflow-x-hidden py-16 sm:py-20" aria-label="Social proof">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Reveal>
           <p className="text-center text-xs font-semibold uppercase tracking-[0.28em] text-zinc-500">

@@ -57,6 +57,13 @@
 
 html {
   scroll-behavior: smooth;
+  background-color: #141414;
+  overflow-x: hidden;
+}
+@supports (overflow: clip) {
+  html {
+    overflow-x: clip;
+  }
 }
 
 body {
@@ -66,6 +73,12 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow-x: hidden;
+  min-width: 100%;
+}
+@supports (overflow: clip) {
+  body {
+    overflow-x: clip;
+  }
 }
 
 ::selection {
@@ -202,8 +215,10 @@ html.js .reveal.is-visible,
   -webkit-mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
   mask-image: linear-gradient(to right, transparent, black 12%, black 88%, transparent);
 }
-.marquee-paused:hover .marquee-track {
-  animation-play-state: paused;
+@media (hover: hover) and (pointer: fine) {
+  .marquee-paused:hover .marquee-track {
+    animation-play-state: paused;
+  }
 }
 
 .btn-sheen {

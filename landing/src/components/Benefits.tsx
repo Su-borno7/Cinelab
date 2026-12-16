@@ -35,7 +35,7 @@ const comparison: { label: string; cinelab: string; other: string; good: boolean
 
 export default function Benefits() {
   return (
-    <section id="why" className="relative scroll-mt-28 py-20 sm:py-28" aria-label="Why choose Cinelab">
+    <section id="why" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Why choose Cinelab">
       <div
         className="pointer-events-none absolute left-[-120px] top-1/4 h-[420px] w-[420px] rounded-full bg-[#E50914]/12 blur-[130px]"
         aria-hidden="true"
