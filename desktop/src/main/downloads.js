@@ -1,15 +1,17 @@
 'use strict';
 /**
  * Cinelab — download manager.
- * Direct media files (mp4/mkv/webm/mp3/…) are downloaded through the media proxy
- * (so hosts that require Referer headers still work) straight to disk with progress.
- * HLS playlists are not remuxed; they are marked 'hls' and can be played in-app instead.
+ * Direct media files (mp4/mkv/webm/mp3/…) are downloaded straight to disk with progress.
+ * HLS (.m3u8) and DASH (.mpd) links are remuxed to MP4 with the bundled ffmpeg
+ * (`-c copy`, no re-encode, via the `ffmpeg` job flag) — see _runRemux.
  */
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { spawn } = require('child_process');
 
 const { once } = require('events');
+const { buildRemuxArgs, parseFfmpegDuration } = require('./transcode');
 
 const MAX_CONCURRENT = 2;
 const DISPLAY_NAME_MAX = 120;
@@ -42,6 +44,10 @@ function isTransientDownloadError(err) {
     // 4xx (and unexpected-resuming oddities) are permanent — retrying will not help.
     return code === 429 || code >= 500;
   }
+  // ffmpeg-level failures that will never succeed on retry (bad container, DRM,
+  // unsupported codec, promptly-dead input). Network kills (connection reset,
+  // reconnect storms) still read as transient.
+  if (/invalid data|matches no streams|moov atom not found|unknown format|invalid argument|unsupported codec|bitstream filter|\bdrm\b|encrypted|could not find tag|not available in this build|cannot be downloaded directly/i.test(msg)) return false;
   // Network/stream failures (fetch rejects, connection resets, socket hang-ups,
   // incomplete downloads) are transient by nature.
   return true;
@@ -71,12 +77,17 @@ class DownloadManager {
    *   getDownloadDir: () => absolute folder path
    *   onUpdate: (job) => void — fired on every visible change
    *   stateFile: path for the persisted job registry — omit for memory-only (tests)
+   *   autoRetryDelays: backoff schedule for transient failures (ms)
+   *   getFfmpegPath: () => absolute ffmpeg binary for HLS/DASH remux jobs (default: PATH lookup disabled)
+   *   spawnImpl: child_process.spawn — injectable for tests
    */
-  constructor({ getDownloadDir, onUpdate, stateFile = null, autoRetryDelays = AUTO_RETRY_DELAYS_MS }) {
+  constructor({ getDownloadDir, onUpdate, stateFile = null, autoRetryDelays = AUTO_RETRY_DELAYS_MS, getFfmpegPath = null, spawnImpl = spawn }) {
     this.getDownloadDir = getDownloadDir;
     this.onUpdate = onUpdate || (() => {});
     this.stateFile = stateFile;
     this.autoRetryDelays = Array.isArray(autoRetryDelays) && autoRetryDelays.length ? autoRetryDelays : AUTO_RETRY_DELAYS_MS;
+    this.getFfmpegPath = typeof getFfmpegPath === 'function' ? getFfmpegPath : () => null;
+    this.spawnImpl = spawnImpl;
     this.jobs = new Map(); // id -> job
     this.reservedPaths = new Set(); // paths claimed by live/restored jobs — collision-free enqueue
     this.active = 0;
@@ -116,6 +127,7 @@ class DownloadManager {
         totalBytes: Number.isFinite(e.totalBytes) ? e.totalBytes : null,
         status, error: status === 'interrupted' ? INTERRUPT_ERROR : (e.error || null),
         createdAt: Number(e.createdAt) || Date.now(),
+        ffmpeg: e.ffmpeg === true ? true : undefined,
       };
       this.jobs.set(job.id, job);
       this.reservedPaths.add(path.resolve(job.filePath));
@@ -139,7 +151,7 @@ class DownloadManager {
       this._saveTimer = null;
       try {
         const jobs = [...this.jobs.values()]
-          .map(({ controller, fileRef, cancelled, powerInterrupted, ...rest }) => rest)
+          .map(({ controller, fileRef, cancelled, powerInterrupted, child, ...rest }) => rest)
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, MAX_PERSISTED_JOBS);
         fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
@@ -177,24 +189,30 @@ class DownloadManager {
     // not serialisable data.
     return [...this.jobs.values()]
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(({ controller, fileRef, cancelled, powerInterrupted, ...job }) => job);
+      .map(({ controller, fileRef, cancelled, powerInterrupted, child, ...job }) => job);
   }
 
-  enqueue({ name, url, headers, referer, proxyBase }) {
+  enqueue({ name, url, headers, referer, proxyBase, provider, ffmpeg }) {
     const id = crypto.randomUUID();
     const dir = this.getDownloadDir();
     fs.mkdirSync(dir, { recursive: true });
     const safe = sanitizeFileName(name);
-    const ext = extensionFromUrl(url);
-    let filePath = path.join(dir, safe + ext);
+    // Remux jobs always land in an MP4 container regardless of the playlist URL.
+    // If the caller already put the extension in the name, don't double it up.
+    const ext = ffmpeg ? '.mp4' : extensionFromUrl(url);
+    const fileBase = new RegExp(`${ext.replace('.', '\\.')}$`, 'i').test(safe) ? safe : safe + ext;
+    let filePath = path.join(dir, fileBase);
     if (fs.existsSync(filePath) || this.reservedPaths.has(path.resolve(filePath))) {
-      filePath = path.join(dir, `${safe}-${id.slice(0, 8)}${ext}`);
+      const stem = fileBase.slice(0, fileBase.length - ext.length);
+      filePath = path.join(dir, `${stem}-${id.slice(0, 8)}${ext}`);
     }
     this.reservedPaths.add(path.resolve(filePath));
     const job = {
       id, name: safe, url, headers: headers || (referer ? { Referer: referer } : {}),
-      proxyBase, filePath, progress: 0, receivedBytes: 0, etag: null, lastModified: null, totalBytes: null,
+      proxyBase, provider: typeof provider === 'string' ? provider : undefined,
+      filePath, progress: 0, receivedBytes: 0, etag: null, lastModified: null, totalBytes: null,
       status: 'queued', error: null, createdAt: Date.now(),
+      ffmpeg: ffmpeg === true ? true : undefined,
     };
     this.jobs.set(id, job);
     this._emit(job);
@@ -212,6 +230,11 @@ class DownloadManager {
     // jobs already behaved this way; now every active status does too.
     if (job.status !== 'done') job.status = 'cancelled';
     if (job.controller) job.controller.abort();
+    // ffmpeg remux jobs die through the child process (abort → SIGKILL via the
+    // listener installed in _runRemux; belt-and-braces here too).
+    if (job.child) {
+      try { job.child.kill('SIGKILL'); } catch { /* best effort */ }
+    }
     // Destroying the write stream wakes a loop parked on backpressure
     // (once(file, 'drain')) — abort() alone can't reach that await, which is
     // why a cancel could appear to do nothing until the disk happened to drain.
@@ -328,7 +351,93 @@ class DownloadManager {
     this._pump();
   }
 
+  /** Remux an HLS/DASH link to MP4 via the bundled ffmpeg (`-c copy`). No Range
+   *  resume exists at the remux layer, so failures start from scratch and the
+   *  partial file is removed — unlike the byte-download path above. */
+  async _runRemux(job) {
+    const ffmpeg = this.getFfmpegPath ? this.getFfmpegPath() : null;
+    if (!ffmpeg) throw new Error('HLS/DASH downloads need the bundled ffmpeg, which is not available in this build.');
+    const partPath = `${job.filePath}.part`;
+    try { fs.unlinkSync(partPath); } catch { /* stale partial from a previous attempt */ }
+    const controller = new AbortController();
+    job.controller = controller;
+    const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
+    if (timer.unref) timer.unref();
+    const args = buildRemuxArgs({ url: job.url, headers: job.headers || {}, outPath: partPath });
+    let child = null;
+    try {
+      child = this.spawnImpl(ffmpeg, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (err) {
+      clearTimeout(timer);
+      job.controller = null;
+      throw new Error(`Could not start ffmpeg: ${(err && err.message) || err}`);
+    }
+    job.child = child;
+    controller.signal.addEventListener('abort', () => { try { child.kill('SIGKILL'); } catch { /* already dead */ } }, { once: true });
+    // stdout carries `-progress pipe:1` records; parse out_time_us for a
+    // duration-relative progress bar. stderr carries the banner (with the
+    // Duration line for VOD playlists) and any failure detail.
+    let stdoutTail = '';
+    let stderrTail = '';
+    let durationSec = null;
+    let lastStatAt = 0;
+    const statPart = () => {
+      try { job.receivedBytes = fs.statSync(partPath).size; } catch { /* not yet created */ }
+    };
+    child.stdout.on('data', (d) => {
+      stdoutTail += d;
+      if (stdoutTail.length > 64 * 1024) stdoutTail = stdoutTail.slice(-8192);
+      for (;;) {
+        const nl = stdoutTail.indexOf('\n');
+        if (nl < 0) break;
+        const line = stdoutTail.slice(0, nl).trim();
+        stdoutTail = stdoutTail.slice(nl + 1);
+        const m = /^out_time_us=(\d+)$/.exec(line);
+        if (m) {
+          const outSec = Number(m[1]) / 1e6;
+          if (Number.isFinite(outSec) && durationSec) job.progress = Math.max(job.progress || 0, Math.min(0.99, outSec / durationSec));
+          const now = Date.now();
+          if (now - lastStatAt > 800) { lastStatAt = now; statPart(); this._emit(job); }
+        }
+      }
+    });
+    child.stderr.on('data', (d) => {
+      stderrTail = (stderrTail + d).slice(-6000);
+      if (durationSec == null) {
+        const found = parseFfmpegDuration(stderrTail);
+        if (found) durationSec = found;
+      }
+    });
+    const code = await new Promise((resolve, reject) => {
+      child.on('error', reject);
+      child.on('close', (c, signal) => resolve(signal ? -1 : c));
+    }).finally(() => { clearTimeout(timer); job.controller = null; job.child = null; });
+    if (controller.signal.aborted || job.cancelled) {
+      try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+      job.receivedBytes = 0;
+      throw new Error('cancelled');
+    }
+    if (code !== 0) {
+      try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+      const tail = stderrTail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-1)[0];
+      // ffmpeg says e.g. "Connection to ... failed" on network resets — leave the message
+      // intact so the transient-retry classifier sees the network wording.
+      throw new Error(`ffmpeg remux failed${tail ? `: ${tail}` : ` (exit ${code})`}`);
+    }
+    const actual = fs.statSync(partPath).size;
+    fs.renameSync(partPath, job.filePath);
+    job.receivedBytes = actual;
+    job.totalBytes = actual;
+    job.progress = 1;
+    job.status = 'done';
+    job.error = null;
+    statPart();
+    this._emit(job);
+    this._save({ flush: true });
+  }
+
   async _run(job) {
+    if (job.ffmpeg) return this._runRemux(job);
     const h = {};
     for (const [k, v] of Object.entries(job.headers || {})) h[k] = v;
     if (job.proxyBase && /\.m3u8(\?|$)/i.test(job.url)) {

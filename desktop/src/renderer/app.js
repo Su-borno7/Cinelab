@@ -2357,18 +2357,19 @@ async function downloadAllEpisodes(button, d, provider, url, groups) {
     button.textContent = `Queuing ${i + 1}/${all.length}…`;
     try {
       const res = await api.bridge.loadLinks(provider, ep.data, ep.episode != null ? String(ep.episode) : null);
-      const links = (res && res.links) || [];
-      const direct = links.filter((l) => !(l.isM3u8 || /\.m3u8(\?|$)/i.test(l.url || '')));
-      const pool = direct.length ? direct : links;
+      const ffmpegOk = await ffmpegAvailableNow();
+      const pool = downloadCandidateLinks((res && res.links) || [], ffmpegOk);
       if (!pool.length) { failed += 1; continue; }
       const link = bestLink(pool, state.settings?.defaultQuality);
+      const remux = !!(link.isM3u8 || link.isDash);
       await api.downloads.enqueue({
         url: link.url,
-        name: sanitizeName(`${label} ${episodeSummary(ep)}${extFromUrl(link.url)}`),
+        name: sanitizeName(`${label} ${episodeSummary(ep)}${remux ? '.mp4' : extFromUrl(link.url)}`),
         headers: playerHeaders(link),
         referer: link.referer || undefined,
         proxyBase: null,
         provider,
+        ffmpeg: remux || undefined,
       });
       queued += 1;
     } catch {
@@ -3424,9 +3425,13 @@ $('#pc-download').addEventListener('click', async () => {
   const label = `${player.title}${player.episode ? ` ${episodeSummary(player.episode)}` : ''}`;
   btn.disabled = true;
   try {
-    const direct = directDownloadLinks(player.links);
-    const pool = direct.length ? direct : (!player.current.isM3u8 && !player.current.isDash ? [player.current] : []);
-    if (!pool.length) { toast('This title has no direct (non-HLS) stream to download.', 'error'); return; }
+    const ffmpegOk = await ffmpegAvailableNow();
+    const direct = downloadCandidateLinks(player.links, ffmpegOk);
+    const pool = direct.length ? direct : downloadCandidateLinks([player.current], ffmpegOk);
+    if (!pool.length) {
+      toast(ffmpegOk ? 'This title has no downloadable stream.' : 'No direct stream — HLS/DASH downloads need the bundled ffmpeg.', 'error');
+      return;
+    }
     const link = await pickDownloadLink(pool);
     if (!link) return;
     await queueDownload(link, label, player.provider, null);
@@ -3725,19 +3730,34 @@ $('#pc-library').addEventListener('click', async () => {
 
 /* Download quality picker — shown when the provider offers several direct
    (non-HLS) variants. Sorted best-first; closing the modal cancels. */
-function directDownloadLinks(links) {
+let ffmpegAvailabilityPromise = null;
+/** Is the bundled ffmpeg on-device and usable for HLS/DASH remux jobs? Cached. */
+function ffmpegAvailableNow() {
+  if (ffmpegAvailabilityPromise === null) {
+    ffmpegAvailabilityPromise = (typeof api.transcodeAvailable === 'function'
+      ? api.transcodeAvailable().catch(() => false)
+      : Promise.resolve(false));
+  }
+  return ffmpegAvailabilityPromise;
+}
+/** Every link that can be turned into a file: direct files always, HLS/DASH when
+ *  (and only when) the bundled ffmpeg can remux them to MP4. Best quality first. */
+function downloadCandidateLinks(links, ffmpegOk) {
   return (Array.isArray(links) ? links : [])
-    .filter((l) => l && l.url && !l.isM3u8 && !l.isDash)
+    .filter((l) => l && l.url && (ffmpegOk || (!l.isM3u8 && !l.isDash)))
     .sort((a, b) => (Number.isFinite(b.quality) ? b.quality : 0) - (Number.isFinite(a.quality) ? a.quality : 0));
 }
-function pickDownloadLink(links) {
-  const direct = directDownloadLinks(links);
+function pickDownloadLink(filteredLinks) {
+  const direct = Array.isArray(filteredLinks) ? filteredLinks : [];
   if (direct.length <= 1) return Promise.resolve(direct[0] || null);
+  const hasRemux = direct.some((l) => l.isM3u8 || l.isDash);
   return new Promise((resolve) => {
     openModal((card, close) => {
       card.classList.add('source-picker');
       card.appendChild(el('h2', null, 'Choose quality'));
-      card.appendChild(el('p', null, 'Pick a download quality — best first. Closing this cancels the download.'));
+      card.appendChild(el('p', null, hasRemux
+        ? 'Pick a quality — best first. HLS/DASH entries are remuxed to MP4 on-device (no re-encode). Closing this cancels the download.'
+        : 'Pick a download quality — best first. Closing this cancels the download.'));
       const list = el('div', 'source-picker-list');
       for (const link of direct) {
         const row = el('button', 'source-picker-row');
@@ -3745,6 +3765,11 @@ function pickDownloadLink(links) {
         const q = Number.isFinite(link.quality) ? `${link.quality}p` : 'HD';
         const name = link.name || link.type || 'Source';
         row.appendChild(el('span', 'link-kind', q));
+        const remuxKind = link.isM3u8 ? 'HLS' : link.isDash ? 'DASH' : null;
+        if (remuxKind) {
+          row.appendChild(el('span', 'link-kind m3u8', remuxKind));
+          row.title = 'Remuxed to MP4 on-device (no re-encode)';
+        }
         const mid = el('span', 'source-picker-name', name);
         row.appendChild(mid);
         row.appendChild(el('span', 'source-picker-stats', link.source || ''));
@@ -3891,8 +3916,12 @@ async function downloadDetail(d, provider, url, button) {
     button.disabled = true;
     try {
       const res = await api.bridge.loadLinks(provider, ep.data, ep.episode != null ? String(ep.episode) : null);
-      const links = directDownloadLinks((res && res.links) || []);
-      if (!links.length) { toast('No downloadable (non-HLS) stream found for this episode.', 'error'); return; }
+      const ffmpegOk = await ffmpegAvailableNow();
+      const links = downloadCandidateLinks((res && res.links) || [], ffmpegOk);
+      if (!links.length) {
+        toast(ffmpegOk ? 'No downloadable stream found for this episode.' : 'No direct (non-HLS) stream — HLS/DASH needs the bundled ffmpeg.', 'error');
+        return;
+      }
       const best = await pickDownloadLink(links);
       if (!best) return;
       await queueDownload(best, `${d.name || 'episode'} ${episodeSummary(ep)}`, provider, button);
@@ -3904,8 +3933,12 @@ async function downloadDetail(d, provider, url, button) {
   button.disabled = true;
   try {
     const res = await api.bridge.loadLinks(provider, data, null);
-    const links = directDownloadLinks((res && res.links) || []);
-    if (!links.length) { toast('No direct (non-HLS) stream found to download.', 'error'); return; }
+    const ffmpegOk = await ffmpegAvailableNow();
+    const links = downloadCandidateLinks((res && res.links) || [], ffmpegOk);
+    if (!links.length) {
+      toast(ffmpegOk ? 'No downloadable stream found to download.' : 'No direct (non-HLS) stream — HLS/DASH needs the bundled ffmpeg.', 'error');
+      return;
+    }
     const best = await pickDownloadLink(links);
     if (!best) return;
     await queueDownload(best, d.name || 'download', provider, button);
@@ -3915,15 +3948,17 @@ async function downloadDetail(d, provider, url, button) {
 async function queueDownload(link, label, provider, button) {
   try {
     const headers = playerHeaders(link);
+    const remux = !!(link.isM3u8 || link.isDash);
     await api.downloads.enqueue({
       url: link.url,
-      name: sanitizeName(`${label}${extFromUrl(link.url)}`),
+      name: sanitizeName(`${label}${remux ? '.mp4' : extFromUrl(link.url)}`),
       headers,
       referer: link.referer || undefined,
       proxyBase: null,
       provider,
+      ffmpeg: remux || undefined,
     });
-    toast('Added to downloads', 'success');
+    toast(remux ? 'Added to downloads — HLS/DASH will be remuxed to MP4' : 'Added to downloads', 'success');
     go('downloads');
   } catch (err) {
     toast(`Couldn’t queue download: ${err.message || err}`, 'error');
@@ -4064,6 +4099,7 @@ const downloadRowNodes = new Map(); // job.id → { node, signature, pill, detai
 function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : ''}`; }
 function downloadDetailText(job) {
   const parts = [];
+  if (job.ffmpeg) parts.push('MP4 remux');
   if (job.receivedBytes != null) parts.push(fmtBytes(job.receivedBytes));
   if (job.totalBytes) parts.push(`of ${fmtBytes(job.totalBytes)}`);
   if (job.error) parts.push(job.error);

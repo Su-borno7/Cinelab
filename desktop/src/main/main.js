@@ -662,6 +662,8 @@ app.whenReady().then(async () => {
     getDownloadDir,
     onUpdate: (job) => { broadcastDownloads(); notifyDone(job); },
     stateFile: path.join(getUserData(), 'downloads.json'),
+    // HLS/DASH remux jobs run through the bundled ffmpeg (`-c copy` → .mp4).
+    getFfmpegPath: () => resolveTranscode().ffmpeg,
   });
   // Network sockets are commonly reset by Windows/Linux sleep. Stop requests before
   // suspend and resume their validator-checked .part files after the machine wakes.

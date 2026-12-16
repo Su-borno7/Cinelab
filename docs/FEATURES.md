@@ -193,10 +193,12 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   screen's "Lists" button tags a title (creating the list inline works too), the Library
   screen filters the grid by collection chips ("+ New list", rename, delete — titles always
   stay in the library), and list membership never bumps a title to the top of the library.
-- **Downloads queue** — direct (non-HLS) media files; pick a quality from a best-first
-  chooser before queueing (single candidate skips the dialog); transient network/HTTP-5xx
-  failures auto-retry with backoff (4xx is permanent); background completions raise a
-  desktop notification you can click to focus the app; cancel, remove, "clear finished",
+- **Downloads queue** — direct media files as-is, plus HLS/DASH links remuxed to MP4 on-device
+  by the bundled ffmpeg (`-c copy`, no re-encode) when it is present; pick a quality from a
+  best-first chooser before queueing (single candidate skips the dialog); transient
+  network/HTTP-5xx failures auto-retry with backoff (4xx is permanent); background
+  completions raise a desktop notification you can click to focus the app; cancel, remove,
+  "clear finished",
   open containing folder. Progress is saved locally.
 - **Search history** — stored locally, removable per-entry or cleared with the list.
 
@@ -254,7 +256,8 @@ over loopback; a stale bridge never leaves the UI hanging.
 ### Known limits
 
 - WebView-based providers are constrained by headless shims.
-- HLS streams play in-app but are **not** downloadable (direct files only).
+- HLS/DASH streams play in-app and are downloadable via ffmpeg stream-copy remux to MP4
+  (no re-encode); without the bundled ffmpeg only direct files are offered.
 - Subtitle rendering in the player is WebVTT-only.
 - Extensions execute third-party code — install only repositories you trust.
 

@@ -103,6 +103,24 @@ function buildFfmpegArgs({ url, headers, ss = 0, audioIndex = 0, reEncodeVideo =
   return args;
 }
 
+/**
+ * Remux an HLS/DASH stream into an MP4 FILE with stream copy — no re-encode.
+ * `-c copy` cannot transcode into a different codec, so anything ffmpeg cannot
+ * carry in MP4 (exotic video) fails with its own stderr, surfaced to the user.
+ * A/V/S streams only: `-map 0` would drag Matroska cover-art attachments into
+ * MP4 and fail the whole remux. Subtitles are converted to mov_text.
+ */
+function buildRemuxArgs({ url, headers, outPath } = {}) {
+  const args = ['-hide_banner', '-nostats', '-nostdin', '-loglevel', 'info', '-y']; // -y: take over a stale .part without asking
+  args.push(...inputArgs(url, headers));
+  args.push('-i', String(url));
+  args.push('-map', '0:v?', '-map', '0:a?', '-map', '0:s?');
+  args.push('-c', 'copy', '-c:s', 'mov_text');
+  args.push('-progress', 'pipe:1'); // machine-readable out_time_us on stdout (output option)
+  args.push('-f', 'mp4', String(outPath));
+  return args;
+}
+
 function buildFfprobeArgs({ url, headers } = {}) {
   const args = ['-v', 'error', '-nostdin'];
   args.push(...inputArgs(url, headers));
@@ -264,6 +282,7 @@ module.exports = {
   REENCODE_VIDEO,
   isUnsupportedVideo,
   inputArgs,
+  buildRemuxArgs,
   buildFfmpegArgs,
   parseFfmpegDuration,
   buildFfprobeArgs,

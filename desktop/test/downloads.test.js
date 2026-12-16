@@ -303,3 +303,126 @@ test('retry resumes a validator-matched partial file with HTTP Range', async () 
     assert.equal(fs.existsSync(`${filePath}.part`), false);
   } finally { restore(); }
 });
+/* ───────────────────────── HLS/DASH remux (ffmpeg) ───────────────────────── */
+const { EventEmitter } = require('events');
+
+/** A fake ffmpeg child. Writes `bytes` to the output path (last arg), feeds
+ *  `durationText` through stderr and the given out_time_us through stdout,
+ *  then closes with `code`/`signal` — unless `manual: true`, in which case the
+ *  test drives close() itself. */
+function fakeFfmpegChild(spawnCalls, { bytes = 'remuxed-bytes', outTimeUs = 5000000, durationText = 'Duration: 00:00:05.00, start: 0.000000\n', code = 0, signal = null, stderrTail = null, manual = false } = {}) {
+  return (cmd, args) => {
+    spawnCalls.push({ cmd, args });
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    const outPath = args[args.length - 1];
+    child.kill = () => { child.__killed = true; child.emit('close', -1, 'SIGKILL'); return true; };
+    if (!manual) {
+      process.nextTick(() => {
+        try { fs.writeFileSync(outPath, bytes); } catch { /* test asserts on filesystem */ }
+        if (durationText) child.stderr.emit('data', Buffer.from(durationText));
+        if (stderrTail) child.stderr.emit('data', Buffer.from(stderrTail));
+        if (outTimeUs != null) child.stdout.emit('data', Buffer.from(`out_time_us=${outTimeUs}\n`));
+        child.emit('close', code, signal);
+      });
+    }
+    return child;
+  };
+}
+
+test('HLS remux job shells out to ffmpeg with stream-copy args and lands done', async () => {
+  const dir = tmp();
+  const stateFile = path.join(dir, 'downloads.json');
+  const spawnCalls = [];
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    stateFile,
+    getFfmpegPath: () => '/fake/ffmpeg',
+    spawnImpl: fakeFfmpegChild(spawnCalls),
+  });
+  const job = dm.enqueue({ name: 'Episode 1', url: 'https://cdn.example.com/master.m3u8', ffmpeg: true });
+  await waitFor(() => job.status === 'done');
+  assert.equal(job.status, 'done');
+  assert.ok(fs.existsSync(job.filePath), 'final file exists');
+  assert.ok(job.filePath.endsWith('Episode 1.mp4'), `remux forces .mp4: ${job.filePath}`);
+  assert.equal(job.name, 'Episode 1');
+  assert.equal(fs.readFileSync(job.filePath, 'utf8'), 'remuxed-bytes');
+  assert.equal(job.progress, 1);
+  assert.equal(job.receivedBytes, String('remuxed-bytes').length);
+  assert.equal(spawnCalls.length, 1);
+  const args = spawnCalls[0].args.join(' ');
+  assert.match(args, /-c copy/);
+  assert.match(args, /-progress pipe:1/);
+  assert.match(args, /-map 0:v\?/);
+  assert.match(args, /-f mp4/);
+  assert.match(args, /\.part( |$)/, 'writes to the .part staging file');
+  assert.equal(spawnCalls[0].cmd, '/fake/ffmpeg');
+  dm.flush();
+  const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  assert.equal(persisted[0].ffmpeg, true, 'remux flag survives persistence');
+});
+
+test('remux failure with a permanent ffmpeg reason is NOT auto-retried; partial removed', async () => {
+  const dir = tmp();
+  const spawnCalls = [];
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    autoRetryDelays: [10, 20],
+    getFfmpegPath: () => '/fake/ffmpeg',
+    spawnImpl: fakeFfmpegChild(spawnCalls, { code: 1, outTimeUs: null, durationText: null, stderrTail: 'moov atom not found\n' }),
+  });
+  const job = dm.enqueue({ name: 'Broken', url: 'https://cdn.example.com/master.m3u8', ffmpeg: true });
+  await waitFor(() => job.status === 'error');
+  assert.match(job.error, /moov atom not found/);
+  assert.equal(spawnCalls.length, 1, 'permanent failure is not retried');
+  assert.equal(fs.existsSync(`${job.filePath}.part`), false, 'partial is cleaned up');
+});
+
+test('remux failure with network wording IS auto-retried, then lands in error', async () => {
+  const dir = tmp();
+  const spawnCalls = [];
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    autoRetryDelays: [10, 20],
+    getFfmpegPath: () => '/fake/ffmpeg',
+    spawnImpl: fakeFfmpegChild(spawnCalls, { code: 1, outTimeUs: null, durationText: null, stderrTail: 'Connection reset by peer\n' }),
+  });
+  const job = dm.enqueue({ name: 'Flaky', url: 'https://cdn.example.com/master.m3u8', ffmpeg: true });
+  await waitFor(() => job.status === 'error');
+  assert.equal(spawnCalls.length, 3, 'initial attempt plus two retries');
+  assert.match(job.error, /Connection reset by peer/);
+});
+
+test('cancelling a remux job kills the ffmpeg child and removes the partial', async () => {
+  const dir = tmp();
+  const spawnCalls = [];
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    getFfmpegPath: () => '/fake/ffmpeg',
+    spawnImpl: fakeFfmpegChild(spawnCalls, { manual: true, durationText: null, outTimeUs: null }),
+  });
+  // pre-create the partial so there is something to clean
+  const job = dm.enqueue({ name: 'CancelMe', url: 'https://cdn.example.com/master.m3u8', ffmpeg: true });
+  await waitFor(() => job.status === 'downloading');
+  assert.equal(spawnCalls.length, 1);
+  const ok = dm.cancel(job.id);
+  assert.equal(ok.ok, true);
+  await waitFor(() => job.status === 'cancelled');
+  assert.equal(fs.existsSync(`${job.filePath}.part`), false, 'partial removed after cancel');
+});
+
+test('remux job without ffmpeg available fails with a clear message, no spawn', async () => {
+  const dir = tmp();
+  const spawnCalls = [];
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    autoRetryDelays: [10, 20],
+    getFfmpegPath: () => null,
+    spawnImpl: fakeFfmpegChild(spawnCalls),
+  });
+  const job = dm.enqueue({ name: 'NoFfmpeg', url: 'https://cdn.example.com/master.m3u8', ffmpeg: true });
+  await waitFor(() => job.status === 'error');
+  assert.equal(spawnCalls.length, 0, 'ffmpeg was never spawned');
+  assert.match(job.error, /ffmpeg/i);
+});

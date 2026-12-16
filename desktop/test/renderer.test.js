@@ -1164,11 +1164,13 @@ test('update:available shows a background-download toast, not a modal', async ()
 });
 
 test('Download all queues every episode after confirmation', async () => {
-  const { window, fake } = await boot();
+  // The fake provider's links are HLS; with ffmpeg present they queue as remux jobs.
+  const { window, fake } = await boot({ ffmpeg: true });
   const doc = window.document;
   let enqueued = 0;
+  const queuedJobs = [];
   const origEnqueue = fake.api.downloads.enqueue;
-  fake.api.downloads.enqueue = async (job) => { enqueued += 1; return origEnqueue(job); };
+  fake.api.downloads.enqueue = async (job) => { enqueued += 1; queuedJobs.push(job); return origEnqueue(job); };
   window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
   await flush();
   const btn = [...doc.querySelectorAll('#screen-detail button')].find((b) => b.textContent.trim() === 'Download all');
@@ -1183,6 +1185,8 @@ test('Download all queues every episode after confirmation', async () => {
   await flush();
   await flush();
   assert.equal(enqueued, 2, 'both episodes were queued');
+  assert.ok(queuedJobs.every((j) => j.ffmpeg === true), 'HLS episodes queue as ffmpeg remux jobs');
+  assert.ok(queuedJobs.every((j) => /\.mp4$/i.test(j.name)), 'remux jobs carry an MP4 name');
 });
 
 test('library empty state and settings render', async () => {
