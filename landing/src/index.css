@@ -132,6 +132,18 @@ html.js .reveal.is-visible,
   opacity: 1;
   transform: none;
 }
+/* CSS-only failsafe: even if the IntersectionObserver never fires, every
+   .reveal becomes visible shortly after load. The JS path (is-visible) is
+   a no-op by then, so this never causes a double animation on healthy runs. */
+@keyframes reveal-failsafe {
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+html.js .reveal {
+  animation: reveal-failsafe 0.6s ease 3.3s both;
+}
 
 /* Text accents: solid colours only — no background-clip:text. Some WebKit
    builds fail to clip at paint time and show a giant gradient box instead. */
