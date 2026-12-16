@@ -64,7 +64,7 @@ export default function Showcase() {
   return (
     <section id="showcase" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Content showcase">
       <div
-        className="pointer-events-none absolute right-0 top-40 h-[380px] w-[380px] rounded-full bg-[#E50914]/10 blur-[130px]"
+        className="pointer-events-none absolute right-0 top-40 h-[380px] w-[380px] rounded-full glow-soft"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

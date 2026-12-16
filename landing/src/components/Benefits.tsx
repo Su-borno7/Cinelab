@@ -37,7 +37,7 @@ export default function Benefits() {
   return (
     <section id="why" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Why choose Cinelab">
       <div
-        className="pointer-events-none absolute left-[-120px] top-1/4 h-[420px] w-[420px] rounded-full bg-[#E50914]/12 blur-[130px]"
+        className="pointer-events-none absolute left-[-120px] top-1/4 h-[420px] w-[420px] rounded-full glow-soft"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

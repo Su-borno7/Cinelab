@@ -24,7 +24,7 @@ export default function Pricing() {
   return (
     <section id="pricing" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Pricing">
       <div
-        className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-[#E50914]/12 blur-[150px]"
+        className="pointer-events-none absolute left-1/2 top-1/3 h-[420px] w-[760px] -translate-x-1/2 rounded-full glow-soft"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -63,7 +63,7 @@ export default function Pricing() {
           <Reveal variant="zoom" className="order-1 lg:order-2">
             <article className="relative flex h-full flex-col overflow-hidden rounded-[1.75rem] border border-[#E50914]/30 bg-gradient-to-b from-[#E50914]/20 via-ink-900 to-ink-900 p-7 shadow-2xl shadow-[#E50914]/40 lg:scale-[1.04]">
               <div
-                className="animate-glow pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full bg-[#E50914]/30 blur-[70px]"
+                className="animate-glow pointer-events-none absolute -top-24 left-1/2 h-48 w-72 -translate-x-1/2 rounded-full glow-soft"
                 aria-hidden="true"
               />
               <span className="absolute right-5 top-5 flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914] px-3 py-1 text-[10px] font-bold uppercase tracking-wide text-white shadow-lg shadow-[#E50914]/40">

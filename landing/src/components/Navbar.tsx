@@ -35,7 +35,7 @@ export default function Navbar() {
         )}
       >
         <div
-          className="pointer-events-none absolute inset-0 -z-10 rounded-3xl border border-white/10 bg-ink-950/90 shadow-2xl shadow-black/40 backdrop-blur-xl"
+          className="pointer-events-none absolute inset-0 -z-10 rounded-3xl border border-white/10 bg-ink-950/95 shadow-2xl shadow-black/40"
           aria-hidden="true"
         />
         <Logo />

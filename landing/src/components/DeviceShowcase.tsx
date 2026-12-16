@@ -26,8 +26,8 @@ function TvFrame() {
       <div className="rounded-[1.4rem] border border-white/15 bg-black p-2 shadow-[0_45px_100px_-35px_rgba(229,9,20,0.55)] ring-1 ring-black/80">
         <div className="relative aspect-[16/9] overflow-hidden rounded-[1rem] bg-[#101010]">
           <div className="absolute inset-0 opacity-80">
-            <div className="absolute -right-16 -top-20 h-48 w-64 rounded-full bg-[#E50914]/25 blur-3xl" />
-            <div className="absolute -bottom-24 left-20 h-56 w-72 rounded-full bg-[#E50914]/15 blur-3xl" />
+            <div className="absolute -right-16 -top-20 h-48 w-64 rounded-full glow-soft" />
+            <div className="absolute -bottom-24 left-20 h-56 w-72 rounded-full glow-soft" />
           </div>
           <div className="relative flex h-full flex-col px-4 py-3 sm:px-5 sm:py-4">
             <div className="flex items-center justify-between">
@@ -188,7 +188,7 @@ export default function DeviceShowcase() {
   return (
     <section id="devices" className="relative overflow-x-hidden py-16 sm:py-20" aria-label="Cinelab on every screen">
       <div
-        className="pointer-events-none absolute left-1/2 top-1/2 h-[520px] w-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#E50914]/10 blur-[160px]"
+        className="pointer-events-none absolute left-1/2 top-1/2 h-[520px] w-[900px] -translate-x-1/2 -translate-y-1/2 rounded-full glow-soft"
         aria-hidden="true"
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">

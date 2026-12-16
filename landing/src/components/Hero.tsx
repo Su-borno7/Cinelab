@@ -134,9 +134,9 @@ export default function Hero() {
     >
       {/* ambient background */}
       <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-        <div className="animate-glow absolute -top-40 left-1/2 h-[560px] w-[900px] -translate-x-1/2 rounded-full bg-[#E50914]/25 blur-[140px]" />
-        <div className="absolute right-[-180px] top-1/3 h-[420px] w-[420px] rounded-full bg-[#E50914]/15 blur-[120px]" />
-        <div className="absolute left-[-160px] top-2/3 h-[380px] w-[380px] rounded-full bg-[#E50914]/10 blur-[120px]" />
+        <div className="animate-glow absolute -top-40 left-1/2 h-[560px] w-[900px] -translate-x-1/2 rounded-full glow-soft" />
+        <div className="absolute right-[-180px] top-1/3 h-[420px] w-[420px] rounded-full glow-soft" />
+        <div className="absolute left-[-160px] top-2/3 h-[380px] w-[380px] rounded-full glow-soft" />
         <div
           className="absolute inset-0 opacity-60"
           style={{
@@ -230,7 +230,7 @@ export default function Hero() {
               }}
             >
               <div
-                className="animate-glow pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#E50914]/30 blur-[100px]"
+                className="animate-glow pointer-events-none absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full glow-soft"
                 aria-hidden="true"
               />
               <PhoneMockup />

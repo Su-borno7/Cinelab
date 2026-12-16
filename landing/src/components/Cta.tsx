@@ -137,8 +137,8 @@ export default function Cta() {
           <div className="grain relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-[#E50914]/25 via-ink-900 to-ink-950 px-6 py-14 sm:px-10 sm:py-16 lg:px-16">
             {/* ambience */}
             <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-              <div className="animate-glow absolute -top-32 left-1/4 h-72 w-96 rounded-full bg-[#E50914]/30 blur-[110px]" />
-              <div className="absolute -bottom-32 right-1/4 h-72 w-96 rounded-full bg-[#E50914]/20 blur-[110px]" />
+              <div className="animate-glow absolute -top-32 left-1/4 h-72 w-96 rounded-full glow-soft" />
+              <div className="absolute -bottom-32 right-1/4 h-72 w-96 rounded-full glow-soft" />
             </div>
 
             {/* ── app at a glance — the same Android wordmark artwork ── */}
@@ -199,7 +199,7 @@ export default function Cta() {
                 const { href, detail } = metaFor(p);
                 return (
                 <Reveal key={p.name} delay={i * 120}>
-                  <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-white/10 bg-ink-950/60 p-6 backdrop-blur">
+                  <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-white/10 bg-ink-950/90 p-6">
                     <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#ff6b6b]">
                       {p.badge}
                     </span>
