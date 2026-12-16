@@ -3346,6 +3346,26 @@ $('#pc-fullscreen').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else overlay.requestFullscreen?.();
 });
+/* Picture in picture — keep the episode visible while browsing. Unsupported
+   builds (or platforms) hide the button entirely. */
+const pipBtn = $('#pc-pip');
+const pipSupported = !!(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
+if (!pipSupported) {
+  pipBtn.hidden = true;
+} else {
+  const syncPip = (active) => { pipBtn.classList.toggle('active', active); pipBtn.setAttribute('aria-pressed', active ? 'true' : 'false'); };
+  pipBtn.addEventListener('click', async () => {
+    try {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+      if (video.readyState < 1) { toast('Wait for the video to load, then try PiP again.', 'info'); return; }
+      await video.requestPictureInPicture();
+    } catch (err) {
+      toast(`Picture in picture failed: ${(err && err.message) || err}`, 'error');
+    }
+  });
+  video.addEventListener('enterpictureinpicture', () => syncPip(true));
+  video.addEventListener('leavepictureinpicture', () => syncPip(false));
+}
 const SPEED_STEPS = [1, 1.25, 1.5, 2, 0.5];
 let speedIndex = 0;
 $('#pc-speed').addEventListener('click', () => {
@@ -3605,6 +3625,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'm') { e.preventDefault(); toggleMute(); }
   else if (k === 's') { e.preventDefault(); $('#player-panel').hidden = !$('#player-panel').hidden; }
   else if (k === 'n') { e.preventDefault(); playNextEpisode(); }
+  else if (k === 'p') { e.preventDefault(); $('#pc-pip').click(); }
   else if (k === 'arrowleft' || k === 'j') { e.preventDefault(); seekToAbsolute(absoluteCurrentSec() - 5); }
   else if (k === 'arrowright' || k === 'l') { e.preventDefault(); seekToAbsolute(absoluteCurrentSec() + 5); }
 });

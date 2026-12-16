@@ -3,6 +3,14 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — picture-in-picture mini player (feature #1 of the desktop pro-features batch)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] **PiP button in the player control bar** (next to fullscreen, also `P`). Pops the
+    video out into an always-on-top system PiP window so you can keep watching while
+    browsing; button hides itself when the platform has no PiP support, toasts on
+    failure, and reflects enter/leave state on the control (active highlight +
+    aria-pressed). 304/304 tests green.
+
 UNRELEASED — command palette (feature #3 of the desktop pro-features batch)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **Ctrl/Cmd+K opens a fuzzy command palette** (also Ctrl/Cmd+Shift+P). Navigate to

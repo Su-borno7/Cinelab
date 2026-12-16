@@ -149,7 +149,7 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   crowdsourced intro/recap/outro segments (see below).
 - **Autoplay next episode** on `ended` when enabled.
 - **Keyboard shortcuts** — `Space`/`K` play-pause, `J`/`L` ±5 s, arrows seek, `F` fullscreen,
-  `M` mute, `S` sources panel, `N` next episode, `Esc` close.
+  `P` picture-in-picture, `M` mute, `S` sources panel, `N` next episode, `Esc` close.
 
 ### Finding things
 
