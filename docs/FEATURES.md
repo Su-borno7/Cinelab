@@ -1,6 +1,6 @@
 # Cinelab — Features
 
-Cinelab is a free and open-source media centre for **Android** and **PC**, built around the
+Cinelab is a free and open-source media centre for **Android** (phones, tablets and Android TV) and **PC**, built around the
 community extension ecosystem (CloudStream-compatible). No account, no subscription, no
 telemetry — you install third-party `.cs3` extensions explicitly.
 
@@ -30,6 +30,11 @@ Cinelab for Android (`com.cinelab.app`):
 
 - The full extension-based experience — extension repositories, plugins, home, search,
   detail pages, episode/season browser, ExoPlayer-based playback, downloads, subtitles.
+- **Android TV ready** — the same APK declares the Android TV (leanback) launcher, ships
+  the TV banner, marks touchscreen optional and includes D-pad/remote-friendly TV
+  layouts. Install it on a TV with `adb install` or a downloader/file-manager app. There
+  is no separate TV binary or Play Store/Amazon Appstore listing yet; Fire TV can
+  sideload the same APK.
 - **Cinelab branding** throughout (app name, icons, colours). All app icons — Android
   launcher (adaptive + themed monochrome), TV banner, Play Store listing, splash,
   desktop installer, favicon — render the same **Netflix-style mark** (flat cinema-red
@@ -262,9 +267,9 @@ TMDB artwork is © TMDB and used under their terms — always load live from ima
 
 | Platform | Latest | Artifact (current published file names) |
 |----------|--------|----------|
-| Android  | [`android-v1.0.8`](https://github.com/Su-borno7/Cinelab/releases/tag/android-v1.0.8) | `Cinelab-1.0.8-android.apk` |
-| Linux    | [`desktop-v1.0.6`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-linux-x86_64.AppImage` |
-| Windows  | [`desktop-v1.0.6`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.6) | `Cinelab-1.0.6-win-x64.exe` |
+| Android phones, tablets & Android TV | [`android-v1.0.32`](https://github.com/Su-borno7/Cinelab/releases/tag/android-v1.0.32) | `Cinelab-1.0.32-android.apk` |
+| Linux    | [`desktop-v1.0.33`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-linux-x86_64.AppImage` |
+| Windows  | [`desktop-v1.0.33`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-win-x64.exe` |
 
 > **Rename note:** the project was rebranded *Skystream → Cinelab*. The published
 > `android-v1.0.5` / `desktop-v1.0.3` releases were built from the pre-rename

@@ -4,7 +4,7 @@
 
 <sub>The Cinelab wordmark — flat cinema-red on dark, like the app you know.</sub>
 
-**Cinelab is a free and open-source media centre** for Android and PC, built around the
+**Cinelab is a free and open-source media centre** for Android (including Android TV) and PC, built around the
 community extension ecosystem (CloudStream-compatible). It plays movies, TV series and
 anime from community extensions, with no account and no subscription.
 
@@ -19,7 +19,7 @@ third-party, GPL-compatible `.cs3` packages that you install explicitly. See
 
 | Path       | What it is |
 |------------|------------|
-| `android/` | Cinelab for Android (`com.cinelab.app`). Lineage and licensing: see [NOTICE.md](NOTICE.md). |
+| `android/` | Cinelab for Android phones, tablets and Android TV (`com.cinelab.app`). Lineage and licensing: see [NOTICE.md](NOTICE.md). |
 | `desktop/` | New Electron app for Windows / Linux / macOS — the "Cinelab for PC" experience. |
 | `bridge/`  | JVM sidecar that makes Android `.cs3` extensions run on PC (dex → jar translation, JVM build of the extension API, Android class shims). |
 | `docs/`    | Banner/icon assets. |
@@ -118,6 +118,13 @@ cd android
 The output APK is signed with the public keystore committed at
 `android/keystore/cinelab-release.keystore` (see its README). GitHub Actions builds the
 APK on every push touching `android/` (`.github/workflows/build-android.yml`).
+
+**Android TV:** the released APK is the TV build too — it declares the Android TV
+(leanback) launcher, ships the TV banner, marks touchscreen optional and includes
+D‑pad/remote-friendly TV layouts. Install the same `Cinelab-*-android.apk` on your TV
+with `adb install` or a downloader/file-manager app. There is deliberately no separate
+TV binary or Play Store listing yet; Fire TV can sideload the same APK, but it is not in
+the Amazon Appstore.
 
 ### Releasing a new Android version
 

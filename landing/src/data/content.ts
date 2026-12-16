@@ -105,7 +105,7 @@ export const faqs = [
   },
   {
     q: "Which devices can I watch on?",
-    a: "Cinelab runs on Android phones and tablets (Android 7.0+), Windows 10/11 PCs, and Linux via AppImage. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
+    a: "Cinelab runs on Android phones and tablets (Android 7.0+), including Android TV — the same APK declares the leanback launcher, TV banner and D-pad/remote-friendly TV layouts. Fire TV can sideload the same APK, but Cinelab is not in the Play Store or Amazon Appstore yet. It also runs on Windows 10/11 PCs and Linux via AppImage. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
   },
   {
     q: "Where does the content come from?",

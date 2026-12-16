@@ -156,7 +156,7 @@ export default function Hero() {
                 <span className="flex items-center gap-1 rounded-full bg-gradient-to-r from-[#E50914] to-[#E50914] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
                   <Sparkles className="h-3 w-3" /> New
                 </span>
-                Free &amp; open source · Android, Windows &amp; Linux
+                Free &amp; open source · Android &amp; TV, Windows &amp; Linux
               </span>
             </Reveal>
 

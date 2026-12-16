@@ -67,7 +67,7 @@ const platforms = [
     icon: Smartphone,
     name: "Android",
     badge: "Recommended for phones",
-    desc: "APK for phones & tablets, Android 7.0+. In-app updater keeps you current automatically.",
+    desc: "One APK for phones, tablets & Android TV, Android 7.0+. D-pad/remote-friendly TV layouts included; in-app updater keeps you current automatically.",
     fallback: "APK",
     href: "download/Cinelab-latest.apk",
     cta: "Download APK",
@@ -107,7 +107,7 @@ const steps = [
   {
     icon: Download,
     title: "1. Get the build",
-    desc: "Pick Android, Windows or Linux below and install it — nothing else is required.",
+    desc: "Pick Android, Windows or Linux below and install it — nothing else is required. The same Android APK also runs on Android TV.",
   },
   {
     icon: ListPlus,
@@ -234,6 +234,7 @@ export default function Cta() {
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-emerald-400" /> Signed, open-source builds
                 </span>
+                <span>Android TV-ready</span>
                 <span>Always the latest version from GitHub Releases</span>
                 <span>No account needed — ever</span>
               </p>

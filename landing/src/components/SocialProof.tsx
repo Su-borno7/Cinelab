@@ -14,7 +14,7 @@ import { posters } from "../data/content";
 const ecosystem = [
   { icon: Code2, label: "Open source on GitHub" },
   { icon: Puzzle, label: "Community extension ecosystem" },
-  { icon: Smartphone, label: "Android 7.0+" },
+  { icon: Smartphone, label: "Android phones & TV" },
   { icon: Monitor, label: "Windows & Linux" },
   { icon: Languages, label: "Bangla · English · Hindi hubs" },
   { icon: ShieldCheck, label: "Privacy-first, zero telemetry" },

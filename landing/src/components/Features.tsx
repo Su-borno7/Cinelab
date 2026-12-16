@@ -207,7 +207,7 @@ export default function Features() {
                     Every screen you own
                   </h3>
                   <p className="mt-1.5 max-w-xl leading-relaxed text-zinc-400">
-                    Pocket, desk or living room — one app, natively at home on Android, Windows
+                    Pocket, desk or living room — one app, natively at home on Android phones & Android TV, Windows
                     and Linux. Installs in under a minute and weighs less than a single photo
                     album at just ~72&nbsp;MB.
                   </p>
