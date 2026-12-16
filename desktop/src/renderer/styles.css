@@ -806,3 +806,19 @@ input, select, textarea { font-family: inherit; }
 .palette-empty { padding: 26px 12px; text-align: center; color: var(--text-faint); font-size: 12px; }
 .palette-foot { display: flex; gap: 16px; padding: 9px 14px; border-top: 1px solid var(--border-soft); color: var(--text-faint); font-size: 10.5px; }
 .palette-foot kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-family: var(--font); font-size: 10px; margin-right: 4px; }
+
+/* ── collections (custom lists) ───────────────────────────────────── */
+.library-collections { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 2px 0 12px; }
+.collection-chip { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 11px; font-weight: 700; color: var(--text-muted); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 6px 13px; cursor: pointer; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-chip:hover { color: var(--text); border-color: var(--accent); }
+.collection-chip.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.collection-chip.collection-new { border-style: dashed; background: transparent; }
+.collection-manage { display: flex; gap: 6px; width: 100%; margin-top: 2px; }
+.collection-delete { color: var(--danger, #e5484d); }
+.list-toggle .source-picker-name { padding-right: 4px; }
+.list-check { display: inline-flex; width: 22px; height: 22px; align-items: center; justify-content: center; border: 1.5px solid var(--border); border-radius: 6px; color: transparent; flex-shrink: 0; }
+.list-check.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.lists-new-row { display: flex; gap: 8px; margin-top: 10px; }
+.lists-new-input { flex: 1; width: auto; max-width: none; }
+.name-modal-input { width: 100%; max-width: none; box-sizing: border-box; margin: 8px 0 4px; }
+.field-label { font-size: 11px; color: var(--text-muted); font-weight: 600; }

@@ -3,6 +3,30 @@
   Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
 ================================================================================
 
+UNRELEASED — custom lists / collections for the library (feature #10 of the desktop pro-features batch)
+──────────────────────────────────────────────────────────────────────────────────────
+[+] **Fold titles into your own collections.** The detail screen carries a "Lists"
+    button (next to "Add to library"): pick existing lists or create one inline
+    ("New list name…" + Create). Membership in a list implies library membership
+    (an unbookmarked title is bookmarked automatically); unticking removes the tag.
+[+] **The Library screen shows collection chips** — "All", one chip per list, and a
+    dashed "+ New list". The active chip filters the bookmarks grid; the section
+    header shows the list name (filtered empty state: "Nothing in this list yet").
+    Renaming and deleting the active list live in a small manage row under the chips.
+[+] **Delete never loses titles:** deleting a list strips its id from every library
+    entry (done in the main process) and leaves the titles in your library; renaming
+    only changes the display name — entries reference the stable list id.
+[+] Custom lists persist in <userData>/store/collections.json (id → {id, name,
+    createdAt}); entries carry a `lists: [id]` array on the library entry.
+    library:setLists deliberately does NOT bump lastTouched — re-tagging never
+    reorders the library. Clearing the library (or losing its entries) leaves the
+    (now empty) lists behind, which is documented and intentional.
+[+] 322/322 tests green (8 new main-process collection tests: sanitize/dedupe,
+    rename conflict, reload persistence, lastTouched preservation, unsafe-id
+    rejection, delete-strips-membership; 5 new renderer tests: chip filter,
+    delete-with-confirm, rename, Lists button adds unbookmarked title to a new
+    list, Lists button toggles membership off again).
+
 UNRELEASED — downloads: quality picker, completion notification, transient auto-retry (feature #9 of the desktop pro-features batch)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **Quality picker before a download starts.** The player's Download button and both

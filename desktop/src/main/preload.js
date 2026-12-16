@@ -110,6 +110,13 @@ contextBridge.exposeInMainWorld('cinelab', {
     upsert: (entry) => invoke('library:upsert', entry),
     remove: (key) => invoke('library:remove', key),
     clear: () => invoke('library:clear'),
+    setLists: (key, lists) => invoke('library:setLists', key, lists),
+  },
+  collections: {
+    list: () => invoke('collections:list'),
+    create: (name) => invoke('collections:create', name),
+    rename: (id, name) => invoke('collections:rename', id, name),
+    remove: (id) => invoke('collections:remove', id),
   },
 
   progress: {

@@ -74,6 +74,32 @@ function isUnsafeKey(key) {
   return key === '__proto__' || key === 'prototype' || key === 'constructor';
 }
 
+const LIST_NAME_MAX = 60;
+const LIST_ID_MAX = 80;
+const LISTS_PER_ENTRY_MAX = 100;
+
+/** Normalize a custom-list name: collapse whitespace, trim, cap length. Returns null when empty. */
+function sanitizeListName(name) {
+  if (typeof name !== 'string') return null;
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, LIST_NAME_MAX).trim();
+  return clean || null;
+}
+
+/** Normalize the `lists` array on a library entry: unique, safe, capped list ids. */
+function sanitizeListIds(lists) {
+  if (!Array.isArray(lists)) return [];
+  const out = [];
+  for (const raw of lists) {
+    if (typeof raw !== 'string') continue;
+    const id = raw.trim();
+    if (!id || id.length > LIST_ID_MAX || isUnsafeKey(id)) continue;
+    if (/[\u0000-\u001f]/.test(id)) continue;
+    if (!out.includes(id)) out.push(id);
+    if (out.length >= LISTS_PER_ENTRY_MAX) break;
+  }
+  return out;
+}
+
 /** Settings that hold personal credentials — stripped from the payload sent to the renderer. */
 const SENSITIVE_SETTING_KEYS = ['tmdbApiKey', 'animeSkipClientId', 'traktClientId', 'traktClientSecret'];
 
@@ -137,6 +163,7 @@ class AppState {
     this.repos = new Store(path.join(this.dir, 'repositories.json')); // url -> repo record
     this.plugins = new Store(path.join(this.dir, 'plugins.json')); // filePath -> plugin record
     this.history = new Store(path.join(this.dir, 'search-history.json'));
+    this.collections = new Store(path.join(this.dir, 'collections.json')); // id -> {id, name, createdAt}
     this.progress = new Store(path.join(this.dir, 'watch-progress.json')); // key -> {positionMs, durationMs, at}
     this.secrets = new Store(path.join(this.dir, 'secrets.json')); // oauth tokens etc. — never sent to the renderer via settings:get
     this.flags = new Store(path.join(this.dir, 'flags.json')); // one-shot internal markers (e.g. first-run seeds)
@@ -218,6 +245,81 @@ class AppState {
   libraryClear() {
     this.library.data = {};
     this.library.save();
+  }
+
+  /**
+   * Replace a library entry's custom-list ids without touching lastTouched —
+   * re-tagging a title must not reorder the library. Returns the updated entry
+   * or null when the key is unknown.
+   */
+  librarySetLists(key, lists) {
+    if (!key || isUnsafeKey(key)) return null;
+    const entry = this.library.data[key];
+    if (!entry) return null;
+    const clean = sanitizeListIds(lists);
+    if (clean.length) entry.lists = clean; else delete entry.lists;
+    this.library.data[key] = entry;
+    this.library.save();
+    return this.library.data[key];
+  }
+
+  // --- Collections (custom lists for the library) ---------------------------
+  collectionsList() {
+    return Object.values(this.collections.data)
+      .filter((c) => c && typeof c.id === 'string' && typeof c.name === 'string')
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0))
+      .map((c) => ({ id: c.id, name: c.name, createdAt: c.createdAt || 0 }));
+  }
+
+  /** Create (or return the existing case-insensitively matching) collection. */
+  collectionsCreate(name) {
+    const clean = sanitizeListName(name);
+    if (!clean) return null;
+    const lower = clean.toLowerCase();
+    for (const c of Object.values(this.collections.data)) {
+      if (c && typeof c.name === 'string' && c.name.toLowerCase() === lower) return c;
+    }
+    const id = `cl_${Date.now().toString(36)}_${crypto.randomBytes(4).toString('hex')}`;
+    const rec = { id, name: clean, createdAt: Date.now() };
+    this.collections.data[id] = rec;
+    this.collections.save();
+    return rec;
+  }
+
+  /** Rename a collection (name is display-only; entries reference the id). */
+  collectionsRename(id, name) {
+    if (typeof id !== 'string' || isUnsafeKey(id)) return null;
+    const rec = this.collections.data[id];
+    if (!rec) return null;
+    const clean = sanitizeListName(name);
+    if (!clean) return null;
+    const lower = clean.toLowerCase();
+    for (const c of Object.values(this.collections.data)) {
+      if (c && c.id !== id && typeof c.name === 'string' && c.name.toLowerCase() === lower) return null; // name taken
+    }
+    rec.name = clean;
+    this.collections.data[id] = rec;
+    this.collections.save();
+    return rec;
+  }
+
+  /** Delete a collection and strip its id from every library entry. */
+  collectionsRemove(id) {
+    if (typeof id !== 'string' || isUnsafeKey(id)) return { ok: false };
+    delete this.collections.data[id];
+    this.collections.save();
+    let touched = 0;
+    for (const key of Object.keys(this.library.data)) {
+      const entry = this.library.data[key];
+      if (entry && Array.isArray(entry.lists) && entry.lists.includes(id)) {
+        const next = entry.lists.filter((x) => x !== id);
+        if (next.length) entry.lists = next; else delete entry.lists;
+        this.library.data[key] = entry;
+        touched += 1;
+      }
+    }
+    if (touched) this.library.save();
+    return { ok: true };
   }
 
   // --- Watch progress -----------------------------------------------------------

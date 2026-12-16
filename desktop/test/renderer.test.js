@@ -200,7 +200,53 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       upsert: async (entry) => { libraryStore.set(entry.key, entry); return entry; },
       remove: async (key) => { libraryStore.delete(key); },
       clear: async () => { libraryStore.clear(); },
+      setLists: async (key, lists) => {
+        const e = libraryStore.get(key);
+        if (!e) return null;
+        if (Array.isArray(lists) && lists.length) e.lists = [...lists]; else delete e.lists;
+        libraryStore.set(key, e);
+        return { ...e };
+      },
     },
+    collections: (() => {
+      const store = new Map();
+      let seq = 0;
+      return {
+        __store: store,
+        list: async () => [...store.values()],
+        create: async (name) => {
+          const clean = String(name || '').replace(/\s+/g, ' ').trim();
+          if (!clean) return null;
+          const lower = clean.toLowerCase();
+          for (const c of store.values()) { if (c.name.toLowerCase() === lower) return c; }
+          seq += 1;
+          const rec = { id: `cl_test_${seq}_${Date.now().toString(36)}`, name: clean, createdAt: Date.now() };
+          store.set(rec.id, rec);
+          return rec;
+        },
+        rename: async (id, name) => {
+          const rec = store.get(id);
+          if (!rec) return null;
+          const clean = String(name || '').replace(/\s+/g, ' ').trim();
+          if (!clean) return null;
+          const lower = clean.toLowerCase();
+          for (const c of store.values()) { if (c.id !== id && c.name.toLowerCase() === lower) return null; }
+          rec.name = clean;
+          return rec;
+        },
+        remove: async (id) => {
+          store.delete(id);
+          for (const [key, e] of libraryStore) {
+            if (Array.isArray(e.lists) && e.lists.includes(id)) {
+              e.lists = e.lists.filter((x) => x !== id);
+              if (!e.lists.length) delete e.lists;
+              libraryStore.set(key, e);
+            }
+          }
+          return { ok: true };
+        },
+      };
+    })(),
     progress: (() => {
       const store = new Map();
       return {
@@ -1528,4 +1574,138 @@ test('download quality picker: a single direct link skips the dialog and queues 
   await flush();
   assert.equal(doc.querySelector('#modal-root').hidden, true, 'no dialog for a single candidate');
   assert.equal(enqueued && enqueued.url, 'https://cdn.example.com/only.mp4');
+});
+
+test('library collections: chips filter the bookmarks grid', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'p:a', provider: 'p', url: 'a', name: 'Alpha', posterUrl: null, type: 'Movie', hidden: false });
+  await fake.api.library.upsert({ key: 'p:b', provider: 'p', url: 'b', name: 'Beta', posterUrl: null, type: 'Movie', hidden: false });
+  const rec = await fake.api.collections.create('Marvel');
+  await fake.api.library.setLists('p:a', [rec.id]);
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const chips = [...doc.querySelectorAll('#library-collections .collection-chip')];
+  assert.deepEqual(chips.map((c) => c.textContent), ['All', 'Marvel', '+ New list']);
+  let cards = [...doc.querySelectorAll('#library-bookmarks .poster-card')];
+  assert.equal(cards.length, 2);
+  const marvelChip = chips.find((c) => c.textContent === 'Marvel');
+  marvelChip.click();
+  await flush();
+  await flush();
+  cards = [...doc.querySelectorAll('#library-bookmarks .poster-card')];
+  assert.equal(cards.length, 1);
+  assert.match(doc.querySelector('#library-bookmarks').textContent, /Alpha/);
+  assert.match(doc.querySelector('#library-bookmarks').textContent, /Marvel/);
+  const allChip = [...doc.querySelectorAll('#library-collections .collection-chip')].find((c) => c.textContent === 'All');
+  allChip.click();
+  await flush();
+  await flush();
+  cards = [...doc.querySelectorAll('#library-bookmarks .poster-card')];
+  assert.equal(cards.length, 2);
+});
+
+test('library collections: deleting the active list drops membership and resets the filter', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'p:a', provider: 'p', url: 'a', name: 'Alpha', posterUrl: null, type: 'Movie', hidden: false });
+  const rec = await fake.api.collections.create('Marvel');
+  await fake.api.library.setLists('p:a', [rec.id]);
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const marvelChip = [...doc.querySelectorAll('#library-collections .collection-chip')].find((c) => c.textContent === 'Marvel');
+  marvelChip.click();
+  await flush();
+  await flush();
+  const del = [...doc.querySelectorAll('#library-collections button')].find((b) => b.textContent.trim() === 'Delete list');
+  assert.ok(del, 'manage row offers Delete list for the active collection');
+  del.click();
+  await flush();
+  const confirm = [...doc.querySelectorAll('#modal-root button')].find((b) => b.textContent.trim() === 'Delete list');
+  assert.ok(confirm, 'confirmation modal asks before deleting');
+  confirm.click();
+  await flush();
+  await flush();
+  assert.equal((await fake.api.collections.list()).length, 0, 'collection deleted');
+  const entry = (await fake.api.library.list()).find((e) => e.key === 'p:a');
+  assert.equal(entry.lists, undefined, 'membership stripped from the entry');
+  const chips = [...doc.querySelectorAll('#library-collections .collection-chip')];
+  assert.deepEqual(chips.map((c) => c.textContent), ['All', '+ New list']);
+});
+
+test('library collections: rename updates the chip label', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'p:a', provider: 'p', url: 'a', name: 'Alpha', posterUrl: null, type: 'Movie', hidden: false });
+  const rec = await fake.api.collections.create('Marvel');
+  await fake.api.library.setLists('p:a', [rec.id]);
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const marvelChip = [...doc.querySelectorAll('#library-collections .collection-chip')].find((c) => c.textContent === 'Marvel');
+  marvelChip.click();
+  await flush();
+  await flush();
+  const rename = [...doc.querySelectorAll('#library-collections button')].find((b) => b.textContent.trim() === 'Rename list');
+  rename.click();
+  await flush();
+  const input = doc.querySelector('#modal-root .name-modal-input');
+  assert.ok(input, 'rename modal carries a name field');
+  input.value = 'MCU';
+  const save = [...doc.querySelectorAll('#modal-root button')].find((b) => b.textContent.trim() === 'Rename');
+  save.click();
+  await flush();
+  await flush();
+  const chips = [...doc.querySelectorAll('#library-collections .collection-chip')];
+  assert.ok(chips.some((c) => c.textContent === 'MCU'), 'renamed chip shown');
+});
+
+test('detail screen: Lists button adds an unbookmarked title to a new collection', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const listsBtn = [...doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Lists');
+  assert.ok(listsBtn, 'detail actions carry a Lists button');
+  listsBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false);
+  assert.match(doc.querySelector('#modal-root').textContent, /Add to lists/);
+  // create the collection inline
+  const input = doc.querySelector('#modal-root .lists-new-input');
+  input.value = 'Marvel';
+  const create = [...doc.querySelectorAll('#modal-root button')].find((b) => b.textContent.trim() === 'Create');
+  create.click();
+  await flush();
+  await flush();
+  const collections = await fake.api.collections.list();
+  assert.equal(collections.length, 1);
+  assert.equal(collections[0].name, 'Marvel');
+  const entry = (await fake.api.library.list()).find((e) => e.provider === 'fakeprovider');
+  assert.deepEqual(entry.lists, [collections[0].id], 'title tagged into the new list');
+});
+
+test('detail screen: Lists button toggles an existing collection membership off again', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const rec = await fake.api.collections.create('Marvel');
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const listsBtn = [...doc.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Lists');
+  listsBtn.click();
+  await flush();
+  const row = [...doc.querySelectorAll('#modal-root .source-picker-row')].find((r) => r.textContent.includes('Marvel'));
+  assert.ok(row, 'collection row rendered');
+  row.click(); // add
+  await flush();
+  await flush();
+  let entry = (await fake.api.library.list()).find((e) => e.provider === 'fakeprovider');
+  assert.deepEqual(entry.lists, [rec.id]);
+  row.click(); // remove
+  await flush();
+  await flush();
+  entry = (await fake.api.library.list()).find((e) => e.provider === 'fakeprovider');
+  assert.equal(entry.lists, undefined, 'membership removed again');
 });

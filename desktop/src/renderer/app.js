@@ -191,6 +191,36 @@ function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
   });
 }
 
+/** Single-text-field modal (list names etc.). Resolves to the trimmed value, or null when cancelled. */
+function nameModal({ title, label, initial = '', placeholder = '', confirmLabel = 'Save', maxLength = 60 }) {
+  return new Promise((resolve) => {
+    openModal((card, close) => {
+      card.appendChild(el('h2', null, title));
+      card.appendChild(el('label', 'field-label', label));
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'text-input name-modal-input';
+      input.value = initial;
+      input.placeholder = placeholder;
+      input.maxLength = maxLength;
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      const actions = el('div', 'modal-actions');
+      const cancel = el('button', 'btn btn-ghost', 'Cancel');
+      const confirm = el('button', 'btn btn-accent', confirmLabel);
+      cancel.type = 'button';
+      confirm.type = 'button';
+      const submit = () => { const v = input.value.replace(/\s+/g, ' ').trim(); resolve(v || null); close(); };
+      cancel.onclick = (ev) => { ev.preventDefault(); resolve(null); close(); };
+      confirm.onclick = submit;
+      input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); submit(); } });
+      actions.append(cancel, confirm);
+      card.append(input, actions);
+      requestAnimationFrame(() => { try { input.focus(); input.select(); } catch { /* focus unavailable */ } });
+    }, () => resolve(null));
+  });
+}
+
 /**
  * Source picker for the detail screen (Android SourceSheetBuilder analogue).
  * Lists every source for this title, best first: health dot (grey/green/
@@ -2143,6 +2173,13 @@ async function renderDetail(provider, url) {
   };
   actions.appendChild(libraryBtn);
 
+  const listsBtn = el('button', 'btn btn-ghost', 'Lists');
+  listsBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 7.5A1.5 1.5 0 0 1 5 6h4.2l2.1 2.6H19a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"/><path d="M12.2 12.2v4.4M10 14.4h4.4"/></svg> Lists';
+  listsBtn.title = 'Add to a custom list';
+  listsBtn.setAttribute('aria-label', 'Add to a custom list');
+  listsBtn.onclick = () => openListsModal(provider, url, d);
+  actions.appendChild(listsBtn);
+
   const sourceBtn = el('button', 'btn btn-ghost', 'Source');
   sourceBtn.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.2 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/></svg> Source';
   sourceBtn.title = `Choose provider — currently ${providerName}`;
@@ -3724,6 +3761,125 @@ function pickDownloadLink(links) {
   });
 }
 
+/* ═══════════ collections (custom lists) ═══════════ */
+async function collectionsList() {
+  try {
+    const list = (api.collections && await api.collections.list()) || [];
+    state.collectionsCache = Array.isArray(list) ? list : [];
+  } catch { state.collectionsCache = []; }
+  return state.collectionsCache;
+}
+function libraryEntryPayload(provider, url, d) {
+  return { key: `${provider}:${url}`, provider, url, name: d.name, posterUrl: d.posterUrl, posterHeaders: d.posterHeaders || null, type: d.type, hidden: false };
+}
+/** Find the visible library entry for a key, or null. */
+async function findLibraryEntry(key) {
+  try {
+    const list = await api.library.list();
+    return list.find((e) => e.key === key && !e.hidden) || null;
+  } catch { return null; }
+}
+/** Set one collection id on a library entry to an explicit membership, creating the entry if needed. */
+async function setEntryListMembership(key, entryLists, collectionId, on, d, provider, url) {
+  const next = new Set(entryLists);
+  if (on) next.add(collectionId); else next.delete(collectionId);
+  const current = await findLibraryEntry(key);
+  if (!current && next.size === 0) return next; // nothing to tag and no entry yet — stay out of the library
+  if (!current) {
+    await api.library.upsert(libraryEntryPayload(provider, url, d));
+    try { rememberLibraryList(await api.library.list()); } catch { /* membership cache is best-effort */ }
+  }
+  await api.library.setLists(key, [...next]);
+  return next;
+}
+async function openListsModal(provider, url, d) {
+  const key = `${provider}:${url}`;
+  let collections = [];
+  let entry = null;
+  try {
+    collections = await collectionsList();
+    entry = await findLibraryEntry(key);
+  } catch (err) { toast('Library unavailable', 'error'); return; }
+  const selected = new Set(Array.isArray(entry && entry.lists) ? entry.lists : []);
+  openModal((card, close) => {
+    card.classList.add('source-picker');
+    card.appendChild(el('h2', null, 'Add to lists'));
+    card.appendChild(el('p', null, 'Pick the collections for this title — it stays in your library either way.'));
+    const listWrap = el('div', 'source-picker-list');
+    const rowsById = new Map();
+    const paintRow = (rec) => {
+      const row = rowsById.get(rec.id);
+      if (!row) return;
+      const on = selected.has(rec.id);
+      row.setAttribute('aria-pressed', on ? 'true' : 'false');
+      row.querySelector('.list-check')?.classList.toggle('on', on);
+    };
+    const addRow = (rec) => {
+      const row = el('button', 'source-picker-row list-toggle');
+      row.type = 'button';
+      row.setAttribute('aria-pressed', selected.has(rec.id) ? 'true' : 'false');
+      const box = el('span', `list-check${selected.has(rec.id) ? ' on' : ''}`);
+      box.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M4.5 12.5l5 5L19.5 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+      row.appendChild(box);
+      row.appendChild(el('span', 'source-picker-name', rec.name));
+      rowsById.set(rec.id, row);
+      row.onclick = async () => {
+        if (row.disabled) return;
+        row.disabled = true;
+        try {
+          const on = !selected.has(rec.id);
+          const next = await setEntryListMembership(key, [...selected], rec.id, on, d, provider, url);
+          selected.clear();
+          for (const id of next) selected.add(id);
+          paintRow(rec);
+        } catch (err) {
+          toast(`Couldn’t update the list — ${(err && err.message) || err}`, 'error');
+        } finally { row.disabled = false; }
+      };
+      listWrap.appendChild(row);
+      return row;
+    };
+    for (const rec of collections) addRow(rec);
+    card.appendChild(listWrap);
+    const newRow = el('div', 'lists-new-row');
+    const input = document.createElement('input');
+    input.className = 'text-input lists-new-input';
+    input.placeholder = 'New list name…';
+    input.maxLength = 60;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const addBtn = el('button', 'btn btn-ghost btn-small', 'Create');
+    addBtn.type = 'button';
+    const createList = async () => {
+      const name = input.value.trim();
+      if (!name || addBtn.disabled) return;
+      addBtn.disabled = true;
+      try {
+        const rec = await api.collections.create(name);
+        if (rec) {
+          const next = await setEntryListMembership(key, [...selected], rec.id, true, d, provider, url);
+          selected.clear();
+          for (const id of next) selected.add(id);
+          if (!collections.some((c) => c.id === rec.id)) { collections.push(rec); addRow(rec); }
+          else paintRow(rec);
+          input.value = '';
+          toast(`Added to “${rec.name}”`, 'success');
+        }
+      } catch (err) { toast(`Couldn’t create the list — ${(err && err.message) || err}`, 'error'); }
+      finally { addBtn.disabled = false; }
+    };
+    addBtn.onclick = createList;
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); createList(); } });
+    newRow.append(input, addBtn);
+    card.appendChild(newRow);
+    const done = el('button', 'btn btn-accent', 'Done');
+    done.type = 'button';
+    done.style.marginTop = '12px';
+    done.onclick = () => close();
+    card.appendChild(done);
+  });
+}
+
 /* ═══════════ downloads ═══════════ */
 async function downloadDetail(d, provider, url, button) {
   const kind = d.kind || 'unknown';
@@ -3786,17 +3942,96 @@ function extFromUrl(url) {
 async function renderLibrary() {
   await renderContinueBlock($('#library-continue'));
   const host = $('#library-bookmarks');
+  const chipsHost = $('#library-collections');
   const clearBtn = $('#library-clear');
   host.innerHTML = '';
+  chipsHost.innerHTML = '';
   const items = withoutAdultItems(await api.library.list()).filter((e) => !e.hidden);
-  $('#library-empty').hidden = items.length > 0;
+  const collections = await collectionsList();
+  // Resolve the active filter; fall back to "All" when the list disappeared.
+  let filter = state.libraryListFilter || 'all';
+  if (filter !== 'all' && !collections.some((c) => c.id === filter)) filter = 'all';
+  state.libraryListFilter = filter;
+  const activeCollection = filter === 'all' ? null : collections.find((c) => c.id === filter) || null;
+
+  const mkChip = (label, id, active) => {
+    const chip = el('button', `collection-chip${active ? ' active' : ''}`);
+    chip.type = 'button';
+    chip.textContent = label;
+    chip.title = id === 'all' ? 'Show everything in your library' : `Show only titles in “${label}”`;
+    chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    chip.addEventListener('click', () => { state.libraryListFilter = id; renderLibrary(); });
+    chipsHost.appendChild(chip);
+    return chip;
+  };
+  mkChip('All', 'all', filter === 'all');
+  for (const rec of collections) mkChip(rec.name, rec.id, filter === rec.id);
+  const newChip = el('button', 'collection-chip collection-new', '+ New list');
+  newChip.type = 'button';
+  newChip.title = 'Create a custom list';
+  newChip.addEventListener('click', async () => {
+    const name = await nameModal({ title: 'New list', label: 'List name', placeholder: 'e.g. Marvel, Weekend watch…', confirmLabel: 'Create' });
+    if (!name) return;
+    try {
+      const rec = await api.collections.create(name);
+      if (rec) state.libraryListFilter = rec.id;
+      renderLibrary();
+    } catch (err) { toast(`Couldn’t create the list — ${(err && err.message) || err}`, 'error'); }
+  });
+  chipsHost.appendChild(newChip);
+
+  if (activeCollection) {
+    const manage = el('div', 'collection-manage');
+    const rename = el('button', 'btn btn-ghost btn-small', 'Rename list');
+    rename.type = 'button';
+    rename.onclick = async () => {
+      const name = await nameModal({ title: 'Rename list', label: 'List name', initial: activeCollection.name, confirmLabel: 'Rename' });
+      if (!name || name === activeCollection.name) return;
+      try {
+        const rec = await api.collections.rename(activeCollection.id, name);
+        if (!rec) toast('That name is taken — pick a different one.', 'error');
+        renderLibrary();
+      } catch (err) { toast(`Couldn’t rename — ${(err && err.message) || err}`, 'error'); }
+    };
+    const del = el('button', 'btn btn-ghost btn-small collection-delete', 'Delete list');
+    del.type = 'button';
+    del.onclick = async () => {
+      const ok = await confirmModal('Delete list', `Remove “${activeCollection.name}”? Titles in it stay in your library.`, 'Delete list', true);
+      if (!ok) return;
+      try {
+        await api.collections.remove(activeCollection.id);
+        if (state.libraryListFilter === activeCollection.id) state.libraryListFilter = 'all';
+        toast('List deleted');
+        renderLibrary();
+      } catch (err) { toast(`Couldn’t delete — ${(err && err.message) || err}`, 'error'); }
+    };
+    manage.append(rename, del);
+    chipsHost.appendChild(manage);
+  }
+
+  const visible = activeCollection
+    ? items.filter((e) => Array.isArray(e.lists) && e.lists.includes(activeCollection.id))
+    : items;
+  const emptyEl = $('#library-empty');
+  const emptyTitle = $('#library-empty-title');
+  const emptyText = $('#library-empty-text');
+  emptyEl.hidden = visible.length > 0;
   clearBtn.hidden = items.length === 0;
-  if (items.length) {
-    const title = el('div', 'section-row-title', 'Bookmarks');
+  if (!visible.length) {
+    if (items.length === 0) {
+      if (emptyTitle) emptyTitle.textContent = 'Your library is empty';
+      if (emptyText) emptyText.textContent = 'Open any title and press “Add to library” — or just start playing something.';
+    } else {
+      if (emptyTitle) emptyTitle.textContent = 'Nothing in this list yet';
+      if (emptyText) emptyText.textContent = 'Open any title, press “Lists” and tick this list — it will show up here.';
+    }
+  }
+  if (visible.length) {
+    const title = el('div', 'section-row-title', activeCollection ? activeCollection.name : 'Bookmarks');
     title.style.marginBottom = '10px';
     host.appendChild(title);
     const grid = el('div', 'library-row');
-    for (const item of items) {
+    for (const item of visible) {
       const card = posterCardNode({ name: item.name, url: item.url, posterUrl: item.posterUrl, posterHeaders: item.posterHeaders || null, type: item.type }, item.provider);
       const removeBtn = el('button', 'poster-remove', '×');
       removeBtn.type = 'button';

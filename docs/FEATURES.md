@@ -189,6 +189,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 ### Your data
 
 - **Library** — bookmarks plus continue-watching, with poster cards and a one-click clear.
+- **Custom lists (collections)** — organise the library into named collections: the detail
+  screen's "Lists" button tags a title (creating the list inline works too), the Library
+  screen filters the grid by collection chips ("+ New list", rename, delete — titles always
+  stay in the library), and list membership never bumps a title to the top of the library.
 - **Downloads queue** — direct (non-HLS) media files; pick a quality from a best-first
   chooser before queueing (single candidate skips the dialog); transient network/HTTP-5xx
   failures auto-retry with backoff (4xx is permanent); background completions raise a

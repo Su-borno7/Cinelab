@@ -519,6 +519,11 @@ function registerIpc() {
   ipcMain.handle('library:upsert', (_event, entry) => state.libraryUpsert(entry));
   ipcMain.handle('library:remove', (_event, key) => state.libraryRemove(key));
   ipcMain.handle('library:clear', () => state.libraryClear());
+  ipcMain.handle('library:setLists', (_event, key, lists) => state.librarySetLists(key, lists));
+  ipcMain.handle('collections:list', () => state.collectionsList());
+  ipcMain.handle('collections:create', (_event, name) => state.collectionsCreate(name));
+  ipcMain.handle('collections:rename', (_event, id, name) => state.collectionsRename(id, name));
+  ipcMain.handle('collections:remove', (_event, id) => state.collectionsRemove(id));
 
   ipcMain.handle('progress:get', (_event, key) => state.progressGet(key));
   ipcMain.handle('progress:set', (_event, key, positionMs, durationMs) => state.progressSet(key, positionMs, durationMs));
