@@ -518,6 +518,8 @@ function registerIpc() {
 
   ipcMain.handle('tmdb:status', async () => ({ hasKey: await tmdb.hasKey(state) }));
   ipcMain.handle('tmdb:list', (_event, payload) => tmdb.list(state, payload || {}));
+  ipcMain.handle('tmdb:genres', (_event, payload) => tmdb.genres(state, payload || {}));
+  ipcMain.handle('tmdb:discover', (_event, payload) => tmdb.discover(state, payload || {}));
   ipcMain.handle('tmdb:search', (_event, payload) => tmdb.search(state, payload || {}));
   ipcMain.handle('tmdb:resolve', (_event, payload) => tmdb.bestMatch(state, payload || {}));
 

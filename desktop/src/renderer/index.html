@@ -90,6 +90,37 @@
       </div>
       <div class="hero" id="home-hero" hidden></div>
       <div id="home-continue" class="continue-block" hidden></div>
+      <div class="filter-bar" id="home-type-bar" hidden>
+        <span class="filter-label">Filter</span>
+        <div class="segmented small" id="home-type" role="group" aria-label="Filter rows by type">
+          <button data-ht="all" class="active">All</button>
+          <button data-ht="movie">Movies</button>
+          <button data-ht="series">Series</button>
+          <button data-ht="anime">Anime</button>
+          <button data-ht="live">Live TV</button>
+        </div>
+      </div>
+      <div class="home-tmdb" id="home-tmdb" hidden>
+        <div class="section-row-head">
+          <div class="section-row-title">Discover<span class="provider-tag">TMDB</span></div>
+          <div class="home-tmdb-controls">
+            <div class="segmented small" id="home-discover-media" role="group" aria-label="Discover media type">
+              <button data-dm="movie" class="active">Movies</button>
+              <button data-dm="tv">Series</button>
+            </div>
+            <select class="filter-select" id="home-genre" aria-label="Genre"><option value="">All genres</option></select>
+            <select class="filter-select" id="home-year" aria-label="Year"><option value="">All years</option></select>
+            <select class="filter-select" id="home-sort" aria-label="Sort by">
+              <option value="popular">Popularity</option>
+              <option value="rating">Top rated</option>
+              <option value="newest">Newest</option>
+            </select>
+          </div>
+        </div>
+        <div class="results-grid home-tmdb-grid" id="home-tmdb-grid"></div>
+        <div class="explore-status" id="home-tmdb-status" hidden></div>
+        <div class="load-more-wrap"><button class="btn btn-ghost btn-small" id="home-tmdb-more" hidden>Load more</button></div>
+      </div>
       <div class="home-body" id="home-body"></div>
       <div class="empty-state" id="home-empty" hidden>
         <div class="empty-icon">
@@ -128,6 +159,16 @@
           <button data-section="topRated">Top rated</button>
           <button data-section="nowPlaying">Now playing</button>
           <button data-section="upcoming">Upcoming</button>
+        </div>
+        <div class="filter-group">
+          <select class="filter-select" id="explore-genre" aria-label="Genre"><option value="">All genres</option></select>
+          <select class="filter-select" id="explore-year" aria-label="Year"><option value="">All years</option></select>
+          <select class="filter-select" id="explore-sort" aria-label="Sort by">
+            <option value="popular">Popularity</option>
+            <option value="rating">Top rated</option>
+            <option value="newest">Newest</option>
+          </select>
+          <button class="btn btn-ghost btn-small" id="explore-clear-filters" hidden>Clear filters</button>
         </div>
       </div>
       <div class="explore-status" id="explore-status" hidden></div>

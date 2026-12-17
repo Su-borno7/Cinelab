@@ -47,7 +47,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     secretSet: secretSet || {},
   };
   const homeItem = (n) => ({
-    name: `Item ${n}`, url: `https://example.com/item-${n}`, type: 'Movie',
+    name: `Item ${n}`, url: `https://example.com/item-${n}`, type: (n === 2 ? 'TvSeries' : (n === 3 ? 'Live' : 'Movie')),
     posterUrl: `https://img.example.com/${n}.jpg`, id: String(n),
   });
   const movieLoad = {
@@ -68,7 +68,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0 };
+  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0, tmdbDiscover: [] };
   const updateHandlers = { available: null, ready: null };
   // Tests can override update state before boot() completes (see fake.api.updatesGetState).
   const healthState = { health: {}, lastWorking: {} };
@@ -106,6 +106,19 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
         ],
         page: page || 1, totalPages: 1, totalResults: 1,
       }),
+      genres: async ({ mediaType } = {}) => ({
+        genres: mediaType === 'tv'
+          ? [{ id: 10759, name: 'Action & Adventure' }, { id: 35, name: 'Comedy' }]
+          : [{ id: 28, name: 'Action' }, { id: 35, name: 'Comedy' }],
+      }),
+      discover: async (params = {}) => {
+        calls.tmdbDiscover.push(params);
+        const mt = params.mediaType === 'tv' ? 'tv' : 'movie';
+        return {
+          items: [{ id: 901, mediaType: mt, name: `Discover ${mt === 'tv' ? 'TV' : 'Movie'} ${params.page || 1}`, posterUrl: null, year: params.year || '2026', rating: 8.2, overview: '' }],
+          page: params.page || 1, totalPages: 2, totalResults: 2,
+        };
+      },
       search: async () => ({ items: [], page: 1, totalPages: 1, totalResults: 0 }),
       resolve: async () => null,
     },
@@ -1923,4 +1936,96 @@ test('launch auto-update: everything up to date stays quiet', async () => {
   await flush();
   assert.equal(doc.querySelector('#modal-root').hidden, true, 'no modal when nothing changed');
   assert.equal(doc.querySelector('#toast-root').textContent.includes('Extensions updated'), false);
+});
+
+test('explore: picking a genre switches to discover, renders results and reveals clear-filters', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/explore';
+  await flush();
+  await flush();
+  assert.match(doc.querySelector('#explore-grid').textContent, /Explore Title/, 'section list rendered first');
+  const genre = doc.querySelector('#explore-genre');
+  assert.ok(genre.options.length > 1, 'genre options were filled from TMDB');
+  genre.value = '28';
+  const discoverCallsBefore = fake.calls.tmdbDiscover.length; // boot already fired one for the Home discover strip
+  genre.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush();
+  await flush();
+  assert.equal(fake.calls.tmdbDiscover.length, discoverCallsBefore + 1);
+  assert.equal(fake.calls.tmdbDiscover[fake.calls.tmdbDiscover.length - 1].genre, '28');
+  assert.match(doc.querySelector('#explore-grid').textContent, /Discover Movie 1/);
+  assert.equal(doc.querySelector('#explore-clear-filters').hidden, false, 'clear-filters button appears');
+  // back to sections
+  doc.querySelector('#explore-clear-filters').click();
+  await flush();
+  await flush();
+  assert.match(doc.querySelector('#explore-grid').textContent, /Explore Title/, 'cleared back to the TMDB sections');
+  assert.equal(doc.querySelector('#explore-clear-filters').hidden, true);
+});
+
+test('explore: year filter drives discover server-side; newest sort respected', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = '#/explore';
+  await flush();
+  await flush();
+  const year = doc.querySelector('#explore-year');
+  year.value = '2024';
+  year.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush();
+  await flush();
+  const sort = doc.querySelector('#explore-sort');
+  sort.value = 'newest';
+  sort.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush();
+  await flush();
+  const exploreCalls = fake.calls.tmdbDiscover.filter((c) => c.year === '2024' || c.sort === 'newest');
+  assert.equal(exploreCalls.length, 2);
+  assert.equal(exploreCalls[0].year, '2024');
+  assert.equal(exploreCalls[1].sort, 'newest');
+  assert.equal(exploreCalls[1].year, '2024');
+});
+
+test('home: TMDB discover grid renders with filters and media-type switch', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 8 && doc.querySelector('#home-tmdb-grid').children.length === 0; i += 1) await flush();
+  assert.equal(doc.querySelector('#home-tmdb').hidden, false, 'discover section visible with a key');
+  assert.match(doc.querySelector('#home-tmdb-grid').textContent, /Discover Movie 1/);
+  const genre = doc.querySelector('#home-genre');
+  genre.value = '28';
+  genre.dispatchEvent(new window.Event('change', { bubbles: true }));
+  await flush();
+  await flush();
+  assert.equal(fake.calls.tmdbDiscover.some((c) => c.genre === '28'), true, 'genre forwarded to discover');
+  const tvBtn = [...doc.querySelectorAll('#home-discover-media button')].find((b) => b.dataset.dm === 'tv');
+  tvBtn.click();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.tmdbDiscover[fake.calls.tmdbDiscover.length - 1].mediaType, 'tv');
+  assert.match(doc.querySelector('#home-tmdb-grid').textContent, /Discover TV 1/);
+});
+
+test('home: type filter hides non-matching cards and collapses fully-hidden rows', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const rows = () => [...doc.querySelectorAll('#home-body .section-row')];
+  const visibleCards = () => [...doc.querySelectorAll('#home-body .poster-card')].filter((c) => c.dataset.filterHidden !== '1');
+  for (let i = 0; i < 8 && visibleCards().length < 3; i += 1) await flush();
+  assert.ok(visibleCards().length >= 3, 'provider rows render before filtering');
+  const liveBtn = [...doc.querySelectorAll('#home-type button')].find((b) => b.dataset.ht === 'live');
+  const bar = doc.querySelector('#home-type-bar');
+  assert.equal(bar.hidden, false, 'filter bar revealed once provider rows exist');
+  liveBtn.click();
+  await flush();
+  const visible = visibleCards();
+  assert.ok(visible.length >= 1, 'live items remain');
+  for (const card of visible) assert.equal(card.dataset.filterType, 'live');
+  const hiddenRows = rows().filter((r) => r.classList.contains('filtered-empty'));
+  assert.ok(hiddenRows.length >= 1, 'rows without live items collapse');
+  const allBtn = [...doc.querySelectorAll('#home-type button')].find((b) => b.dataset.ht === 'all');
+  allBtn.click();
+  await flush();
+  assert.equal(visibleCards().length, [...doc.querySelectorAll('#home-body .poster-card')].length, 'All restores everything');
 });

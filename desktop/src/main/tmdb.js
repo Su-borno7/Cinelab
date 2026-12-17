@@ -19,6 +19,7 @@ const BASE = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p';
 const LIST_TTL_MS = 10 * 60 * 1000;
 const ID_TTL_MS = 24 * 60 * 60 * 1000;
+const GENRE_TTL_MS = ID_TTL_MS;
 
 const listCache = new LruCache(500);
 const idCache = new LruCache(1000);
@@ -91,6 +92,57 @@ function normalizeItem(raw, fallbackType) {
     votes: raw.vote_count ?? null,
     overview: raw.overview || '',
   };
+}
+
+const DISCOVER_SORTS = { popular: 'popularity.desc', rating: 'vote_average.desc' };
+
+/**
+ * Server-side discovery — the only TMDB endpoint that honors genre/year filters.
+ * genre: comma-separated numeric ids (validated). year: 4-digit release year.
+ * sort: popular | rating | newest. When rating is picked, a vote_count floor
+ * keeps 9.9-with-2-votes noise out of the top of the list.
+ */
+async function discover(state, { mediaType = 'movie', genre = '', year = '', sort = 'popular', page = 1 } = {}) {
+  const mt = mediaType === 'tv' ? 'tv' : 'movie';
+  const g = String(genre || '').replace(/\s+/g, '');
+  if (g && !/^\d+(,\d+)*$/.test(g)) throw new Error('Invalid genre filter');
+  const y = String(year || '').trim();
+  if (y && !/^(19|20)\d{2}$/.test(y)) throw new Error('Invalid year filter');
+  await ensureKey(state); // only after cheap input validation — no network for bad filters
+  const p = Number.parseInt(String(page || 1), 10);
+  const pageNum = Number.isFinite(p) && p > 0 ? Math.min(p, 500) : 1;
+  const sortKey = (sort === 'rating' || sort === 'newest' || sort === 'popular') ? sort : 'popular';
+  const sortBy = sortKey === 'newest'
+    ? (mt === 'tv' ? 'first_air_date.desc' : 'primary_release_date.desc')
+    : DISCOVER_SORTS[sortKey];
+  const params = { page: pageNum, sort_by: sortBy, include_adult: 'false' };
+  if (g) params.with_genres = g;
+  if (y) { if (mt === 'tv') params.first_air_date_year = y; else params.primary_release_year = y; }
+  if (sortBy === 'vote_average.desc') params['vote_count.gte'] = 100;
+  const cacheKey = `discover:${mt}:${g}:${y}:${sortKey}:${pageNum}`;
+  const cached = listCache.get(cacheKey);
+  if (cached) return cached;
+
+  const data = await tmdbFetch(state, `/discover/${mt}`, params);
+  const items = (data?.results || []).map((r) => normalizeItem(r, mt)).filter(Boolean);
+  const payload = { items, page: data?.page || 1, totalPages: Math.min(Number(data?.total_pages) || 1, 500), totalResults: data?.total_results || items.length };
+  return listCache.set(cacheKey, payload, LIST_TTL_MS);
+}
+
+/** Genre list for a media type (TMDB keeps separate movie/TV taxonomies). */
+async function genres(state, { mediaType = 'movie' } = {}) {
+  await ensureKey(state);
+  const mt = mediaType === 'tv' ? 'tv' : 'movie';
+  const cacheKey = `genres:${mt}`;
+  const cached = listCache.get(cacheKey);
+  if (cached) return cached;
+
+  const data = await tmdbFetch(state, `/genre/${mt}/list`, {});
+  const list = (data && Array.isArray(data.genres) ? data.genres : [])
+    .filter((g) => g && typeof g.id === 'number' && g.name)
+    .map((g) => ({ id: g.id, name: String(g.name) }));
+  const payload = { genres: list };
+  return listCache.set(cacheKey, payload, GENRE_TTL_MS);
 }
 
 const LIST_PATHS = {
@@ -180,6 +232,8 @@ async function bestMatch(state, { title, year } = {}) {
 module.exports = {
   hasKey,
   list,
+  discover,
+  genres,
   search,
   externalIds,
   bestMatch,

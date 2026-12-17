@@ -86,6 +86,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   that title. Automatic fallback: when a detail load fails, a stream can't be resolved, or
   playback errors fatally, the app switches to the next-ranked source ("Switching to a
   faster source…"), never loops A↔B, and reports cleanly when every source is exhausted.
+- **Filters everywhere** — Explore gains Genre / Year / Sort dropdowns (TMDB discover,
+  server-side; sections return when filters clear). Home gains a Type chip bar
+  (All / Movies / Series / Anime / Live TV) over provider rows and a TMDB-powered
+  Discover grid with the same genre/year/sort controls (key required, same as Explore).
 - **Home hero** — "My List" button shares the same library key as the detail screen;
   titles are cleaned for display ("The English Patient" stays intact); type/year labels
   render only from reliable provider data; **NSFW picks are excluded unless adult content

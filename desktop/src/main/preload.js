@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('cinelab', {
   tmdb: {
     status: () => invoke('tmdb:status'),
     list: (payload) => invoke('tmdb:list', payload),
+    genres: (payload) => invoke('tmdb:genres', payload),
+    discover: (payload) => invoke('tmdb:discover', payload),
     search: (payload) => invoke('tmdb:search', payload),
     resolve: (payload) => invoke('tmdb:resolve', payload),
   },

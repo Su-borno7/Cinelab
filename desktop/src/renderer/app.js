@@ -501,8 +501,19 @@ function passesSearchFilter(card, bucket, year) {
   return true;
 }
 
+/** Home type-filter bucket for a provider item's TvType. */
+function homeTypeBucket(type) {
+  const t = String(type || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (t === 'movie' || t === 'film') return 'movie';
+  if (['tvseries', 'tvshow', 'tvseriesweb', 'webseries', 'web', 'series', 'television', 'asiandrama', 'asianliveaction', 'documentary'].includes(t)) return 'series';
+  if (['anime', 'ova', 'ona', 'animemovie', 'cartoon', 'special'].includes(t)) return 'anime';
+  if (t.startsWith('live')) return 'live';
+  return 'other';
+}
+
 function posterCardNode(item, provider) {
   const card = el('div', 'poster-card');
+  card.dataset.filterType = homeTypeBucket(item && item.type);
   card.tabIndex = 0;
   card.setAttribute('role', 'button');
   card.setAttribute('aria-label', item.name || 'title');
@@ -791,6 +802,7 @@ async function renderHome(force = false) {
   $('#home-hero').hidden = true;
   await refreshBridge();
   await renderContinueBlock($('#home-continue'));
+  renderHomeDiscover(true).catch(() => { /* discovery is additive; provider rows still render */ }); // independent of the bridge
   if (state.homeGeneration !== bootGeneration) return; // superseded mid-boot — the newer render owns the DOM
 
   // Coming back to Home within a few minutes: put the rows we already built back on the page
@@ -805,6 +817,9 @@ async function renderHome(force = false) {
     $('#home-sub').textContent = snapshot.sub;
     offline.hidden = true;
     empty.hidden = true;
+    initHomeTypeBar();
+    $('#home-type-bar').hidden = false;
+    applyHomeFilter();
     renderHero();
     return;
   }
@@ -913,6 +928,11 @@ async function renderHome(force = false) {
     dropSkeletons();
     if (!isStale()) {
       if (failures.length) renderHomeFailures(body, failures);
+      if (body.children.length) {
+        initHomeTypeBar();
+        $('#home-type-bar').hidden = false;
+        applyHomeFilter();
+      }
       renderHero();
       state.homeLoaded = true;
       if (breakerApi) saveHomeBreaker(breaker);
@@ -1210,7 +1230,52 @@ function renderHero() {
 }
 
 /* ═══════════ EXPLORE screen (TMDB) ═══════════ */
-const exploreState = { mediaType: 'movie', section: 'trending', page: 1, totalPages: 1, loading: false, hasKey: false };
+const exploreState = { mediaType: 'movie', section: 'trending', page: 1, totalPages: 1, loading: false, hasKey: false, genre: '', year: '', sort: 'popular' };
+const genreCache = { movie: null, tv: null };
+
+function fillYearSelect(sel, selected) {
+  const prev = selected || '';
+  sel.innerHTML = '<option value="">All years</option>';
+  const current = new Date().getFullYear();
+  for (let y = current; y >= 1945; y -= 1) {
+    const opt = document.createElement('option');
+    opt.value = String(y);
+    opt.textContent = String(y);
+    sel.appendChild(opt);
+  }
+  if (prev) sel.value = prev;
+}
+
+async function genreOptions(mediaType) {
+  const mt = mediaType === 'tv' ? 'tv' : 'movie';
+  if (!genreCache[mt]) {
+    try {
+      const res = await api.tmdb.genres({ mediaType: mt });
+      genreCache[mt] = (res && res.genres) || [];
+    } catch {
+      genreCache[mt] = [];
+    }
+  }
+  return genreCache[mt];
+}
+
+function fillGenreSelect(sel, list, selected) {
+  const prev = selected || '';
+  sel.innerHTML = '<option value="">All genres</option>';
+  for (const g of list) {
+    const opt = document.createElement('option');
+    opt.value = String(g.id);
+    opt.textContent = g.name;
+    sel.appendChild(opt);
+  }
+  if (prev && list.some((g) => String(g.id) === prev)) sel.value = prev;
+}
+
+/** Sync the genre dropdown with the media type; resets selection when the id does not exist there. */
+async function refreshGenreSelects(selectors, mediaType, current) {
+  const list = await genreOptions(mediaType);
+  for (const sel of selectors) fillGenreSelect(sel, list, current);
+}
 
 function exploreCardNode(item) {
   const card = el('div', 'poster-card explore-card');
@@ -1265,6 +1330,15 @@ async function renderExplore(reset = true) {
   const grid = $('#explore-grid');
   const status = $('#explore-status');
   const more = $('#explore-more');
+  // One-time init of the year dropdown; genres refresh on every mediaType switch (below).
+  const yearSel = $('#explore-year');
+  if (!yearSel.dataset.filled) { fillYearSelect(yearSel, exploreState.year); yearSel.dataset.filled = '1'; }
+  const genreSel = $('#explore-genre');
+  if (!genreSel.dataset.filled) {
+    await refreshGenreSelects([genreSel], exploreState.mediaType, exploreState.genre);
+    genreSel.dataset.filled = '1';
+    exploreState.genre = genreSel.value;
+  }
   prompt.hidden = exploreState.hasKey;
   controls.hidden = !exploreState.hasKey;
   if (!exploreState.hasKey) {
@@ -1273,12 +1347,20 @@ async function renderExplore(reset = true) {
     more.hidden = true;
     return;
   }
+  // Filters (genre/year/sort≠popular) switch Explore onto the discover endpoint,
+  // which is the only TMDB API that honors them server-side. Empty filters keep the
+  // classic Trending sections.
+  const discoverActive = !!(exploreState.genre || exploreState.year || exploreState.sort !== 'popular');
+  $('#explore-clear-filters').hidden = !discoverActive;
+  $$('#explore-section button').forEach((b) => { b.disabled = discoverActive; b.setAttribute('aria-disabled', String(discoverActive)); });
   if (exploreState.loading) return;
   exploreState.loading = true;
   status.hidden = false;
   status.textContent = reset ? 'Loading…' : 'Loading more…';
   try {
-    const res = await api.tmdb.list({ mediaType: exploreState.mediaType, section: exploreState.section, page: exploreState.page });
+    const res = discoverActive
+      ? await api.tmdb.discover({ mediaType: exploreState.mediaType, genre: exploreState.genre, year: exploreState.year, sort: exploreState.sort, page: exploreState.page })
+      : await api.tmdb.list({ mediaType: exploreState.mediaType, section: exploreState.section, page: exploreState.page });
     exploreState.totalPages = res.totalPages || 1;
     if (reset) grid.innerHTML = '';
     for (const item of res.items || []) grid.appendChild(exploreCardNode(item));
@@ -1312,10 +1394,15 @@ $('#explore-attribution').addEventListener('click', (e) => {
   api.openExternal('https://www.themoviedb.org');
 });
 for (const btn of $$('#explore-media button')) {
-  btn.addEventListener('click', () => {
+  btn.addEventListener('click', async () => {
     if (exploreState.mediaType === btn.dataset.mt) return;
     exploreState.mediaType = btn.dataset.mt;
     $$('#explore-media button').forEach((b) => b.classList.toggle('active', b === btn));
+    // TMDB keeps separate movie/TV genre taxonomies — refill the dropdown and
+    // drop the selection if the id doesn't exist for this type.
+    const genreSel = $('#explore-genre');
+    await refreshGenreSelects([genreSel], exploreState.mediaType, exploreState.genre);
+    exploreState.genre = genreSel.value;
     renderExplore(true);
   });
 }
@@ -1327,6 +1414,14 @@ for (const btn of $$('#explore-section button')) {
     renderExplore(true);
   });
 }
+$('#explore-genre').addEventListener('change', (e) => { exploreState.genre = e.target.value; renderExplore(true); });
+$('#explore-year').addEventListener('change', (e) => { exploreState.year = e.target.value; renderExplore(true); });
+$('#explore-sort').addEventListener('change', (e) => { exploreState.sort = e.target.value; renderExplore(true); });
+$('#explore-clear-filters').addEventListener('click', () => {
+  exploreState.genre = ''; exploreState.year = ''; exploreState.sort = 'popular';
+  $('#explore-genre').value = ''; $('#explore-year').value = ''; $('#explore-sort').value = 'popular';
+  renderExplore(true);
+});
 
 /* ═══════════ SEARCH screen ═══════════ */
 function scopeKey() { return 'cinelab.search.scope'; }
@@ -2901,6 +2996,133 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   refreshLibraryButton();
   loadSkipSegments();
   pokeHud();
+}
+
+/* ═══════════ home filters: provider rows (client-side) + TMDB discover ═══════════ */
+let homeFilter = 'all';
+
+function homeTypeMatches(bucket) {
+  if (homeFilter === 'all') return true;
+  return bucket === homeFilter;
+}
+
+/** Hide/show provider poster cards per the type filter; collapse rows left empty. */
+function applyHomeFilter() {
+  const body = $('#home-body');
+  if (!body) return;
+  for (const row of $$('.section-row', body)) {
+    let visible = 0;
+    for (const card of $$('.poster-card', row)) {
+      const match = homeTypeMatches(card.dataset.filterType || 'other');
+      card.dataset.filterHidden = match ? '' : '1';
+      if (match) visible += 1;
+    }
+    row.classList.toggle('filtered-empty', visible === 0);
+  }
+}
+
+function initHomeTypeBar() {
+  const bar = $('#home-type-bar');
+  if (!bar || bar.dataset.wired) return;
+  bar.dataset.wired = '1';
+  for (const btn of $$('#home-type button')) {
+    btn.addEventListener('click', () => {
+      homeFilter = btn.dataset.ht || 'all';
+      $$('#home-type button').forEach((b) => b.classList.toggle('active', b === btn));
+      applyHomeFilter();
+    });
+  }
+}
+
+const homeDiscover = { mediaType: 'movie', genre: '', year: '', sort: 'popular', page: 1, totalPages: 1, loading: false, built: false };
+
+async function renderHomeDiscover(reset = true) {
+  const wrap = $('#home-tmdb');
+  if (!wrap) return;
+  let hasKey = false;
+  try { hasKey = !!((await api.tmdb.status())?.hasKey); } catch { hasKey = false; }
+  if (!hasKey) { wrap.hidden = true; return; }
+  wrap.hidden = false;
+  initHomeDiscoverControls();
+  const grid = $('#home-tmdb-grid');
+  const status = $('#home-tmdb-status');
+  const more = $('#home-tmdb-more');
+  if (reset) { homeDiscover.page = 1; homeDiscover.totalPages = 1; }
+  if (homeDiscover.loading) return;
+  homeDiscover.loading = true;
+  status.hidden = false;
+  status.textContent = reset ? 'Loading…' : 'Loading more…';
+  try {
+    const res = await api.tmdb.discover({
+      mediaType: homeDiscover.mediaType,
+      genre: homeDiscover.genre,
+      year: homeDiscover.year,
+      sort: homeDiscover.sort,
+      page: homeDiscover.page,
+    });
+    homeDiscover.totalPages = res.totalPages || 1;
+    if (reset) grid.innerHTML = '';
+    for (const item of res.items || []) grid.appendChild(exploreCardNode(item));
+    status.hidden = true;
+    more.hidden = homeDiscover.page >= homeDiscover.totalPages;
+    if (reset && !grid.children.length) {
+      status.hidden = false;
+      status.textContent = 'No titles match those filters.';
+    }
+  } catch (err) {
+    status.hidden = false;
+    status.textContent = cleanBridgeError(err) || 'TMDB is unreachable right now.';
+    more.hidden = true;
+  } finally {
+    homeDiscover.loading = false;
+  }
+}
+
+function initHomeDiscoverControls() {
+  const media = $('#home-discover-media');
+  if (media && !media.dataset.wired) {
+    media.dataset.wired = '1';
+    for (const btn of $$('#home-discover-media button')) {
+      btn.addEventListener('click', async () => {
+        if (homeDiscover.mediaType === btn.dataset.dm) return;
+        homeDiscover.mediaType = btn.dataset.dm;
+        $$('#home-discover-media button').forEach((b) => b.classList.toggle('active', b === btn));
+        const genreSel = $('#home-genre');
+        await refreshGenreSelects([genreSel], homeDiscover.mediaType, homeDiscover.genre);
+        homeDiscover.genre = genreSel.value;
+        renderHomeDiscover(true);
+      });
+    }
+  }
+  const yearSel = $('#home-year');
+  if (yearSel && !yearSel.dataset.filled) { fillYearSelect(yearSel, homeDiscover.year); yearSel.dataset.filled = '1'; }
+  const genreSel = $('#home-genre');
+  if (genreSel && !genreSel.dataset.filled) {
+    genreSel.dataset.filled = '1';
+    genreOptions(homeDiscover.mediaType).then((list) => fillGenreSelect(genreSel, list, homeDiscover.genre));
+  }
+  const sortSel = $('#home-sort');
+  if (sortSel && !sortSel.dataset.wired) {
+    sortSel.dataset.wired = '1';
+    sortSel.addEventListener('change', (e) => { homeDiscover.sort = e.target.value; renderHomeDiscover(true); });
+  }
+  if (yearSel && !yearSel.dataset.wired) {
+    yearSel.dataset.wired = '1';
+    yearSel.addEventListener('change', (e) => { homeDiscover.year = e.target.value; renderHomeDiscover(true); });
+  }
+  if (genreSel && !genreSel.dataset.wired) {
+    genreSel.dataset.wired = '1';
+    genreSel.addEventListener('change', (e) => { homeDiscover.genre = e.target.value; renderHomeDiscover(true); });
+  }
+  const more = $('#home-tmdb-more');
+  if (more && !more.dataset.wired) {
+    more.dataset.wired = '1';
+    more.addEventListener('click', async () => {
+      if (homeDiscover.loading || homeDiscover.page >= homeDiscover.totalPages) return;
+      homeDiscover.page += 1;
+      await renderHomeDiscover(false);
+    });
+  }
 }
 
 /* ═══════════ skip segments (IntroDB / AniSkip via main process) ═══════════ */
