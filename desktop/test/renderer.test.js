@@ -2174,3 +2174,41 @@ test('download all restores the repo button without waiting for the bridge reloa
   assert.equal(stuck, undefined, 'no button left stuck on "Downloading…"');
   assert.equal(bridgeReload, 1, 'bridge reload kicked off in the background');
 });
+
+test('discover survives a repository fetch error — the section renders the failure, not a crash', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const repo = { url: 'https://repo.example.com/broken.json', name: 'BrokenRepo', iconUrl: null };
+  fake.api.repos.list = async () => [repo];
+  fake.api.repos.availablePlugins = async () => [{ repo, error: 'repo timed out', plugin: null }];
+  window.location.hash = '#/extensions';
+  await flush(); await flush();
+  const section = doc.querySelector('#discover-body');
+  assert.ok(section, 'discover body rendered');
+  assert.match(section.textContent, /BrokenRepo/);
+  assert.match(section.textContent, /repo timed out/);
+});
+
+test('orphan extensions from a removed repository render with a working Remove action', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  let uninstalled = null;
+  fake.api.plugins.uninstall = async (id) => { uninstalled = id; return { ok: true }; };
+  const orphanEntry = { repo: { url: 'https://repo.example.com/gone.json', name: '(removed repository)', iconUrl: null }, plugin: null, orphan: { internalName: 'goneext', name: 'GoneExt', version: '1.2.3' }, installed: true, enabled: true, updateAvailable: false };
+  fake.api.repos.list = async () => [];
+  fake.api.repos.availablePlugins = async () => [orphanEntry];
+  window.location.hash = '#/extensions';
+  await flush(); await flush();
+  assert.match(doc.querySelector('#discover-body').textContent, /GoneExt/);
+  assert.match(doc.querySelector('#discover-body').textContent, /removed repository/i);
+  const removeBtn = [...doc.querySelectorAll('#discover-body button')].find((b) => b.textContent.trim() === 'Remove');
+  assert.ok(removeBtn, 'orphan card has a Remove button');
+  removeBtn.click();
+  await flush(); await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'confirm modal shown');
+  const confirm = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Remove');
+  confirm.click();
+  await flush(); await flush(); await flush();
+  assert.equal(uninstalled, 'goneext');
+});

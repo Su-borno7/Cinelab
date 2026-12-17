@@ -418,12 +418,32 @@ class ExtensionManager {
   }
 
   async updateAll() {
+    // Fetch each repository manifest ONCE for the whole batch — previously every
+    // plugin re-downloaded its repo's manifest (94 extensions ⇒ 94 manifest loads),
+    // which made Update all appear to hang. Uses the freshly fetched manifest for
+    // the install itself, exactly like installAll.
+    const manifests = new Map(); // repoUrl -> { plugins } | { error }
     const results = [];
     for (const plugin of this.state.pluginList()) {
       try {
-        results.push(await this.update(plugin.id));
+        let entry = manifests.get(plugin.repoUrl);
+        if (!entry) {
+          try {
+            const { plugins } = await this.fetchRepoPlugins(plugin.repoUrl, { bypassCache: true });
+            entry = { plugins };
+          } catch (err) {
+            entry = { error: err };
+          }
+          manifests.set(plugin.repoUrl, entry);
+        }
+        if (entry.error) throw entry.error;
+        const latest = entry.plugins.find((p) => p.internalName === plugin.internalName);
+        if (!latest) throw new Error(`${plugin.name} no longer exists in its repository`);
+        if (compareVersions(latest.version, plugin.version) <= 0) { results.push({ updated: false, plugin }); continue; }
+        const installed = await this._installResolved(latest, plugin.repoUrl, { notify: false });
+        results.push({ updated: true, plugin: installed });
       } catch (err) {
-        results.push({ updated: false, error: String(err.message || err), id: plugin.id, name: plugin.name || plugin.internalName });
+        results.push({ updated: false, error: String(err && err.message ? err.message : err), id: plugin.id, name: plugin.name || plugin.internalName });
       }
     }
     this.onChange('plugins');

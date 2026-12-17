@@ -3,6 +3,27 @@
   Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
 ================================================================================
 
+UNRELEASED — Repo download screen hardening + hero/brand contrast (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] Discover crashed outright on any repository fetch error (entries with no plugin):
+    matchesFilter dereferenced plugin.name and killed the whole render — sections and
+    Download-all buttons vanished. Error entries now render their failure inline and
+    match the text filter on repo/orphan name.
+[+] Extensions installed from a repository that was later removed rendered as silent
+    empty sections — they now appear as "ORPHANED" cards with a working Remove.
+[+] Update all re-downloaded every repository manifest once PER PLUGIN (94 extensions
+    ⇒ 94 manifest fetches) and appeared to hang; each manifest is now fetched once per
+    batch, exactly like Download all.
+[!] Every install/uninstall/enable/update button awaited a full bridge reload before
+    its toast/restore — minutes of dead-looking UI on big extension sets. Bridge
+    reloads now run in the background everywhere on the extensions screen (single
+    install, enable/disable, update, update all, install all).
+[i] Hero "black text on black hero" — hero text/meta/plot/carousel controls used theme
+    variables on a fixed dark gradient; in the Linen (light) theme the featured title
+    was near-invisible. Hero text now uses fixed light colors on the dark surface.
+[i] Top-bar brand icon: black rounded-square background removed; the red C now stands
+    alone at full size.
+
 UNRELEASED — "Download all" no longer sticks on "Downloading… N/N" (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [!] When a repository's Download-all batch finished, the renderer awaited the bridge

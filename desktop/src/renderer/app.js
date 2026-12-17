@@ -4860,8 +4860,9 @@ function installedCard(p) {
   input.checked = !!p.enabled;
   input.setAttribute('aria-label', `Enable ${p.name}`);
   input.onchange = async () => {
-    await api.plugins.setEnabled(p.id, input.checked);
-    await api.plugins.applyToBridge();
+    try { await api.plugins.setEnabled(p.id, input.checked); }
+    catch (err) { toast(`Couldn’t update: ${(err && err.message) || err}`, 'error'); renderInstalled(); return; }
+    applyToBridgeInBackground();
     toast(input.checked ? `${p.name} enabled` : `${p.name} disabled`);
     renderInstalled();
     refreshBridge();
@@ -4890,7 +4891,7 @@ function installedCard(p) {
     try {
       const res = await api.plugins.update(p.id);
       toast(res.updated ? `${p.name} updated` : `${p.name} is up to date`, res.updated ? 'success' : 'info');
-      await api.plugins.applyToBridge();
+      applyToBridgeInBackground();
       renderInstalled();
       refreshBridge();
     } catch (err) {
@@ -4902,7 +4903,7 @@ function installedCard(p) {
     const ok = await confirmModal('Remove extension', `Remove “${p.name}” and delete its .cs3 file?`, 'Remove', true);
     if (!ok) return;
     await api.plugins.uninstall(p.id);
-    await api.plugins.applyToBridge();
+    applyToBridgeInBackground();
     toast(`${p.name} removed`);
     renderInstalled();
     refreshBridge();
@@ -4921,7 +4922,7 @@ $('#update-all').addEventListener('click', async (e) => {
     const updated = results.filter((r) => r.updated).length;
     const failed = results.filter((r) => r.error).length;
     toast(`${updated} updated${failed ? `, ${failed} failed` : ''}`, failed ? 'error' : 'success');
-    await api.plugins.applyToBridge();
+    applyToBridgeInBackground();
     renderInstalled();
     refreshBridge();
   } finally { btn.disabled = false; }
@@ -4955,12 +4956,13 @@ async function renderDiscover(bypassCache) {
 }
 
 function matchesFilter(entry) {
-  const q = ($('#plugin-filter').value || '').trim().toLowerCase();
   const installedOnly = $('#plugin-filter-installed').checked;
   if (installedOnly && !entry.installed) return false;
+  const q = ($('#plugin-filter').value || '').trim().toLowerCase();
   if (!q) return true;
-  const p = entry.plugin;
-  const hay = [p.name, p.internalName, p.description, entry.repo && entry.repo.name, (p.tvTypes || []).join(' '), p.language].filter(Boolean).join(' ').toLowerCase();
+  const p = entry.plugin || {}; // repo-error / orphan entries still match on repo + orphan name
+  const hay = [p.name, p.internalName, p.description, entry.repo && entry.repo.name, (p.tvTypes || []).join(' '), p.language, entry.orphan && entry.orphan.name, entry.orphan && entry.orphan.internalName]
+    .filter(Boolean).join(' ').toLowerCase();
   return hay.includes(q);
 }
 
@@ -4984,6 +4986,18 @@ function repoInstallStats(available) {
  * extension not yet installed (Android behaviour); the install itself
  * (re)installs every listed extension (desktop semantics requested by user).
  */
+/** Kick off a bridge reload without holding the UI hostage to it. Toasts failures. */
+function applyToBridgeInBackground() {
+  Promise.resolve()
+    .then(() => api.plugins.applyToBridge())
+    .then((res) => {
+      const failed = res && Array.isArray(res.failed) ? res.failed : [];
+      if (failed.length) toast(`${failed.length} extension${failed.length === 1 ? '' : 's'} failed to load in the bridge`, 'error', 6000);
+      refreshBridge();
+    })
+    .catch((err) => toast(`Bridge reload failed: ${(err && err.message) || err}`, 'error', 6000));
+}
+
 const installAllInFlight = new Set();
 async function runInstallAll(repoUrl, stats, triggerBtn) {
   if (installAllInFlight.has(repoUrl)) return;
@@ -5009,14 +5023,7 @@ async function runInstallAll(repoUrl, stats, triggerBtn) {
       // take minutes — it used to be awaited BEFORE the toast and the finally block,
       // leaving the button stuck on "Downloading… 94/94" with no feedback at all.
       toast('Applying extensions — the bridge is reloading; providers may take a minute to reappear.', 'info', 5000);
-      Promise.resolve()
-        .then(() => api.plugins.applyToBridge())
-        .then((res) => {
-          const failedReload = res && Array.isArray(res.failed) ? res.failed : [];
-          if (failedReload.length) toast(`${failedReload.length} extension${failedReload.length === 1 ? '' : 's'} failed to load in the bridge`, 'error', 6000);
-          refreshBridge();
-        })
-        .catch((err) => toast(`Bridge reload failed: ${(err && err.message) || err}`, 'error', 6000));
+      applyToBridgeInBackground();
     }
     if (failed.length) {
       toast(`${result.installed}/${result.total} installed · failed: ${failed.map((f) => f.name).join(', ')}`, 'error', 8000);
@@ -5044,7 +5051,9 @@ function renderDiscoverBody(available) {
   for (const entry of available) {
     if (!matchesFilter(entry)) continue;
     const key = entry.repo.url;
-    if (!groups.has(key)) groups.set(key, { repo: entry.repo, items: [], error: entry.error || null });
+    if (!groups.has(key)) groups.set(key, { repo: entry.repo, items: [], orphans: [], error: null });
+    if (entry.error) { groups.get(key).error = entry.error; continue; }
+    if (entry.orphan) { groups.get(key).orphans.push(entry); continue; }
     if (entry.plugin) groups.get(key).items.push(entry);
   }
   if (!groups.size) {
@@ -5071,9 +5080,46 @@ function renderDiscoverBody(available) {
     }
     const grid = el('div', 'ext-grid');
     for (const entry of group.items) grid.appendChild(discoverCard(entry));
+    for (const entry of group.orphans) grid.appendChild(orphanCard(entry));
     section.appendChild(grid);
     body.appendChild(section);
   }
+}
+
+/** Minimal card for an installed extension whose repository was removed. */
+function orphanCard(entry) {
+  const o = entry.orphan || {};
+  const card = el('div', 'ext-card');
+  const head = el('div', 'ext-card-head');
+  head.appendChild(extIconNode(null, o.name || o.internalName));
+  const meta = el('div', null);
+  meta.style.minWidth = '0';
+  meta.appendChild(el('div', 'ext-name', o.name || o.internalName));
+  meta.appendChild(el('div', 'ext-sub', `v${o.version ?? '?'} · removed repository`));
+  head.appendChild(meta);
+  card.appendChild(head);
+  card.appendChild(el('div', 'ext-desc', 'Installed from a repository that is no longer added. The extension is still active — remove it if it misbehaves.'));
+  const foot = el('div', 'ext-foot');
+  const left = el('div', 'ext-foot-left');
+  left.appendChild(el('span', 'update-pill', 'ORPHANED'));
+  foot.appendChild(left);
+  const right = el('div', 'ext-foot-left');
+  const removeBtn = el('button', 'btn btn-small btn-danger', 'Remove');
+  removeBtn.onclick = async () => {
+    const ok = await confirmModal('Remove extension', `Remove “${o.name || o.internalName}” and delete its .cs3 file?`, 'Remove', true);
+    if (!ok) return;
+    try { await api.plugins.uninstall(o.internalName); } catch (err) { toast(`Couldn’t remove: ${(err && err.message) || err}`, 'error'); return; }
+    applyToBridgeInBackground();
+    toast(`${o.name || o.internalName} removed`);
+    discoverCache = [];
+    renderDiscover(false);
+    renderInstalled();
+    refreshBridge();
+  };
+  right.appendChild(removeBtn);
+  foot.appendChild(right);
+  card.appendChild(foot);
+  return card;
 }
 
 function discoverCard(entry) {
@@ -5092,7 +5138,7 @@ function discoverCard(entry) {
   const foot = el('div', 'ext-foot');
   const left = el('div', 'ext-foot-left');
   if (entry.updateAvailable) left.appendChild(el('span', 'update-pill', 'UPDATE'));
-  if (p.status && p.status !== 1) left.appendChild(el('span', 'update-pill', entry.status.toUpperCase()));
+  if (entry.status && entry.status !== 'ok') left.appendChild(el('span', 'update-pill', String(entry.status).toUpperCase()));
   foot.appendChild(left);
   const right = el('div', 'ext-foot-left');
   if (entry.installed) {
@@ -5101,8 +5147,10 @@ function discoverCard(entry) {
     right.appendChild(stateLabel);
     const toggleBtn = el('button', 'btn btn-small btn-ghost', entry.enabled ? 'Disable' : 'Enable');
     toggleBtn.onclick = async () => {
-      await api.plugins.setEnabled(p.internalName, !entry.enabled);
-      await api.plugins.applyToBridge();
+      toggleBtn.disabled = true;
+      try { await api.plugins.setEnabled(p.internalName, !entry.enabled); }
+      catch (err) { toast(`Couldn’t update: ${(err && err.message) || err}`, 'error'); toggleBtn.disabled = false; return; }
+      applyToBridgeInBackground();
       discoverCache = [];
       renderDiscover(false);
       renderInstalled();
@@ -5116,7 +5164,7 @@ function discoverCard(entry) {
       installBtn.textContent = 'Installing…';
       try {
         await api.plugins.install(p, entry.repo.url);
-        await api.plugins.applyToBridge();
+        applyToBridgeInBackground();
         toast(`${p.name} installed`, 'success');
         discoverCache = [];
         renderDiscover(false);
