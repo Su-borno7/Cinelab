@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.34+)
-  Branch history desktop-only, from the JVM bridge to 384deac (2026-12-17)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.35)
+  Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
 ================================================================================
 
-UNRELEASED — Genre, year, Live TV & sort filters on Home and Explore (Dec 17, 2026)
+DESKTOP 1.0.35 — Genre, year, Live TV & sort filters on Home and Explore (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] Explore: Genre (TMDB movie/TV taxonomy, refreshed on Movies/Series switch), Year
     (1945→current) and Sort (Popularity / Top rated with a 100-vote floor / Newest)
@@ -24,7 +24,7 @@ UNRELEASED — Genre, year, Live TV & sort filters on Home and Explore (Dec 17, 
 [i] Home vs Explore caching: TMDB results cached 10 min in the main process — filter
     changes re-hit the API at most once per combination.
 
-UNRELEASED — Extension auto-update is surfaced, never silent (Dec 17, 2026)
+DESKTOP 1.0.35 — Extension auto-update is surfaced, never silent (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] Launch-time extension auto-updates now raise an in-app modal naming the extensions
     that were updated and reloaded onto the bridge (was: a 6-second toast; failures
@@ -37,7 +37,7 @@ UNRELEASED — Extension auto-update is surfaced, never silent (Dec 17, 2026)
     applyToBridge reload happens only when at least one extension actually updated;
     auto-update failures never block startup or the bridge.
 
-UNRELEASED — External subtitles & OpenSubtitles search in the player (Dec 17, 2026)
+DESKTOP 1.0.35 — External subtitles & OpenSubtitles search in the player (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] The player's Sources & subtitles panel now always shows a Subtitles section with
     three external options, even when the provider ships no subtitle tracks:
@@ -62,7 +62,7 @@ UNRELEASED — External subtitles & OpenSubtitles search in the player (Dec 17, 
     search only queries opensubtitles.com when the user asks.
 [i] Windows self-update note: this ships only in the next desktop release.
 
-UNRELEASED — Instant update pop-up on launch (desktop) (Dec 17, 2026)
+DESKTOP 1.0.35 — Instant update pop-up on launch (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [-] Bug: the app never showed an update prompt at startup, even when a new desktop
     release was live. Three compounding causes:
