@@ -1,7 +1,125 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.37)
-  Branch history desktop-only, from the JVM bridge to bd58cba (2026-12-17)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.38)
+  Branch history desktop-only, from the JVM bridge to the 1.0.38 release prep (2026-12-17)
 ================================================================================
+
+DESKTOP 1.0.38 — Downloads resume & play-while-downloading; Live-TV seek storm; security & bridge hardening (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] “Retry” on a failed download restarted it from byte zero — the resume logic only
+    trusted a validator (ETag/Last-Modified) + a 206 response, silently threw away the
+    partial file otherwise, and segmented-scale downloads had no resume state at all.
+    Resume now needs only structural agreement: single-stream resumes whenever partial
+    bytes exist (If-Range validator sent when present; without one, the Content-Range
+    start must equal the on-disk offset and the total must match the job — a mismatch
+    discards staging and restarts cleanly instead of splicing mismatched bytes), and
+    retry() no longer zeroes the saved progress (byte truth comes from the persisted
+    per-segment plan for segmented jobs; .part stat otherwise).
+[+] IDM-class multi-connection downloads (new src/main/segmented.js, no new dependencies,
+    no external binaries): direct media is probed with a 1-byte Range request and, when
+    the origin is range-capable, split into up to 8 parallel connections writing at fixed
+    offsets into the shared .part staging file (pre-sized, 65536-byte minimum segment —
+    files under 8 MB stay single-stream). Per-segment retry with small backoff, early-EOF
+    detection, ETag-consistency checks, and a persisted per-segment resume plan (version 1,
+    stored in downloads.json) so a failed or interrupted download continues from the exact
+    bytes already on disk — including across app restarts (registry restore keeps the plan).
+    A stale plan (ETag disagreement, total-size change, corrupt entries) discards staging
+    and restarts rather than splicing. Non-range origins fall back to the single-stream
+    path unchanged; HLS/DASH ffmpeg remuxes still remux via ffmpeg.
+[i] The segmented resume plan rides in downloads.json across restarts (per-segment
+    received byte counts); downloads.list() never ships the live controller, write stream
+    or the plan itself over IPC — only plain job state.
+[!] "Back to app" inside the floating PiP window could tear the stream down: raising the
+    app window made the browser kill the PiP document, the pagehide handler then treated
+    the death like an explicit Stop and ran the teardown. A death within 5 s of a “Back to
+    app” raise is now treated as a focus kill — the <video> returns to the player overlay
+    and playback continues there instead of being destroyed (explicit ✕/Escape/pc-pip
+    closes still tear down exactly as before). The redundant document.exitFullscreen()
+    call was removed from the PiP HUD path, and focusApp() rejections are swallowed
+    instead of leaking as unhandled promise rejections. Element-PiP fallback gets the same
+    focus-kill tolerance.
+[+] “Play while downloading” (bug-4 request): HLS/DASH downloads now remux to FRAGMENTED
+    MP4 (-movflags frag_keyframe+empty_moov+default_base_moof), so the growing .part file
+    is already a valid, seekable fMP4 at every instant. New loopback route /local serves
+    the download folder’s media files (Range-aware, no-store, token-gated like /media,
+    root-restricted to the downloads directory, media extensions only, .part inherits its
+    real extension’s media type). The Downloads screen shows a Play button for finished
+    files and for in-flight remuxes with ≥256 KB written (play what’s downloaded so far —
+    streaming from the bytes on disk), and the download progress modal gains the same
+    Play once the fMP4 prefix is playable. Clicking it opens the player on the local
+    proxy URL (no provider pipeline, no library progress writes, no source hopping; the
+    ffmpeg sidecar is bypassed for natively playable files).
+[i] Segmented direct-MP4 downloads (non-HLS) are not playable mid-flight — the .part is a
+    sparse pre-sized file with moov at the end; the Play button is intentionally hidden
+    there. Buffer-while-downloading for those stays future work (fragmented output for
+    the live proxy is the likely route).
+[+] Full-length .part staging files (crash before rename, or a segmented pre-size with
+    holes) are now treated as ambiguous and re-downloaded rather than adopted — adopting
+    could splice mismatched bytes into a “finished” file.
+[i] New/changed tests: restart-resume across the registry (segmented plan honored, only
+    the missing segment refetched), segmented end-to-end assembly, retry-after-segment-
+    failure refetches only the failed segment, ETag-mismatch staging discard, Range-less
+    fallback, single-stream validator-less resume, full-length .part discard, /local
+    proxy route (200/206/416/404/403/415 + traversal), PiP focus-kill fallback,
+    in-progress remux Play button, movflags remux assertion.
+[!] Seeking a stream with no detected duration (LIVE TV, or ffprobe returning none)
+    spawned one ffmpeg -ss attempt per seek, each failed, and the error path re-attached
+    the same source in an unbounded loop — one "Seek failed on this source — reconnecting."
+    toast per iteration, stacking on the Settings screen even after the player closed
+    (user report from a TV, 9+ stacked toasts). Seeking now refuses up front with one
+    info toast when no duration is detected (keyboard arrows/j/l, slider, PiP were already
+    gated; the gate now lives inside seekToAbsolute).
+[!] Error-driven ffmpeg restarts re-armed the once-per-seek toast guard and
+    player.lastSeekAt on EVERY restart (restartTranscodeAt did it for offset > 0), so
+    interleaved errors re-toasted without bound. The re-arm now happens only on explicit
+    user seeks ({ userSeek: true }); same-position and error-recovery restarts leave the
+    guard spent. Combined with the overlay-hidden ghost-error guard, a failed seek toasts
+    exactly once and re-attaches exactly once.
+[!] attachSource() reset the seek-recovery and silent-audio budgets on EVERY call —
+    including the error-recovery re-attach of the same link — so the "one same-source
+    recovery per source" and "restart once for no audio" budgets never held in an
+    interleaved failure chain (each cycle re-armed both, toasting and re-spawning
+    ffmpeg forever). Both budgets now reset only for a genuinely different link object
+    (isNewSource); explicit source-chip taps re-arm the seek recovery for a user-chosen
+    retry.
+[!] <video> errors raised while the player overlay was closed (Settings screen, PiP-less
+    teardown) still ran the seek-recovery + fallback logic and toasted. The handler now
+    returns immediately when the overlay is hidden and PiP is inactive.
+[+] Toast root caps at 3 concurrent toasts (oldest dropped) — a failure loop can no
+    longer bury the UI, especially on a TV.
+[i] 3 new regression tests (test/renderer.test.js): durationless-stream keyboard seek
+    makes no ffmpeg call and shows one honest toast; ghost errors with the overlay
+    closed toast/retry nothing; interleaved error chain yields exactly one "Seek failed"
+    toast and a bounded re-attach budget.
+[!] Security & robustness hardening (renderer + main process): HTTP fetches now read the
+    FULL body under one timeout — previously the timeout covered only the response
+    headers, so a server that sent headers then went silent kept the connection open
+    forever. Error messages strip query strings before reaching logs/toasts (TMDB
+    api_key=… and similar must not leak). Repository manifests must come over HTTPS —
+    plain HTTP is rejected (a plaintext manifest has no root of trust for the fileHashes
+    it publishes); loopback HTTP stays allowed for local development/tests, and stored
+    plain-HTTP repos fail closed with a clear message. Re-adding a repository drops its
+    cached plugin lists (stale up-to-15-minutes-old manifests are no longer served as
+    fresh). Updates/reinstalls no longer re-enable a plugin the user turned off.
+    Library writes deep-copy only safe keys — payloads carrying __proto__/constructor/
+    prototype at any depth can no longer re-prototype stored entries (global Object.
+    prototype stays clean). AniList GraphQL ids are charset-sanitized before being
+    interpolated into query source. Subtitle downloads carry a 10 MB cap (real SRT/VTT
+    files are ≪1 MB). Trakt scrobbling passes the entry year and resolved media kind into
+    the TMDB match (episodes always match TV, movies always match movie — a title that
+    exists as both used to resolve arbitrarily). The home-screen provider breaker
+    sanitizes its localStorage state instead of trusting hand-edited/half-written
+    shapes. Downloads' single-stream path gained the full-length .part discard
+    (see above).
+[!] Bridge (JVM) hardening: plugin translation work roots are now unique per
+    translation — two threads translating the same plugin concurrently (prewarm runs
+    outside the write lock) used to corrupt both outputs and poison the sha-keyed
+    cache. “Plain .class inside a .jar” extraction now refuses entries that would land
+    outside the work directory (zip-slip). Plugin reloads unload the plugin’s
+    extractor instances from the global extractor registry — they pinned their plugin
+    classloaders, so every reload leaked the whole plugin metaspace.
+[i] 1.0.38 ships green at 386/386 tests (npm test); the Live-TV and
+    downloads/PiP/play-while-downloading entries above carried 376/376 and 385/385 at
+    the time they were written — the suite was extended for the new cases listed there.
 
 DESKTOP 1.0.37 — Update prompts, PiP back button, download progress (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────

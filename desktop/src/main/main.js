@@ -335,6 +335,24 @@ function registerIpc() {
     return result;
   });
 
+  // Play a downloaded (or still-downloading) file inside the app: the loopback proxy
+  // serves it to the player with Range support, so a growing fMP4 .part is playable
+  // while the remux is still writing it. Restricted to the downloads folder.
+  ipcMain.handle('proxy:localFile', (_event, target) => {
+    if (typeof target !== 'string' || !target) return null;
+    if (!proxy) return null;
+    const resolved = path.resolve(target);
+    let downloadRoot = null;
+    try { downloadRoot = path.resolve(getDownloadDir()); } catch { downloadRoot = null; }
+    if (!downloadRoot || (resolved !== downloadRoot && !resolved.startsWith(downloadRoot + path.sep))) {
+      return null; // never serve outside the downloads folder
+    }
+    let st;
+    try { st = fs.statSync(resolved); } catch { return null; }
+    if (!st.isFile()) return null;
+    return proxy.localUrlFor(resolved);
+  });
+
   ipcMain.handle('transcode:url', (_event, target, headers, ssSec, opts) => {
     if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
       throw new Error('Only http(s) URLs can be transcoded');
@@ -753,7 +771,7 @@ app.whenReady().then(async () => {
   };
 
   resolveTranscode();
-  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration, onTranscodeFail: broadcastTranscodeFail });
+  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration, onTranscodeFail: broadcastTranscodeFail, localRoots: () => [getDownloadDir()] });
   await proxy.start();
   transcodeAvailable().catch(() => {}); // log-and-cache in the background
 

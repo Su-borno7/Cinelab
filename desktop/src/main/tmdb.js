@@ -210,7 +210,7 @@ async function externalIds(state, { mediaType = 'movie', id } = {}) {
  * extensions (which carry no TMDB/IMDb ids of their own).
  * Returns { id, mediaType, imdbId, year } or null.
  */
-async function bestMatch(state, { title, year } = {}) {
+async function bestMatch(state, { title, year, mediaType } = {}) {
   await ensureKey(state);
   const q = String(title || '').trim();
   if (!q) return null;
@@ -218,10 +218,16 @@ async function bestMatch(state, { title, year } = {}) {
   const results = (data?.results || []).filter((r) => !r.media_type || r.media_type === 'movie' || r.media_type === 'tv');
   if (!results.length) return null;
 
-  let pick = results[0];
+  // Prefer the requested kind when the caller knows it (episodes are always TV,
+  // movies are movies) — a title that exists as both used to resolve arbitrarily.
+  const mt = mediaType === 'movie' || mediaType === 'tv' ? mediaType : null;
+  const typed = mt ? results.filter((r) => (r.media_type || '') === mt) : [];
+  const pool = typed.length ? typed : results;
+
+  let pick = pool[0];
   if (year) {
     const y = String(year).slice(0, 4);
-    const exact = results.find((r) => (r.release_date || r.first_air_date || '').startsWith(y));
+    const exact = pool.find((r) => (r.release_date || r.first_air_date || '').startsWith(y));
     if (exact) pick = exact;
   }
   const item = normalizeItem(pick);

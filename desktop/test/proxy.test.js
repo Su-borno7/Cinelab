@@ -14,6 +14,10 @@ const http = require('http');
 
 const { MediaProxy, rewritePlaylist } = require('../src/main/proxy');
 
+const os = require('os');
+const fs = require('fs');
+const path = require('path');
+
 function requestRaw(port, { path, headers = {}, method = 'GET' } = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path, headers, method }, (res) => {
@@ -160,4 +164,119 @@ test('rewritten HLS playlists keep the proxy token on every referenced URL', () 
   assert.ok(out.includes('t=tok123'), 'token must be carried into rewritten URLs');
   const keyLine = out.split('\n').find((l) => l.includes('EXT-X-KEY'));
   assert.ok(keyLine.includes('t=tok123'));
+});
+
+test('a gzip upstream that ignores Accept-Encoding: identity is decoded with no stale content-length', async (t) => {
+  const zlib = require('zlib');
+  const payload = Buffer.alloc(4096, 65);
+  const gz = zlib.gzipSync(payload);
+  const base = await startUpstream((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': gz.length });
+    res.end(gz);
+  }, t);
+  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = proxy.urlFor(base + '/f.bin', {});
+  const out = await requestRaw(proxy.port, { path: new URL(url).pathname + new URL(url).search });
+  assert.equal(out.status, 200);
+  assert.equal(out.body.length, payload.length, 'client gets the decompressed bytes');
+  assert.equal(out.headers['content-length'], undefined, 'stale compressed content-length must not reach the client');
+});
+
+test('a failing .m3u8 upstream is forwarded as-is, not rewritten into a “playlist”', async (t) => {
+  const base = await startUpstream((req, res) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<h1>nope</h1>'); }, t);
+  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = proxy.urlFor(base + '/live.m3u8', {});
+  const out = await requestRaw(proxy.port, { path: new URL(url).pathname + new URL(url).search });
+  assert.equal(out.status, 404);
+  assert.equal(out.body.toString(), '<h1>nope</h1>');
+});
+
+test('proxy requests identity encoding from upstream', async (t) => {
+  let acceptEncoding = null;
+  const base = await startUpstream((req, res) => { acceptEncoding = req.headers['accept-encoding']; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 2 }); res.end('ok'); }, t);
+  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = proxy.urlFor(base + '/f.bin', {});
+  await requestRaw(proxy.port, { path: new URL(url).pathname + new URL(url).search });
+  assert.equal(String(acceptEncoding).toLowerCase(), 'identity');
+});
+
+test('/local serves a media file under the download root with Range support', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-local-'));
+  const file = path.join(dir, 'movie.mp4.part'); // growing-remux staging name
+  const payload = Buffer.alloc(8192, 7);
+  fs.writeFileSync(file, payload);
+  const proxy = new MediaProxy({ localRoots: [dir] });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = new URL(proxy.localUrlFor(file));
+  const pathAndQuery = url.pathname + url.search;
+
+  const full = await requestRaw(proxy.port, { path: pathAndQuery });
+  assert.equal(full.status, 200);
+  assert.equal(full.headers['content-type'], 'video/mp4', '.part inherits the media type from the real extension');
+  assert.equal(full.headers['accept-ranges'], 'bytes');
+  assert.equal(full.headers['cache-control'], 'no-store', 'growing files must not be cached');
+  assert.equal(full.body.length, payload.length);
+
+  const range = await requestRaw(proxy.port, { path: pathAndQuery, headers: { Range: 'bytes=100-199' } });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers['content-range'], `bytes 100-199/${payload.length}`);
+  assert.equal(range.body.length, 100);
+  assert.equal(range.body.equals(payload.subarray(100, 200)), true);
+
+  const suffix = await requestRaw(proxy.port, { path: pathAndQuery, headers: { Range: 'bytes=-16' } });
+  assert.equal(suffix.status, 206);
+  assert.equal(suffix.body.length, 16);
+
+  const unsatisfiable = await requestRaw(proxy.port, { path: pathAndQuery, headers: { Range: 'bytes=99999-' } });
+  assert.equal(unsatisfiable.status, 416);
+
+  const missing = await requestRaw(proxy.port, { path: new URL(proxy.localUrlFor(path.join(dir, 'gone.mp4'))).pathname + new URL(proxy.localUrlFor(path.join(dir, 'gone.mp4'))).search });
+  assert.equal(missing.status, 404);
+});
+
+test('/local refuses bad tokens, paths outside the root, and non-media extensions', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-local-'));
+  const inside = path.join(dir, 'ok.mp4');
+  fs.writeFileSync(inside, Buffer.alloc(64, 1));
+  const outside = path.join(os.tmpdir(), `cinelab-outside-${process.pid}.mp4`);
+  fs.writeFileSync(outside, Buffer.alloc(64, 2));
+  t.after(() => { try { fs.unlinkSync(outside); } catch { /* ignore */ } });
+  const readme = path.join(dir, 'notes.txt');
+  fs.writeFileSync(readme, 'not media');
+
+  const proxy = new MediaProxy({ localRoots: [dir] });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = new URL(proxy.localUrlFor(inside));
+  const good = url.pathname + url.search;
+
+  const noToken = await requestRaw(proxy.port, { path: url.pathname + url.search.replace(/&t=.*$/, '') });
+  assert.equal(noToken.status, 403);
+  const wrongToken = await requestRaw(proxy.port, { path: url.pathname + url.search.replace(/&t=.*$/, '&t=nope') });
+  assert.equal(wrongToken.status, 403);
+
+  const outsideUrl = new URL(proxy.localUrlFor(outside));
+  const outsideRes = await requestRaw(proxy.port, { path: outsideUrl.pathname + outsideUrl.search });
+  assert.equal(outsideRes.status, 403, 'outside the download root');
+
+  const readmeUrl = new URL(proxy.localUrlFor(readme));
+  const readmeRes = await requestRaw(proxy.port, { path: readmeUrl.pathname + readmeUrl.search });
+  assert.equal(readmeRes.status, 415, 'non-media extension refused');
+
+  // traversal that escapes the root must also be refused even if it ends in .mp4
+  const traversalUrl = new URL(proxy.localUrlFor(path.join(dir, '..', '..', 'etc', 'passwd.mp4')));
+  const traversal = await requestRaw(proxy.port, { path: traversalUrl.pathname + traversalUrl.search });
+  assert.equal(traversal.status, 403);
 });

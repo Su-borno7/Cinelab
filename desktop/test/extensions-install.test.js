@@ -160,3 +160,18 @@ test('hash mismatch against the manifest fileHash still refuses to install', asy
 
   await assert.rejects(() => manager.install({ internalName: 'ext' }, REPO_URL), /hash mismatch/i);
 });
+
+test('reinstalling an already-installed plugin preserves its disabled state', async (t) => {
+  const { fetchImpl } = installRouter();
+  withStubbedFetch(t, fetchImpl);
+  const state = fakeState();
+  const pluginsDir = tmpPluginsDir();
+  const manager = new ExtensionManager({ state, pluginsDir, onChange: () => {}, getSettings: () => ({}) });
+
+  const record = await manager.install({ internalName: 'ext' }, REPO_URL);
+  assert.equal(record.enabled, true, 'fresh installs are enabled');
+  state.plugins.get(record.id).enabled = false; // user turned it off
+
+  const again = await manager.install({ internalName: 'ext' }, REPO_URL);
+  assert.equal(again.enabled, false, 'a reinstall/update must not silently re-enable a disabled plugin');
+});

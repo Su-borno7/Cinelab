@@ -14,6 +14,10 @@
  *   re-encoded to AAC (fragmented MP4). For containers Chromium cannot demux
  *   (MKV/AVI/TS…) and AC3/E-AC3/DTS tracks it cannot decode. Seek = restart
  *   with -ss offset; the client treats the stream as non-seekable.
+ * - /local: serves a LOCAL media file (a download's staging .part or the finished
+ *   file) to the app's own player with Range support, so an in-progress remux can
+ *   be watched while it is still being written. Restricted to files under the
+ *   configured download roots, media extensions only, token-gated like /media.
  *
  * Security model (the proxy listens only on 127.0.0.1, but any local process —
  * or any website open in a browser — can reach loopback, so it is not open):
@@ -27,11 +31,15 @@
  */
 const http = require('http');
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { spawn } = require('child_process');
 const { buildFfmpegArgs, parseFfmpegDuration } = require('./transcode');
 
 const HEADER_TIMEOUT_MS = 15000;
 const MAX_TRANSCODES = 3;
+const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024; // 8 MB — real m3u8/MPD manifests are far smaller
+const PLAYLIST_BODY_TIMEOUT_MS = 20000;
 
 function proxify(url, headersB64, token) {
   return `/media?u=${encodeURIComponent(url)}${headersB64 ? `&h=${headersB64}` : ''}${token ? `&t=${token}` : ''}`;
@@ -51,7 +59,13 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
     'content-type', 'content-length', 'accept-ranges', 'content-range',
     'etag', 'last-modified', 'content-disposition',
   ];
+  // We request Accept-Encoding: identity, but a growing number of CDNs gzip anyway.
+  // undici transparently decompresses, leaving Content-Length = COMPRESSED size while
+  // we pipe DECOMPRESSED bytes — forwarding it corrupts every byte_range/read.
+  const encoding = (upstream.headers.get('content-encoding') || '').trim().toLowerCase();
+  const decompressedByUs = !!encoding && encoding !== 'identity';
   for (const name of copy) {
+    if (decompressedByUs && (name === 'content-length')) continue;
     const value = upstream.headers.get(name);
     if (value) headers[name] = value;
   }
@@ -102,11 +116,38 @@ async function doProbeRangeSupport(target, headers = {}, { timeoutMs = 4000 } = 
   } catch {
     // Uncertain (network error/timeout/dropped connection) — fall FORWARD to the always-correct
     // output seek, never back to the input seek that is silently ignored on non-Range origins
-    // and restarts the video from 00:00. Not cached: the next seek re-probes.
+    // and restarts the video from 00:00. Cached, but only for RANGE_PROBE_UNCERTAIN_TTL_MS.
     return { ok: false, definitive: false };
   } finally {
     clearTimeout(timer);
   }
+}
+
+const LOCAL_CONTENT_TYPES = {
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mkv': 'video/x-matroska',
+  '.webm': 'video/webm', '.mov': 'video/quicktime', '.avi': 'video/x-msvideo',
+  '.ts': 'video/mp2t', '.m2ts': 'video/mp2t', '.ogv': 'video/ogg',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg', '.opus': 'audio/opus', '.flac': 'audio/flac', '.wav': 'audio/wav',
+};
+
+/** Parse an HTTP Range header against `size`. Returns {start, end} or null (unsatisfiable). */
+function parseRangeHeader(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m) return null;
+  let start; let end;
+  if (m[1] === '' && m[2] === '') return null;
+  if (m[1] === '') { // suffix: last N bytes
+    const n = Number(m[2]);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= size) return null;
+  return { start, end };
 }
 
 function safeTokenEqual(a, b) {
@@ -134,6 +175,23 @@ class MediaProxy {
     // needs this to explain a dead seek transcode (the 200 response has already
     // committed by then, so no 502/diagnostic can reach it otherwise).
     this.onTranscodeFail = typeof options.onTranscodeFail === 'function' ? options.onTranscodeFail : null;
+    // Restriction roots for /local — directories whose media files may be served
+    // (the downloads folder). A function is called lazily so construction order
+    // does not matter; anything outside the roots is 403.
+    this.localRootsOption = options.localRoots || [];
+  }
+
+  _localRoots() {
+    const raw = typeof this.localRootsOption === 'function' ? this.localRootsOption() : this.localRootsOption;
+    return (Array.isArray(raw) ? raw : [raw])
+      .filter(Boolean)
+      .map((root) => { try { return path.resolve(String(root)); } catch { return null; } })
+      .filter(Boolean);
+  }
+
+  /** /local URL for an absolute file path (same token gate as /media). */
+  localUrlFor(target) {
+    return `http://127.0.0.1:${this.port}/local?p=${Buffer.from(String(target)).toString('base64url')}&t=${this.token}`;
   }
 
   registerTranscodeChild(target, child, release) {
@@ -241,6 +299,7 @@ class MediaProxy {
     if (!this._originAllowed(req)) { res.writeHead(403); return res.end('forbidden origin'); }
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/media') return this._serveMedia(req, res, url);
+    if (url.pathname === '/local') return this._serveLocal(req, res, url);
     if (url.pathname === '/transcode') return this._serveTranscode(req, res, url);
     if (url.pathname === '/ping') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
     res.writeHead(404); res.end('not found');
@@ -374,6 +433,58 @@ class MediaProxy {
     }
   }
 
+  /**
+   * Serve a local media file to the app's own player. The file is read with Range
+   * support and NO caching (a growing .part must reflect the bytes on disk), capped
+   * to the download roots and known media extensions. Growing fMP4 prefixes are the
+   * whole point: the app can play the first N seconds of a download while the rest
+   * is still being written.
+   */
+  async _serveLocal(req, res, url) {
+    if (!safeTokenEqual(url.searchParams.get('t'), this.token)) {
+      res.writeHead(403);
+      return res.end('forbidden');
+    }
+    let target = null;
+    try { target = Buffer.from(url.searchParams.get('p') || '', 'base64url').toString('utf8'); } catch { target = null; }
+    if (!target) { res.writeHead(400); return res.end('invalid path'); }
+    const resolved = path.resolve(target);
+    const roots = this._localRoots();
+    const inside = roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
+    if (!inside) { res.writeHead(403); return res.end('path outside the downloads folder'); }
+    // A staging `.part` file inherits the media type from the real name before it.
+    let ext = path.extname(resolved).toLowerCase();
+    if (ext === '.part') ext = path.extname(resolved.slice(0, -'.part'.length)).toLowerCase();
+    const type = LOCAL_CONTENT_TYPES[ext];
+    if (!type) { res.writeHead(415); return res.end('unsupported media type'); }
+    let st;
+    try { st = fs.statSync(resolved); } catch { res.writeHead(404); return res.end('not found'); }
+    if (!st.isFile()) { res.writeHead(404); return res.end('not found'); }
+    const size = st.size;
+    const rangeHeader = req.headers.range;
+    const range = rangeHeader ? parseRangeHeader(rangeHeader, size) : null;
+    if (rangeHeader && !range) {
+      res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+      return res.end();
+    }
+    const start = range ? range.start : 0;
+    const end = range ? range.end : Math.max(0, size - 1);
+    const headers = {
+      'Content-Type': type,
+      'Accept-Ranges': 'bytes',
+      'Content-Length': String(end - start + 1),
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+      'Content-Disposition': 'inline',
+    };
+    if (range) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    res.writeHead(range ? 206 : 200, headers);
+    if (req.method === 'HEAD') return res.end();
+    const stream = fs.createReadStream(resolved, { start, end });
+    stream.on('error', () => { try { res.destroy(); } catch { /* already gone */ } });
+    stream.pipe(res);
+  }
+
   async _serveMedia(req, res, url) {
     if (!safeTokenEqual(url.searchParams.get('t'), this.token)) {
       res.writeHead(403);
@@ -389,8 +500,11 @@ class MediaProxy {
       try { headers = JSON.parse(Buffer.from(headersB64, 'base64url').toString('utf8')); } catch { headers = {}; }
     }
     if (req.headers.range) headers.Range = req.headers.range;
-    if (!headers['User-Agent'] && !headers['user-agent']) {
+    if (!headers['user-agent'] && !headers['User-Agent']) {
       headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+    }
+    if (!headers['accept-encoding'] && !headers['Accept-Encoding']) {
+      headers['Accept-Encoding'] = 'identity';
     }
 
     // Abort the upstream when the *headers* have not arrived in time — and
@@ -410,11 +524,50 @@ class MediaProxy {
       clearTimeout(headerTimer);
     }
 
-    if (isPlaylistContent(upstream.headers.get('content-type'), target)) {
-      const text = await upstream.text();
+    const playlistish = isPlaylistContent(upstream.headers.get('content-type'), target);
+    if (playlistish && upstream.ok) {
+      // Bounded body read with its own abort timer — upstream already answered with
+      // headers, but a body that never arrives must not hang the player request forever,
+      // and a multi-GB “playlist” must not fill renderer memory either.
+      const bodyTimer = setTimeout(() => controller.abort(new Error(`Upstream playlist timed out after ${PLAYLIST_BODY_TIMEOUT_MS}ms`)), PLAYLIST_BODY_TIMEOUT_MS);
+      let text;
+      try {
+        // Read with a hard cap — text() would buffer without limit.
+        const reader = upstream.body.getReader();
+        const chunks = [];
+        let total = 0;
+        let tooLarge = false;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_PLAYLIST_BYTES) { tooLarge = true; try { await reader.cancel(); } catch { /* ignore */ } break; }
+          chunks.push(Buffer.from(value));
+        }
+        if (tooLarge) {
+          clearTimeout(bodyTimer);
+          res.writeHead(502, { 'Content-Type': 'text/plain' });
+          return res.end('Upstream playlist is too large');
+        }
+        text = Buffer.concat(chunks).toString('utf8');
+      } finally {
+        clearTimeout(bodyTimer);
+      }
       const rewritten = rewritePlaylist(text, target, headersB64, this.token);
-      res.writeHead(upstream.status === 200 ? 200 : upstream.status, filterResponseHeaders(upstream, { playlist: true }));
+      res.writeHead(200, filterResponseHeaders(upstream, { playlist: true }));
       return res.end(rewritten);
+    }
+    if (playlistish) {
+      // Error page from the origin (404/500…) — forward it verbatim instead of
+      // “rewriting” an HTML error body into a playlist the player cannot parse.
+      const errHeaders = filterResponseHeaders(upstream);
+      if (errHeaders['content-length']) delete errHeaders['content-length']; // body may have been decompressed in transit
+      res.writeHead(upstream.status, errHeaders);
+      if (!upstream.body) return res.end();
+      try {
+        const text = await upstream.text();
+        return res.end(text);
+      } catch { return res.end(); }
     }
 
     res.writeHead(upstream.status, filterResponseHeaders(upstream));

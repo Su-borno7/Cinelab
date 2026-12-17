@@ -41,7 +41,7 @@ const TAG_PREFIX = 'desktop-v';
 // "latest release" is repo-wide — so the built-in GitHub provider would chase
 // Android releases. Instead, desktop-v* discovery is done here (same semantics
 // as the legacy check: non-draft/non-prerelease, platform installer required,
-// semver compare, 24h throttle, skip-version), and electron-updater is pointed
+// semver compare, 1h throttle, skip-version), and electron-updater is pointed
 // at the exact tag's asset directory via the generic provider.
 
 /** Platforms where electron-updater can apply an update in-place. */

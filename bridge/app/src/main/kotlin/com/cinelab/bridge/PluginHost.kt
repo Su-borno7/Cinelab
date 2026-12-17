@@ -31,6 +31,7 @@ class PluginHost(private val cacheDir: File) {
         val pluginClassName: String?,
         val requiresResources: Boolean,
         val providers: List<MainAPI>,
+        val extractors: List<com.lagradost.cloudstream3.utils.ExtractorApi>,
         val plugin: Plugin,
         val loader: URLClassLoader, // kept so unloadAll() can close it (open jar handles leaked on every reload)
     )
@@ -75,9 +76,14 @@ class PluginHost(private val cacheDir: File) {
         val target = File(cacheDir, "translated/v2-$sha.jar")
         if (target.exists() && target.length() > 0) return target
         target.parentFile.mkdirs()
-        val tmpDir = File(cacheDir, "classes/$sha")
-        if (tmpDir.exists()) tmpDir.deleteRecursively()
+        // Unique work dir per translation: two threads may translate the same plugin
+        // concurrently (prewarm runs outside the write lock) — a shared deleteRecursively
+        // tmpDir corrupted both outputs and poisoned the sha-keyed cache.
+        val tmpDir = File.createTempFile("classes-$sha", "", File(cacheDir, "classes").apply { mkdirs() })
+        tmpDir.delete()
         tmpDir.mkdirs()
+        // Canonical root for the zip-slip guard below.
+        val tmpRoot = tmpDir.canonicalFile
         var found = 0
         var classEntries = 0
         ZipInputStream(cs3.inputStream().buffered()).use { zip ->
@@ -97,12 +103,18 @@ class PluginHost(private val cacheDir: File) {
                             found++
                         }
                         // Some community repositories ship plain JVM .class files
-                        // instead of dex; copy them through untouched.
+                        // instead of dex; copy them through untouched. A hostile archive
+                        // could carry entries like ../../evil.class — refuse anything
+                        // that would land outside the work dir.
                         name.endsWith(".class") -> {
-                            val targetFile = File(tmpDir, name)
-                            targetFile.parentFile.mkdirs()
-                            targetFile.writeBytes(zip.readBytes())
-                            classEntries++
+                            val targetFile = File(tmpDir, name).canonicalFile
+                            if (targetFile.path != tmpRoot.path && !targetFile.path.startsWith(tmpRoot.path + File.separator)) {
+                                // skip — outside the work directory
+                            } else {
+                                targetFile.parentFile.mkdirs()
+                                targetFile.writeBytes(zip.readBytes())
+                                classEntries++
+                            }
                         }
                     }
                 }
@@ -282,6 +294,7 @@ class PluginHost(private val cacheDir: File) {
             pluginClassName = className,
             requiresResources = manifest.requiresResources,
             providers = newProviders,
+            extractors = newExtractors,
             plugin = plugin,
             loader = loader,
         )
@@ -293,6 +306,12 @@ class PluginHost(private val cacheDir: File) {
         if (current.isNotEmpty()) {
             val toRemove = current.flatMap { it.providers }.toSet()
             APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll(toRemove) }
+            // Extractor instances stay in the global registry after a reload — each one pins
+            // its plugin classloader, so every reload leaked the whole plugin metaspace.
+            val toRemoveExtractors = current.flatMap { it.extractors }.toSet()
+            com.lagradost.cloudstream3.utils.extractorApis.withLock {
+                com.lagradost.cloudstream3.utils.extractorApis.removeAll(toRemoveExtractors)
+            }
             for (loadedPlugin in current) {
                 try {
                     loadedPlugin.plugin.beforeUnload()

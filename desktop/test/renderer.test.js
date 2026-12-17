@@ -310,6 +310,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
         __getJobs: jobs,
       };
     })(),
+    localMediaUrl: async () => 'http://127.0.0.1:1/local?p=fake&t=fake',
   };
   return {
     api, calls, homeItem, healthState, handlers, updateHandlers,
@@ -493,6 +494,32 @@ test('downloads screen: tapping cancel flips the row to cancelled (pill + button
   const pill = doc.querySelector('.download-row .status-pill');
   assert.equal(pill.textContent, 'cancelled', 'the pill flips to cancelled once cancel lands');
   assert.ok(doc.querySelector('button[title="Retry download"]'), 'retry becomes available after cancel');
+});
+
+test('downloads screen: an in-progress fMP4 remux offers Play, which opens the local player on the growing file', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ url: 'https://cdn.example.com/huge.mkv', name: 'huge remux.mp4' });
+  // Mutate the fake job into an in-flight ffmpeg remux with a healthy prefix.
+  const jobs = fake.api.downloads.__getJobs;
+  jobs[0].ffmpeg = true;
+  jobs[0].filePath = '/tmp/huge remux.mp4';
+  jobs[0].receivedBytes = 5 * 1024 * 1024;
+  jobs[0].status = 'downloading';
+  window.location.hash = '#/downloads';
+  await flush();
+  await flush();
+  const row = doc.querySelector('.download-row');
+  assert.ok(row, 'the enqueued job renders as a row');
+  const playBtn = [...row.querySelectorAll('button')].find((b) => b.title.startsWith('Play'));
+  assert.ok(playBtn, 'in-progress remux row carries a Play button');
+  playBtn.click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player overlay opened for the local file');
+  assert.equal(doc.querySelector('#player-title').textContent, 'huge remux.mp4');
+  assert.equal(doc.querySelector('#pc-engine').textContent, 'Local file');
+  assert.match(doc.querySelector('#player-video').src, /^http:\/\/127\.0\.0\.1:1\/local\?/, 'video plays the proxied local URL');
 });
 
 test('movie detail Play resolves links and opens the player overlay', async () => {
@@ -2090,6 +2117,40 @@ test('PiP window keeps the video alive when the player closes; closing PiP tears
   assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
 });
 
+test('Back to app raises the app; if the browser then kills PiP, playback falls back into the player', async () => {
+  let fakePip = null;
+  const { window, fake } = await boot({ prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  const pipVideo = fakePip.document.querySelector('#player-video');
+  // Leave the player while PiP is up (same as the existing PiP test).
+  doc.querySelector('#player-back').click();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'overlay hidden, PiP holding the stream');
+  // The “Back to app” button: must NOT close PiP.
+  const backToApp = fakePip.document.querySelector('#pip-hud button[aria-label="Back to app"]');
+  assert.ok(backToApp, 'Back to app button exists in the PiP HUD');
+  backToApp.click();
+  await flush(); await flush();
+  assert.equal(fakePip.closed, false, 'clicking Back to app does not close the PiP window');
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'overlay stays hidden — PiP keeps the stream');
+  assert.ok(pipVideo.getAttribute('src'), 'stream still attached to the PiP video');
+  // …and even if the browser/OS kills the PiP window right after the raise,
+  // playback falls back into the in-app player instead of being torn down.
+  fakePip.close();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'overlay reappears after the PiP focus kill');
+  assert.ok(pipVideo.getAttribute('src'), 'stream not torn down — playback survives');
+  assert.equal(doc.querySelector('#player-video'), pipVideo, 'video element restored into the player overlay');
+  assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
+});
+
 test('PiP timeline seeks through the ffmpeg restart; the back button restores the player', async () => {
   let fakePip = null;
   const { window, fake } = await boot({
@@ -2227,4 +2288,73 @@ test('orphan extensions from a removed repository render with a working Remove a
   confirm.click();
   await flush(); await flush(); await flush();
   assert.equal(uninstalled, 'goneext');
+});
+
+test('live stream (no detected duration): keyboard seek refuses instead of storming the transcoder', async () => {
+  // Regression (user report, on-device live TV): seeking a stream whose ffprobe
+  // yields no duration spawned one ffmpeg -ss attempt per seek, each failing and
+  // each toasting "Seek failed on this source" — 9+ stacked toasts over Settings.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: NaN, audioCodec: 'aac', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/live.mp4' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const before = fake.calls.transcodeUrlCalls.length;
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, before, 'no ffmpeg restart for a seek on a durationless stream');
+  assert.match($toastRootText(doc), /Seeking is unavailable/, 'one honest explanation instead of a retry loop');
+  assert.doesNotMatch($toastRootText(doc), /Seek failed on this source/);
+});
+
+test('ghost error while the player overlay is closed toasts and does nothing', async () => {
+  // Regression (user report): the <video> kept firing errors after the player was
+  // torn down; the seek-recovery path re-attached the source and toasted on the
+  // Settings screen. With the overlay hidden and no PiP, errors are ignored.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  const video = doc.querySelector('#player-video');
+  const before = fake.calls.transcodeUrlCalls.length;
+  for (let i = 0; i < 3; i += 1) video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, before, 'no re-attach from a closed player');
+  assert.equal($toastRootText(doc).trim(), '', 'no toast from a closed player');
+});
+
+test('seek failure chain: one recovery re-attach, one "Seek failed" toast, no storm', async () => {
+  // Regression (user report): interleaved errors (not one synchronous burst) used to
+  // re-arm the recovery and re-toast without bound — attachSource reset the recovery
+  // budget, and every ffmpeg restart re-armed the toast guard.
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  for (let i = 0; i < 6; i += 1) {
+    video.dispatchEvent(new window.Event('error'));
+    await flush();
+    await flush();
+  }
+  const seekFailed = ($toastRootText(doc).match(/Seek failed on this source/g) || []).length;
+  assert.equal(seekFailed, 1, `the seek-failure toast must fire once per seek, got ${seekFailed}`);
+  assert.ok(fake.calls.transcodeUrlCalls.length <= 3, `bounded re-attach budget, got ${fake.calls.transcodeUrlCalls.length} ffmpeg restarts`);
 });

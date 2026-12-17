@@ -76,3 +76,15 @@ test('host/path without scheme gets https://; empty and garbage are rejected', a
   await rejectsWith(resolveRepoInput('two words'), 'invalid');
   await rejectsWith(resolveRepoInput('cloudstreamrepo://'), 'invalid');
 });
+
+test('plain-HTTP remote repositories are rejected; loopback stays allowed', async () => {
+  await rejectsWith(resolveRepoInput('http://example.com/repo.json'), 'invalid');
+  await rejectsWith(resolveRepoInput('cloudstreamrepo://http://example.com/r.json'), 'invalid');
+  assert.strictEqual(await resolveRepoInput('http://localhost:8000/r.json'), 'http://localhost:8000/r.json');
+  assert.strictEqual(await resolveRepoInput('http://[::1]:8080/r.json'), 'http://[::1]:8080/r.json');
+});
+
+test('a shortcode resolving to a plain-HTTP repository is rejected', async () => {
+  const f = fakeFetch({ location: 'http://evil.example.com/repo.json' });
+  await rejectsWith(resolveRepoInput('code', { fetchImpl: f }), 'invalid');
+});

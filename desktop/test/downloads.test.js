@@ -101,7 +101,13 @@ test('http error leaves status error and no partial file', async () => {
 test('transient HTTP 500 is retried automatically and eventually reaches error', async () => {
   const dir = tmp();
   let calls = 0;
-  const restore = stubFetch(async () => { calls += 1; return new Response('nope', { status: 500 }); });
+  // The multi-connection engine probes every attempt with `Range: bytes=0-0`; count
+  // only full-file fetches toward the attempt budget this test cares about.
+  const restore = stubFetch(async (_url, opts = {}) => {
+    if (opts.headers && opts.headers.Range === 'bytes=0-0') return new Response('nope', { status: 500 });
+    calls += 1;
+    return new Response('nope', { status: 500 });
+  });
   try {
     const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [20, 40] });
     const job = dm.enqueue({ name: 'flaky', url: 'https://cdn.example.com/a.mp4' });
@@ -118,7 +124,8 @@ test('transient HTTP 500 is retried automatically and eventually reaches error',
 test('transient mid-stream failure retries from scratch and then succeeds', async () => {
   const dir = tmp();
   let calls = 0;
-  const restore = stubFetch(async () => {
+  const restore = stubFetch(async (_url, opts = {}) => {
+    if (opts.headers && opts.headers.Range === 'bytes=0-0') return streamResponse(['x'], { contentLength: 1 });
     calls += 1;
     return calls === 1
       ? erroringStreamResponse(['partial-bytes'])
@@ -303,6 +310,256 @@ test('retry resumes a validator-matched partial file with HTTP Range', async () 
     assert.equal(fs.existsSync(`${filePath}.part`), false);
   } finally { restore(); }
 });
+
+test('a full-length .part staging file (crash-before-rename or segmented holes) is dropped and re-downloaded', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'ambiguous.mp4');
+  // 11 bytes of garbage, exactly totalBytes — could be a completed download whose
+  // rename never happened, or a segmented pre-size with holes. Must be dropped.
+  fs.writeFileSync(`${filePath}.part`, 'garbage-11');
+  const id = 'ambiguous-part-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'ambiguous', url: 'https://cdn.example.com/ambiguous.mp4', headers: {},
+    filePath, progress: 1, receivedBytes: 11, totalBytes: 11,
+    etag: null, lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const restore = stubFetch(async (_url, opts = {}) => {
+    if (opts.headers && opts.headers.Range === 'bytes=0-0') {
+      return new Response('x', { status: 200, headers: { 'content-length': '11' } }); // Range ignored → fallback
+    }
+    return streamResponse(['hello ', 'world'], { contentLength: 11 });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `expected done, got: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath, 'utf8'), 'hello world', 'garbage staging bytes were never adopted');
+  } finally {
+    restore();
+  }
+});
+
+/* ───────────────────────── Segmented (multi-connection) path ─────────────────── */
+const SEG_SIZE = 9 * 1024 * 1024;
+
+function makePattern(size) {
+  const b = Buffer.allocUnsafe(size);
+  for (let i = 0; i < size; i++) b[i] = i % 251;
+  return b;
+}
+
+function segmentProbeResponse(payload, etag) {
+  return new Response(payload.subarray(0, 1), {
+    status: 206,
+    headers: {
+      'content-range': `bytes 0-0/${payload.length}`,
+      'content-length': '1',
+      etag,
+      'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT',
+    },
+  });
+}
+
+function segmentSliceResponse(payload, range, etag) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!m) return new Response('bad range', { status: 400 });
+  const start = Number(m[1]);
+  const end = Math.min(m[2] === '' ? payload.length - 1 : Number(m[2]), payload.length - 1);
+  const slice = payload.subarray(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    headers: {
+      'content-range': `bytes ${start}-${end}/${payload.length}`,
+      'content-length': String(slice.length),
+      etag,
+    },
+  });
+}
+
+/** Content-Length of a `bytes=x-y` request, or 1 for the probe. */
+function rangeLength(range, total) {
+  if (range === 'bytes=0-0') return 1;
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!m) return 0;
+  const start = Number(m[1]);
+  const end = Math.min(m[2] === '' ? total - 1 : Number(m[2]), total - 1);
+  return end - start + 1;
+}
+
+test('segmented download splits a large range-capable file across connections and assembles it', async () => {
+  const dir = tmp();
+  const payload = makePattern(SEG_SIZE);
+  const calls = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    calls.push(range);
+    if (range === 'bytes=0-0') return segmentProbeResponse(payload, '"big-v1"');
+    return segmentSliceResponse(payload, range, '"big-v1"');
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'big', url: 'https://cdn.example.com/big.bin' });
+    await waitFor(() => job.status === 'done', 15000);
+    assert.equal(fs.readFileSync(job.filePath).equals(payload), true, 'assembled file matches the origin bytes');
+    const segmentCalls = calls.filter((r) => r !== 'bytes=0-0');
+    assert.ok(segmentCalls.length >= 8, `expected at least 8 segment requests, got ${segmentCalls.length}`);
+  } finally {
+    restore();
+  }
+});
+
+test('segmented retry after a segment failure resumes completed segments instead of restarting', async () => {
+  const dir = tmp();
+  const payload = makePattern(SEG_SIZE);
+  const per = Math.ceil(SEG_SIZE / 8);
+  let failBudget = 3; // all attempts for the first segment in run 1
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range);
+    if (range === 'bytes=0-0') return segmentProbeResponse(payload, '"big-v1"');
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+    const start = m ? Number(m[1]) : -1;
+    if (failBudget > 0 && start === 0) {
+      failBudget -= 1;
+      const stream = new ReadableStream({ start(c) { c.error(new Error('connection reset')); } });
+      return new Response(stream, { status: 206, headers: { 'content-range': `bytes 0-${per - 1}/${SEG_SIZE}`, etag: '"big-v1"' } });
+    }
+    return segmentSliceResponse(payload, range, '"big-v1"');
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [10] });
+    const job = dm.enqueue({ name: 'big', url: 'https://cdn.example.com/big.bin' });
+    await waitFor(() => job.status === 'done', 30000);
+    assert.equal(fs.readFileSync(job.filePath).equals(payload), true, 'file assembles correctly after retry');
+    const secondProbe = ranges.indexOf('bytes=0-0', 1);
+    assert.ok(secondProbe > 0, 'a second attempt ran after the segment failure');
+    const refetched = ranges.slice(secondProbe + 1)
+      .reduce((n, r) => (r === 'bytes=0-0' ? n : n + rangeLength(r, SEG_SIZE)), 0);
+    assert.ok(refetched <= per, `retry refetched only the failed segment (${refetched} bytes), not the whole file`);
+    assert.equal(job.autoRetries, 1, 'one automatic retry was consumed');
+  } finally {
+    restore();
+  }
+});
+
+test('segmented resume whose etag no longer matches discards staging and restarts cleanly', async () => {
+  const dir = tmp();
+  const payload = makePattern(SEG_SIZE);
+  const per = Math.ceil(SEG_SIZE / 8);
+  let currentEtag = '"big-v1"';
+  let failBudget = 3;
+  let probes = 0;
+  let retryBytes = 0;
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    if (range === 'bytes=0-0') {
+      probes += 1;
+      return segmentProbeResponse(payload, currentEtag);
+    }
+    if (probes >= 2) retryBytes += rangeLength(range, SEG_SIZE);
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+    const start = m ? Number(m[1]) : -1;
+    if (failBudget > 0 && start === 0) {
+      failBudget -= 1;
+      if (failBudget === 0) currentEtag = '"big-v2"'; // origin now serves a DIFFERENT file at the same URL
+      const stream = new ReadableStream({ start(c) { c.error(new Error('connection reset')); } });
+      return new Response(stream, { status: 206, headers: { 'content-range': `bytes 0-${per - 1}/${SEG_SIZE}`, etag: currentEtag } });
+    }
+    return segmentSliceResponse(payload, range, currentEtag);
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), autoRetryDelays: [10] });
+    const job = dm.enqueue({ name: 'big', url: 'https://cdn.example.com/big.bin' });
+    await waitFor(() => ['done', 'error'].includes(job.status), 30000);
+    assert.equal(job.status, 'done', `restart after etag change failed: ${job.error}`);
+    assert.equal(probes >= 2, true, 'an automatic retry re-probed the origin');
+    assert.equal(fs.readFileSync(job.filePath).equals(payload), true, 'never splices mismatched bytes');
+    assert.ok(retryBytes >= SEG_SIZE, `retry redrew the whole file (${retryBytes} bytes), not a partial splice`);
+  } finally {
+    restore();
+  }
+});
+
+test('an origin that ignores Range falls back to the single-stream path', async () => {
+  const dir = tmp();
+  const body = 'rangeless-origin-bytes';
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    ranges.push(opts.headers && opts.headers.Range);
+    return streamResponse([body], { contentLength: body.length });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd') });
+    const job = dm.enqueue({ name: 'plain', url: 'https://cdn.example.com/plain.bin' });
+    await waitFor(() => job.status === 'done');
+    assert.equal(fs.readFileSync(job.filePath, 'utf8'), body);
+    assert.equal(ranges.filter((r) => r === 'bytes=0-0').length >= 1, true, 'range probe was attempted first');
+    assert.equal(ranges.filter((r) => r && r !== 'bytes=0-0').length, 0, 'no segmented ranges were issued');
+  } finally {
+    restore();
+  }
+});
+
+
+test('a segmented download interrupted before quit resumes from its saved per-segment offsets', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const payload = makePattern(SEG_SIZE);
+  const per = Math.ceil(SEG_SIZE / 8);
+  const filePath = path.join(downloadsDir, 'big.bin');
+  // Simulate the state after a crash: the .part was pre-sized by the segmented
+  // engine; only the first 7 segments hold real bytes; resume state persisted.
+  const part = Buffer.alloc(SEG_SIZE);
+  payload.copy(part, 0, 0, 7 * per);
+  fs.writeFileSync(`${filePath}.part`, part);
+  const resume = {
+    version: 1,
+    etag: '"big-v1"',
+    lastModified: 'Wed, 01 Jan 2025 00:00:00 GMT',
+    totalBytes: SEG_SIZE,
+    segments: Array.from({ length: 8 }, (_, i) => {
+      const start = i * per;
+      const end = Math.min(SEG_SIZE - 1, start + per - 1);
+      const len = end - start + 1;
+      const done = i < 7;
+      return { start, end, received: done ? len : 0, done };
+    }),
+  };
+  const id = 'seg-resume-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'big', url: 'https://cdn.example.com/big.bin', headers: {},
+    filePath, progress: 0.875, receivedBytes: 7 * per, totalBytes: SEG_SIZE,
+    etag: '"big-v1"', lastModified: 'Wed, 01 Jan 2025 00:00:00 GMT',
+    status: 'interrupted', createdAt: Date.now(), resume,
+  }]));
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range);
+    if (range === 'bytes=0-0') return segmentProbeResponse(payload, '"big-v1"');
+    return segmentSliceResponse(payload, range, '"big-v1"');
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status), 15000);
+    assert.equal(dm.list()[0].status, 'done', `resume failed: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath).equals(payload), true);
+    const segmentCalls = ranges.filter((r) => r !== 'bytes=0-0');
+    assert.equal(segmentCalls.length, 1, `only the unfinished segment was refetched, got: ${segmentCalls.join(', ')}`);
+    assert.ok(segmentCalls[0].startsWith(`bytes=${7 * per}-`), `resume started at the first missing byte (${segmentCalls[0]})`);
+  } finally {
+    restore();
+  }
+});
+
 /* ───────────────────────── HLS/DASH remux (ffmpeg) ───────────────────────── */
 const { EventEmitter } = require('events');
 
@@ -353,6 +610,7 @@ test('HLS remux job shells out to ffmpeg with stream-copy args and lands done', 
   assert.equal(spawnCalls.length, 1);
   const args = spawnCalls[0].args.join(' ');
   assert.match(args, /-c copy/);
+  assert.match(args, /-movflags frag_keyframe\+empty_moov\+default_base_moof/, 'writes a fragmented MP4 — a playable fMP4 prefix while the remux is still running');
   assert.match(args, /-progress pipe:1/);
   assert.match(args, /-map 0:v\?/);
   assert.match(args, /-f mp4/);

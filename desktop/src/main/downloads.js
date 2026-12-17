@@ -15,6 +15,7 @@ const { spawn } = require('child_process');
 
 const { once } = require('events');
 const { buildRemuxArgs, parseFfmpegDuration } = require('./transcode');
+const { runSegmented } = require('./segmented');
 
 const MAX_CONCURRENT = 2;
 const DISPLAY_NAME_MAX = 120;
@@ -149,6 +150,8 @@ class DownloadManager {
         status, error: status === 'interrupted' ? INTERRUPT_ERROR : (e.error || null),
         createdAt: Number(e.createdAt) || Date.now(),
         ffmpeg: e.ffmpeg === true ? true : undefined,
+        resume: e.resume && typeof e.resume === 'object' ? e.resume : null,
+        speedBps: 0,
       };
       this.jobs.set(job.id, job);
       this.reservedPaths.add(path.resolve(job.filePath));
@@ -210,7 +213,7 @@ class DownloadManager {
     // not serialisable data.
     return [...this.jobs.values()]
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(({ controller, fileRef, cancelled, powerInterrupted, child, ...job }) => job);
+      .map(({ controller, fileRef, cancelled, powerInterrupted, child, resume, ...job }) => job);
   }
 
   enqueue({ name, url, headers, referer, proxyBase, provider, ffmpeg }) {
@@ -289,16 +292,31 @@ class DownloadManager {
     if (!job) return { ok: false, error: 'Unknown download' };
     if (job.status === 'downloading' || job.status === 'queued') return { ok: false, error: 'Already running' };
     if (job.status === 'done') return { ok: false, error: 'Already downloaded' };
-    // Drop the partial file — the retry starts clean instead of appending.
+    // A finished file for this job is replaced; the .part staging file and the
+    // segmented resume state are PRESERVED on purpose — that is what lets a retry
+    // continue where a failed download stopped instead of starting over.
     if (job.filePath && fs.existsSync(job.filePath)) {
       try { fs.unlinkSync(job.filePath); } catch { /* ignore */ }
+    }
+    // Byte truth lives in the segmented resume plan when one exists — a pre-sized
+    // .part is full-length on disk even when most segments are still zeros.
+    let partBytes = 0;
+    const segPlan = job.resume && Array.isArray(job.resume.segments) ? job.resume.segments : null;
+    if (segPlan) {
+      partBytes = segPlan.reduce((n, s) => {
+        const len = Math.max(0, (s.end || 0) - (s.start || 0) + 1);
+        return n + (s.done ? len : Math.min(Math.max(0, s.received || 0), len));
+      }, 0);
+    } else {
+      try { partBytes = fs.statSync(`${job.filePath}.part`).size; } catch { partBytes = 0; }
     }
     job.cancelled = false;
     job.controller = null;
     job.status = 'queued';
     job.error = null;
-    job.progress = 0;
-    job.receivedBytes = 0;
+    job.receivedBytes = partBytes;
+    job.progress = job.totalBytes && partBytes ? Math.min(0.99, partBytes / job.totalBytes) : 0;
+    job.speedBps = 0;
     job.autoRetries = 0;
     delete job.nextRetryAt;
     // Preserve validator + total size so _run() can safely resume the .part file.
@@ -535,6 +553,81 @@ class DownloadManager {
     this._save({ flush: true });
   }
 
+  /**
+   * IDM-class multi-connection attempt on the shared .part staging file.
+   * Returns true when the job was driven to completion on this path; false when
+   * the origin cannot be segmented (no Range support / unknown size / too small),
+   * so the caller falls back to the single-stream path. Throws transfer failures —
+   * they flow into the same transient-failure classifier as single-stream errors,
+   * and the .part file + segmented resume state are preserved for the next attempt.
+   */
+  async _runSegmented(job) {
+    const partPath = `${job.filePath}.part`;
+    const headers = Object.assign({}, job.headers || {});
+    const controller = new AbortController();
+    job.controller = controller;
+    const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
+    if (timer.unref) timer.unref();
+    let speedEma = 0;
+    let lastTick = Date.now();
+    let bytesSince = 0;
+    try {
+      fs.mkdirSync(path.dirname(job.filePath), { recursive: true });
+      const outcome = await runSegmented(job, {
+        partPath,
+        headers,
+        signal: controller.signal,
+        fetchImpl: fetch,
+        onBytes: (n) => {
+          bytesSince += n;
+          const now = Date.now();
+          if (now - lastTick >= 1000) {
+            const inst = bytesSince / ((now - lastTick) / 1000);
+            speedEma = speedEma ? speedEma * 0.7 + inst * 0.3 : inst;
+            job.speedBps = Math.round(speedEma);
+            bytesSince = 0;
+            lastTick = now;
+            this._emit(job);
+          }
+        },
+      });
+      clearTimeout(timer);
+      if (outcome !== 'done') {
+        job.speedBps = 0;
+        job.controller = null;
+        return false; // origin cannot be segmented — caller falls back single-stream
+      }
+      const actual = fs.statSync(partPath).size;
+      if (job.totalBytes && actual !== job.totalBytes) {
+        throw new Error(`Incomplete download (${actual}/${job.totalBytes} bytes)`);
+      }
+      fs.renameSync(partPath, job.filePath);
+      job.receivedBytes = actual;
+      job.totalBytes = actual;
+      job.progress = 1;
+      job.speedBps = 0;
+      job.status = 'done';
+      job.error = null;
+      job.resume = null;
+      job.controller = null;
+      this._emit(job);
+      this._save({ flush: true });
+      return true;
+    } catch (err) {
+      clearTimeout(timer);
+      job.speedBps = 0;
+      job.controller = null;
+      if (job.cancelled) {
+        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+        job.resume = null;
+        job.receivedBytes = 0;
+      }
+      throw err; // classified by _pump exactly like single-stream failures
+    } finally {
+      if (job.controller === controller) job.controller = null;
+    }
+  }
+
   async _run(job) {
     if (job.ffmpeg) return this._runRemux(job);
     const h = {};
@@ -542,6 +635,7 @@ class DownloadManager {
     if (job.proxyBase && /\.m3u8(\?|$)/i.test(job.url)) {
       throw new Error('HLS playlists cannot be downloaded directly — open them in the in-app player instead.');
     }
+    if (await this._runSegmented(job)) return;
     const controller = new AbortController();
     job.controller = controller;
     const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
@@ -552,40 +646,58 @@ class DownloadManager {
       fs.mkdirSync(path.dirname(job.filePath), { recursive: true });
       let existing = 0;
       try { existing = fs.statSync(partPath).size; } catch { existing = 0; }
-      // Never append to an unvalidated partial representation. A validator is required
-      // to protect against a media URL serving a different file after sleep.
-      const canResume = existing > 0 && (job.etag || job.lastModified);
-      if (existing > 0 && !canResume) {
-        fs.unlinkSync(partPath);
+      if (job.totalBytes && existing >= job.totalBytes && existing > 0) {
+        // A full-length staging file is either every byte here (crash before rename) or a
+        // segmented pre-size with holes — indistinguishable from outside. Correctness
+        // wins: drop it and download fresh rather than adopt ambiguous bytes.
+        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
         existing = 0;
       }
-      const headers = Object.assign({ 'User-Agent': 'Mozilla/5.0' }, h);
+      const validator = job.etag || job.lastModified || null;
+      // Resume is attempted whenever partial bytes exist. A validator makes it airtight;
+      // WITHOUT one, correctness is enforced by the Content-Range checks below (start
+      // must equal the on-disk offset, total size must match the job). Refusing to
+      // resume on validator-less origins used to silently restart multi-gigabyte
+      // downloads from zero on every retry.
+      const canResume = existing > 0;
+      const headers = Object.assign({ 'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity' }, h);
+      // undici decompresses gzip transparently but keeps the original Content-Length;
+      // with identity we get exact bytes (and range accounting stays truthful).
       if (canResume) {
         headers.Range = `bytes=${existing}-`;
-        headers['If-Range'] = job.etag || job.lastModified;
+        if (validator) headers['If-Range'] = validator;
       }
       let res = await fetch(job.url, { headers, redirect: 'follow', signal: controller.signal });
       if (!res.ok && res.status !== 206) throw new Error(`HTTP ${res.status}`);
       let append = false;
       if (canResume && res.status === 206) {
         const range = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(res.headers.get('content-range') || '');
-        const responseValidator = res.headers.get('etag') || res.headers.get('last-modified');
-        if (!range || Number(range[1]) !== existing || (responseValidator && responseValidator !== (job.etag || job.lastModified))) {
+        const startOk = range && Number(range[1]) === existing;
+        const totalFromRange = range && range[3] !== '*' ? Number(range[3]) : null;
+        const totalOk = !totalFromRange || !job.totalBytes || totalFromRange === job.totalBytes;
+        if (startOk && totalOk) {
+          // Byte offsets provably line up — weak or missing ETags are tolerated.
+          append = true;
+        } else {
+          // Representation changed under us — never splice mismatched bytes into
+          // the .part file. Restart this attempt cleanly instead of erroring out.
           await res.body?.cancel().catch(() => {});
-          // The partial file can never become valid again from this state — drop it so
-          // the next retry actually starts over, as the error message tells the user.
           try { fs.unlinkSync(partPath); } catch { /* ignore */ }
-          throw new Error('Server returned an invalid range response; retry the download to start again.');
+          existing = 0;
+          const fresh = await fetch(job.url, {
+            headers: Object.assign({ 'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity' }, h),
+            redirect: 'follow',
+            signal: controller.signal,
+          });
+          if (!fresh.ok) throw new Error(`HTTP ${fresh.status}`);
+          res = fresh;
         }
-        append = true;
       } else if (res.status === 200) {
         // Server ignored Range or representation changed: restart cleanly, never append.
         existing = 0;
         append = false;
-      } else if (res.status !== 206) {
-        throw new Error(`Unexpected HTTP ${res.status} while resuming`);
-      } else if (!canResume) {
-        throw new Error('Server returned partial content without a valid resume request');
+      } else {
+        throw new Error(`Unexpected HTTP ${res.status}`);
       }
       job.etag = res.headers.get('etag') || job.etag || null;
       job.lastModified = res.headers.get('last-modified') || job.lastModified || null;

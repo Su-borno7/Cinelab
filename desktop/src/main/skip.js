@@ -167,12 +167,16 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
   const gql = (query) => postJson(ANISKIP_URL, { query }, { headers });
 
   let segments = [];
+  // Interpolated into GraphQL source: strip everything but a conservative id charset.
+  const safeAnilistId = String(anilistId).replace(/[^0-9A-Za-z_-]/g, '');
+  if (!safeAnilistId) return [];
   try {
     // STEP 1 — internal show id from the external (ANILIST) id
-    const showRes = await gql(`query { findShowsByExternalId(service: ANILIST, serviceId: "${anilistId}") { id } }`);
+    const showRes = await gql(`query { findShowsByExternalId(service: ANILIST, serviceId: "${safeAnilistId}") { id } }`);
     const shows = showRes?.data?.data?.findShowsByExternalId;
     if (!Array.isArray(shows) || !shows.length) throw new Error('no show');
-    const showId = shows[0].id;
+    const showId = String(shows[0].id).replace(/[^0-9A-Za-z_-]/g, '');
+    if (!showId) throw new Error('unusable show id');
 
     // STEP 2 — episode id from show id
     const epRes = await gql(`query { findEpisodesByShowId(showId: "${showId}") { id number } }`);
@@ -182,7 +186,9 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
     if (!target) throw new Error('episode not found');
 
     // STEP 3 — timestamps for the episode
-    const tsRes = await gql(`query { findTimestampsByEpisodeId(episodeId: "${target.id}") { at type { name } } }`);
+    const episodeId = String(target.id).replace(/[^0-9A-Za-z_-]/g, '');
+    if (!episodeId) throw new Error('unusable episode id');
+    const tsRes = await gql(`query { findTimestampsByEpisodeId(episodeId: "${episodeId}") { at type { name } } }`);
     const timestamps = tsRes?.data?.data?.findTimestampsByEpisodeId;
     if (!Array.isArray(timestamps) || !timestamps.length) throw new Error('no timestamps');
 

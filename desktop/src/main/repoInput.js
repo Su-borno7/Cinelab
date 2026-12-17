@@ -18,20 +18,32 @@ const SHORTCODE_RE = /^[a-zA-Z0-9!_-]+$/;
 const PREFIX_RE = /^(?:cloudstreamrepo:\/\/|https:\/\/cs\.repo\/\??)/i;
 const SHORTCODE_TIMEOUT_MS = 10000;
 
+/**
+ * Repository manifests MUST come over HTTPS — a plaintext manifest has no root
+ * of trust (the sha256 fileHashes it publishes are only meaningful if the
+ * manifest itself is authentic). Loopback HTTP stays allowed for local
+ * development and tests. Everything else is rejected.
+ */
+function isLoopbackHost(host) {
+  const h = String(host || '').toLowerCase();
+  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.localhost');
+}
+function isAllowedRepoUrl(value) {
+  try {
+    const u = new URL(value);
+    if (u.protocol === 'https:') return true;
+    if (u.protocol === 'http:') return isLoopbackHost(u.hostname);
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 class RepoInputError extends Error {
   constructor(code, message) {
     super(message);
     this.name = 'RepoInputError';
     this.code = code; // empty | invalid | not-found | unreachable
-  }
-}
-
-function isHttpUrl(value) {
-  try {
-    const u = new URL(value);
-    return u.protocol === 'http:' || u.protocol === 'https:';
-  } catch {
-    return false;
   }
 }
 
@@ -57,7 +69,12 @@ async function lookupShortcode(code, { fetchImpl = fetch, timeout = SHORTCODE_TI
   if (!location) throw notFound();
   let absolute;
   try { absolute = new URL(location, service).href; } catch { throw notFound(); }
-  if (!isHttpUrl(absolute)) throw notFound(); // never accept file:, javascript:, …
+  let parsed = null;
+  try { parsed = new URL(absolute); } catch { parsed = null; }
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) throw notFound(); // never accept file:, javascript:, …
+  if (!isAllowedRepoUrl(absolute)) {
+    throw new RepoInputError('invalid', 'Shortcode points at a plain-HTTP repository — repositories must use HTTPS');
+  }
   // Unknown or expired codes bounce to the service's own pages (404, home page,
   // "branded domain expired", …). A real repository is always on another host.
   if (new URL(absolute).host === new URL(service).host) throw notFound();
@@ -68,15 +85,24 @@ async function resolveRepoInput(input, options = {}) {
   const fixed = String(input == null ? '' : input).trim();
   if (!fixed) throw new RepoInputError('empty', 'Enter a repository URL or shortcode');
   // before the generic http check: https://cs.repo/?… is a wrapper, not a repository
+  let out = null;
   if (PREFIX_RE.test(fixed)) {
     const rest = fixed.replace(PREFIX_RE, '').trim();
     if (!rest) throw new RepoInputError('invalid', 'Not a valid repository address');
-    return /^https?:\/\//i.test(rest) ? rest : `https://${rest.replace(/^\/+/, '')}`;
+    out = /^https?:\/\//i.test(rest) ? rest : `https://${rest.replace(/^\/+/, '')}`;
+  } else if (/^https?:\/\//i.test(fixed)) {
+    out = fixed;
+  } else if (SHORTCODE_RE.test(fixed)) {
+    out = await lookupShortcode(fixed, options);
+  } else if (/[./]/.test(fixed) && !/\s/.test(fixed)) {
+    out = normalizeRepoUrl(fixed); // host/path without scheme
+  } else {
+    throw new RepoInputError('invalid', 'Not a valid repository address');
   }
-  if (/^https?:\/\//i.test(fixed)) return fixed;
-  if (SHORTCODE_RE.test(fixed)) return lookupShortcode(fixed, options);
-  if (/[./]/.test(fixed) && !/\s/.test(fixed)) return normalizeRepoUrl(fixed); // host/path without scheme
-  throw new RepoInputError('invalid', 'Not a valid repository address');
+  if (!isAllowedRepoUrl(out)) {
+    throw new RepoInputError('invalid', 'Repositories must use HTTPS (plain HTTP is only allowed on localhost)');
+  }
+  return out;
 }
 
-module.exports = { resolveRepoInput, lookupShortcode, RepoInputError };
+module.exports = { resolveRepoInput, lookupShortcode, RepoInputError, isAllowedRepoUrl };

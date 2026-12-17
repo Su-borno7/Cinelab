@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   transcodeAvailable: () => invoke('transcode:available'),
   transcodeProbe: (target, headers) => invoke('transcode:probe', target, headers),
   transcodeUrl: (target, headers, ssSec, opts) => invoke('transcode:url', target, headers, ssSec, opts),
+  localMediaUrl: (target) => invoke('proxy:localFile', target),
   onTranscodeDuration: subscribe('transcode:duration'),
   onTranscodeFailed: subscribe('transcode:failed'),
 

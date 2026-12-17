@@ -95,8 +95,13 @@ async function patchSettings(patch) {
 }
 
 /* ═══════════ toast / modal ═══════════ */
+const MAX_TOASTS = 3;
 function toast(message, type = 'info', timeout = 4200) {
   const root = $('#toast-root');
+  if (!root) return;
+  // Never stack more than a few toasts — on a TV (and on the settings screen)
+  // a failure loop would otherwise bury the UI.
+  while (root.children.length >= MAX_TOASTS) root.children[0].remove();
   const node = el('div', `toast ${type}`, message);
   root.appendChild(node);
   setTimeout(() => { node.style.opacity = '0'; node.style.transform = 'translateX(24px)'; setTimeout(() => node.remove(), 300); }, timeout);
@@ -2499,6 +2504,7 @@ const player = {
   data: null,
   episode: null,
   episodeList: [],
+  entry: null,              // detail card the user opened (carries year/type for Trakt resolution)
   links: [],
   subtitles: [],
   current: null,
@@ -2528,6 +2534,11 @@ video.addEventListener('error', () => {
   // Fatal error on the native engine. HLS/DASH engines surface their own
   // fatal errors through their libraries; this is the catch-all.
   if (player.hls || player.dash) return;
+  // The overlay can be closed (settings, PiP-less teardown) while this <video>
+  // still exists. An error in that state must never toast, re-attach or hop —
+  // the ghost-restart loop that kept firing on the settings screen.
+  const overlayHidden = $('#player-overlay').hidden && !(typeof pipActiveNow === 'function' && pipActiveNow());
+  if (overlayHidden) return;
   // An error right after a seek restart is (almost always) the seek, not the source.
   // Re-attach the SAME source at the clicked spot once — source-hopping after a seek
   // is what exhausted the provider list and closed the player.
@@ -2677,17 +2688,26 @@ function absoluteDurationSec() {
  */
 function seekToAbsolute(absSec) {
   const dur = absoluteDurationSec();
+  // Live / unparsed streams have no timeline. Every restart of the ffmpeg sidecar
+  // on such a source spawns a doomed process (`-ss` on a non-seekable input), and the
+  // error handler used to re-attach + toast in a loop — one toast per failed attempt,
+  // including while the player overlay was closed. Refuse the seek up front.
+  if (!(Number.isFinite(dur) && dur > 0)) {
+    toast('Seeking is unavailable — no duration detected for this stream.', 'info', 2600);
+    return;
+  }
   let t = Math.max(0, Number(absSec) || 0);
-  if (Number.isFinite(dur) && dur > 0) t = Math.min(dur, t);
-  if (player.transcode) { restartTranscodeAt(t); return; }
-  if (player.transcodeAvailable && player.current) { restartTranscodeAt(t); return; }
+  t = Math.min(dur, t);
+  if (player.transcode) { restartTranscodeAt(t, { userSeek: true }); return; }
+  if (player.transcodeAvailable && player.current) { restartTranscodeAt(t, { userSeek: true }); return; }
   video.currentTime = t;
 }
 
-async function restartTranscodeAt(absSec) {
+async function restartTranscodeAt(absSec, opts = {}) {
   const link = player.current;
   if (!link) return;
   const offset = Math.max(0, Math.floor(Number(absSec) || 0));
+  const userSeek = !!opts.userSeek;
   setPlayerLoading(true);
   if (offset > 0) {
     // A seek restart on a non-Range origin re-decodes from the start — the first frame can be
@@ -2716,7 +2736,10 @@ async function restartTranscodeAt(absSec) {
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
-  if (offset > 0) { player.lastSeekAt = Date.now(); player.seekErrorToastShown = false; }
+  // Only a user-initiated seek re-arms the seek-error window and the once-per-seek
+  // toast. Error-recovery restarts and same-position restarts must NOT — those
+  // are exactly what kept re-toasting and re-entering the recovery loop.
+  if (userSeek && offset > 0) { player.lastSeekAt = Date.now(); player.seekErrorToastShown = false; }
   applyMediaCrossOrigin(url);
   renderAudioTrackButton();
   video.removeAttribute('src');
@@ -2922,6 +2945,13 @@ async function tryRedirectToBetterSource(failedProvider, detailUrl, resumeMs) {
 
 async function handleFatalPlayback() {
   if ($('#player-overlay').hidden || player.failureHandled) return;
+  if (player.provider === 'local') {
+    // A local file that won't demux: stay honest, bail out, keep the download.
+    player.failureHandled = true;
+    toast('The downloaded file isn’t playable yet — let the download finish and try again.', 'error');
+    await closePlayer();
+    return;
+  }
   player.failureHandled = true;
   // Capture the position before closePlayer() tears the <video> down — the
   // fallback source re-reads progress under a DIFFERENT provider key, so
@@ -2953,6 +2983,58 @@ async function handleFatalPlayback() {
   }).catch(() => { toast('This stream failed on every source — choose a source.', 'error', 6000); });
 }
 
+/**
+ * Play a file from the local disk through the loopback proxy (…/local?p=…&t=…).
+ * Used by the Downloads screen so a still-running fMP4 remux can be watched
+ * while it is being written — no provider pipeline, no library progress, no
+ * source hopping; just the player overlay bound to the growing file.
+ */
+async function openLocalMedia(url, { title, subtitle } = {}) {
+  // Bring down any in-flight player session first (mirrors what opening a new
+  // stream from any entry point does).
+  if (!$('#player-overlay').hidden || pipActiveNow()) await closePlayer();
+  if (player.hls) { try { player.hls.destroy(); } catch { /* ignore */ } player.hls = null; }
+  if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+  $$('track', video).forEach((t) => t.remove());
+  player.provider = 'local';
+  player.detailUrl = null;
+  player.data = null;
+  player.episode = null;
+  player.episodeList = [];
+  player.skipSegments = [];
+  player.skippedSkipSegments = new Set();
+  player.activeSkipSegment = null;
+  player.failureHandled = true; // never source-hop a local file
+  player.links = [];
+  player.subtitles = [];
+  player.title = title || 'Download';
+  player.subtitle = subtitle || '';
+  player.entry = null;
+  player.progressKey = null;
+  player.current = null;
+  player.transcode = null;
+  player.transcodeAvailable = false;
+  player.reEncodeVideo = false;
+  player.audioIndex = 0;
+  player.sources = [];
+  player.lastSeekAt = 0;
+  player.seekRecoveryUsed = false;
+  player.seekErrorToastShown = false;
+  $('#pc-skip').hidden = true;
+  $('#player-title').textContent = player.title;
+  $('#player-subtitle').textContent = player.subtitle;
+  $('#pc-engine').textContent = 'Local file';
+  $('#player-source-count').textContent = '';
+  $('#player-panel-toggle').hidden = true;
+  $('#player-panel').hidden = true;
+  $('#pc-download').title = 'Download this stream';
+  $('#player-overlay').hidden = false;
+  video.src = url;
+  video.play().catch(() => { /* the play listener arms the watchdog; a rejection just leaves pause */ });
+  setPlayIcon(true);
+  pokeHud();
+}
+
 function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources }) {
   player.provider = provider;
   player.detailUrl = detailUrl;
@@ -2968,6 +3050,7 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   player.subtitles = subtitles;
   player.title = title || '';
   player.subtitle = subtitle || '';
+  player.entry = entry || null;
   player.progressKey = episode
     ? `${provider}:${detailUrl}::${episode.season ?? 1}::${episode.episode ?? 0}`
     : `${provider}:${detailUrl}`;
@@ -3183,7 +3266,10 @@ function scrobbleCurrent() {
   const secretSet = s.secretSet || {};
   if (!secretSet.traktClientId || !secretSet.traktClientSecret) return; // credentials never leave the main process
   const ep = player.episode;
-  api.trakt.scrobble({ title: player.title, season: ep ? ep.season ?? 1 : undefined, episode: ep ? ep.episode ?? undefined : undefined })
+  const entry = player.entry || {};
+  const year = Number(entry.year) || undefined;
+  const mediaType = ep ? 'tv' : (/movie/i.test(String(entry.type || '')) ? 'movie' : undefined);
+  api.trakt.scrobble({ title: player.title, season: ep ? ep.season ?? 1 : undefined, episode: ep ? ep.episode ?? undefined : undefined, year, mediaType })
     .then((res) => {
       if (res && res.scrobbled) toast(`Scrobbled to Trakt · ${(res.resolved && res.resolved.name) || player.title}`, 'success', 2600);
     })
@@ -3201,7 +3287,7 @@ function renderPlayerSources() {
     const kind = link.isM3u8 ? 'HLS' : link.isDash ? 'DASH' : (link.type || 'VIDEO');
     btn.innerHTML = `<span class="link-kind ${link.isM3u8 ? 'm3u8' : ''}">${escapeHtml(String(kind))}</span>`
       + `<span style="min-width:0"><strong>${escapeHtml(link.name || `Source ${i + 1}`)}</strong><small>${escapeHtml(link.source || '')}${link.quality ? ` · ${link.quality}p` : ''}</small></span>`;
-    btn.onclick = () => attachSource(link);
+    btn.onclick = () => { player.seekRecoveryUsed = false; attachSource(link); };
     list.appendChild(btn);
   });
   const subList = $('#player-subs-list');
@@ -3427,11 +3513,35 @@ async function vttTextFor(sub) {
   return toWebVtt(raw);
 }
 
+const MAX_SUBTITLE_BYTES = 10 * 1024 * 1024; // real .srt/.vtt files are << 1 MB
 async function fetchSubtitleText(url, headers) {
   const src = await mediaUrl(url, headers || undefined);
   const res = await fetch(src);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  // Bounded read — a "subtitle" link pointing at a huge file must not eat renderer memory.
+  if (res.body && res.body.getReader) {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_SUBTITLE_BYTES) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new Error('That subtitle file is too large (>10 MB)');
+      }
+      chunks.push(value);
+    }
+    return new TextDecoder().decode(chunks.length === 1 ? chunks[0] : concatBytes(chunks, total));
+  }
   return res.text();
+}
+function concatBytes(chunks, total) {
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+  return out;
 }
 function appendSubtitleTrack(src, sub, { silent = false } = {}) {
   const track = document.createElement('track');
@@ -3669,6 +3779,7 @@ function openSubtitleSearchModal() {
 
 async function attachSource(link) {
   if (!link) return;
+  const isNewSource = link !== player.current;
   setPlayerLoading(true);
   armStallWatchdog();
   player.current = link;
@@ -3683,8 +3794,7 @@ async function attachSource(link) {
   player.audioTracks = [];
   player.audioIndex = 0;
   player.reEncodeVideo = false;
-  player.transcodeAutoTried = false;
-  player.seekRecoveryUsed = false;
+  if (isNewSource) { player.transcodeAutoTried = false; player.seekRecoveryUsed = false; }
   player.transcodeAvailable = false;
   hideAudioMenu();
   renderAudioTrackButton();
@@ -3853,6 +3963,8 @@ $('#pc-fullscreen').addEventListener('click', () => {
    the stream is torn down when the PiP window itself closes. */
 let pipWindow = null;      // Document PiP window while open (null for the element-PiP fallback)
 let pipEls = null;         // HUD element refs inside the PiP document
+let pipUserClosed = false; // true when the user explicitly closes PiP (✕ button, Escape, pc-pip toggle)
+let pipRaiseAt = 0;        // epoch ms of the last “Back to app” raise — a PiP death right after it is a focus kill
 const docPipSupported = !!(window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function');
 const elemPipSupported = !!(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
 const pipBtn = $('#pc-pip');
@@ -3928,18 +4040,22 @@ function buildPipHud(doc) {
     // the main process raises the app window since window.focus() from inside the PiP
     // document would focus the PiP window itself. Closing the player this way arms
     // pipHold — tearing down happens when the PiP window closes.
-    try { api.window.focusApp?.(); } catch { /* best effort */ }
-    document.exitFullscreen?.().catch(() => {});
-    $('#player-overlay').hidden = true;
+    pipRaiseAt = Date.now();
     player.pipHold = true;
+    $('#player-overlay').hidden = true;
+    try {
+      const raised = api.window.focusApp?.();
+      if (raised && typeof raised.catch === 'function') raised.catch(() => { /* best effort */ });
+    } catch { /* best effort */ }
     toast('Still playing in Picture in Picture — close the floating player to stop.', 'info');
   });
   closeBtn.addEventListener('click', () => {
     // Explicit close: returns the element to the overlay (or ends playback if the
     // overlay was already closed while PiP was holding the media).
+    pipUserClosed = true;
     const w = pipWindow; if (w) w.close();
   });
-  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); if (pipWindow) pipWindow.close(); } });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); pipUserClosed = true; if (pipWindow) pipWindow.close(); } });
   return { playBtn, time, seek, top };
 }
 async function openDocumentPip() {
@@ -3947,20 +4063,36 @@ async function openDocumentPip() {
   pipWindow = pip;
   pipEls = buildPipHud(pip.document);
   pip.addEventListener('pagehide', () => {
+    // A PiP death in the wake of a “Back to app” raise is the browser/OS killing the
+    // floating window, not the user asking to stop — bring the media back into the
+    // player instead of losing the stream.
+    const focusKill = !pipUserClosed && pipRaiseAt > 0 && (Date.now() - pipRaiseAt) < 5000;
+    pipRaiseAt = 0;
+    pipUserClosed = false;
     restoreVideoFromPip();
     pipWindow = null;
     pipEls = null;
     syncPip(false);
-    // The overlay was closed while PiP kept the media alive — PiP closing ends playback.
-    if (player.pipHold) { player.pipHold = false; teardownPlayerMedia(); }
+    // The overlay was closed while PiP kept the media alive — PiP closing ends playback
+    // (explicit ✕/Escape only); an unexpected kill lands the user back in the player.
+    if (player.pipHold) {
+      player.pipHold = false;
+      if (focusKill) {
+        const overlay = $('#player-overlay');
+        if (overlay) overlay.hidden = false;
+        toast('Back in the player.', 'info');
+      } else {
+        teardownPlayerMedia();
+      }
+    }
   });
   syncPip(true);
   updatePipHud();
 }
 async function togglePip() {
   try {
-    if (pipWindow) { pipWindow.close(); return; }
-    if (document.pictureInPictureElement === video) { await document.exitPictureInPicture(); return; }
+    if (pipWindow) { pipUserClosed = true; pipWindow.close(); return; }
+    if (document.pictureInPictureElement === video) { pipUserClosed = true; await document.exitPictureInPicture(); return; }
     if (docPipSupported) {
       try { await openDocumentPip(); return; } catch (err) { console.warn('[pip] document PiP failed — falling back to element PiP', err); }
     }
@@ -3982,8 +4114,22 @@ if (!docPipSupported && !elemPipSupported) {
 video.addEventListener('enterpictureinpicture', () => syncPip(true));
 video.addEventListener('leavepictureinpicture', () => {
   syncPip(false);
-  // Element-PiP fallback: the overlay was closed while PiP was up — tear down now.
-  if (player.pipHold) { player.pipHold = false; teardownPlayerMedia(); }
+  // Element-PiP fallback: the overlay was closed while PiP was up — explicit close
+  // tears the stream down; an unexpected leave (e.g. fullscreen) lands in the player.
+  if (player.pipHold) {
+    player.pipHold = false;
+    const focusKill = !pipUserClosed && pipRaiseAt > 0 && (Date.now() - pipRaiseAt) < 5000;
+    pipRaiseAt = 0;
+    pipUserClosed = false;
+    if (focusKill) {
+      const overlay = $('#player-overlay');
+      if (overlay) overlay.hidden = false;
+      toast('Back in the player.', 'info');
+    } else {
+      teardownPlayerMedia();
+    }
+  }
+  pipUserClosed = false;
 });
 const SPEED_STEPS = [1, 1.25, 1.5, 2, 0.5];
 let speedIndex = 0;
@@ -4553,9 +4699,11 @@ function openDownloadProgressModal(jobId, displayName) {
     retry.hidden = true;
     const folder = el('button', 'btn btn-ghost', 'Show in folder');
     folder.hidden = true;
+    const play = el('button', 'btn btn-ghost', 'Play');
+    play.hidden = true; // shown once the remux has written a playable fMP4 prefix
     const cancel = el('button', 'btn btn-ghost', 'Cancel download');
     const hide = el('button', 'btn btn-accent', 'Hide');
-    actions.append(retry, folder, cancel, hide);
+    actions.append(retry, folder, play, cancel, hide);
     card.appendChild(actions);
     let off = null;
     const detach = () => { try { if (off) off(); } catch { /* already detached */ } off = null; };
@@ -4572,6 +4720,12 @@ function openDownloadProgressModal(jobId, displayName) {
         // file path rides on the latest job snapshot
         if (current && current.filePath) api.showItemInFolder(current.filePath);
       } catch { /* best effort */ }
+    };
+    play.onclick = () => {
+      const target = current;
+      if (!target) return;
+      close();
+      playDownloadJob(target);
     };
     cancel.onclick = async () => {
       cancel.disabled = true;
@@ -4591,6 +4745,7 @@ function openDownloadProgressModal(jobId, displayName) {
         const job = list.find((j) => j && j.id === jobId);
         if (!job) return;
         current = job;
+        play.hidden = !isDownloadJobPlayable(job);
         if (job.status === 'done') {
           title.textContent = 'Download complete';
           fill.style.width = '100%';
@@ -4598,6 +4753,7 @@ function openDownloadProgressModal(jobId, displayName) {
           label.textContent = size ? `${size} saved` : 'Saved';
           hint.hidden = true;
           cancel.hidden = true; retry.hidden = true; folder.hidden = false;
+          play.hidden = !isDownloadJobPlayable(job);
           hide.textContent = 'Done';
           return;
         }
@@ -4778,7 +4934,31 @@ $('#library-clear').addEventListener('click', async () => {
 
 /* ═══════════ DOWNLOADS screen ═══════════ */
 const downloadRowNodes = new Map(); // job.id → { node, signature, pill, detail, fill }
-function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : ''}`; }
+/** A download is playable in-app when it is finished, or when it is an
+ *  ffmpeg/fMP4 remux that has written at least a few hundred KB — the growing
+ *  .part is a valid fMP4 prefix while the remux is still running. */
+function isDownloadJobPlayable(job) {
+  if (!job || !job.filePath) return false;
+  if (job.status === 'done') return true;
+  if (job.ffmpeg !== true) return false; // pre-sized direct-download .part files are not playable
+  return ['downloading', 'interrupted', 'error', 'cancelled'].includes(job.status)
+    && (job.receivedBytes || 0) > 256 * 1024;
+}
+
+async function playDownloadJob(job) {
+  const target = job.status === 'done' ? job.filePath : `${job.filePath}.part`;
+  let url = null;
+  try { url = await api.localMediaUrl(target); } catch { url = null; }
+  if (!url) {
+    toast(job.status === 'done'
+      ? 'This file is no longer on disk.'
+      : 'Not enough of the file yet — try again in a moment.', 'error');
+    return;
+  }
+  openLocalMedia(url, { title: job.name || 'Download', subtitle: job.status === 'done' ? 'Downloaded file' : 'Playing what’s downloaded so far' });
+}
+
+function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : ''}|${isDownloadJobPlayable(job) ? 'p' : ''}`; }
 function downloadDetailText(job) {
   const parts = [];
   if (job.ffmpeg) parts.push('MP4 remux');
@@ -4898,15 +5078,26 @@ function buildDownloadRow(job) {
       };
       actions.appendChild(retry);
     }
-    const remove = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Remove from list');
-    remove.type = 'button';
-    remove.onclick = async (ev) => { ev.preventDefault(); ev.stopPropagation(); if (remove.disabled) return; remove.disabled = true; try { await api.downloads.remove(job.id, { deleteFile: false }); } catch (err) { toast(`Couldn’t remove: ${(err && err.message) || err}`, 'error'); if (remove.isConnected) remove.disabled = false; } };
-    actions.appendChild(remove);
-    if (job.filePath) {
-      const show = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 8l2-3h5l2 2h9v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>', 'Show in folder');
-      show.onclick = () => api.showItemInFolder(job.filePath);
-      actions.appendChild(show);
-    }
+  }
+  // Play / Remove / Show in folder apply to every status.
+  if (isDownloadJobPlayable(job)) {
+    const playing = job.status === 'downloading';
+    const playBtn = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>', playing ? 'Play what’s downloaded so far' : 'Play');
+    playBtn.type = 'button';
+    playBtn.onclick = (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      playDownloadJob(job);
+    };
+    actions.appendChild(playBtn);
+  }
+  const remove = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M4 7h16M9 7V5h6v2M6.5 7l1 13h9l1-13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>', 'Remove from list');
+  remove.type = 'button';
+  remove.onclick = async (ev) => { ev.preventDefault(); ev.stopPropagation(); if (remove.disabled) return; remove.disabled = true; try { await api.downloads.remove(job.id, { deleteFile: false }); } catch (err) { toast(`Couldn’t remove: ${(err && err.message) || err}`, 'error'); if (remove.isConnected) remove.disabled = false; } };
+  actions.appendChild(remove);
+  if (job.filePath) {
+    const show = iconButton('<svg viewBox="0 0 24 24" width="17" height="17"><path d="M3 8l2-3h5l2 2h9v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>', 'Show in folder');
+    show.onclick = () => api.showItemInFolder(job.filePath);
+    actions.appendChild(show);
   }
   row.appendChild(actions);
   return { node: row, signature: downloadsSignature(job), pill, detail, fill };

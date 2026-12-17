@@ -183,20 +183,21 @@ function traktIds(match) {
  * Best-effort: resolves the title to TMDB ids via the user's TMDB key.
  * Returns { scrobbled: boolean, reason?: string }.
  */
-async function scrobbleStop(state, { title, mediaType, season, episode, runtimeMinutes } = {}) {
+async function scrobbleStop(state, { title, mediaType, season, episode, runtimeMinutes, year } = {}) {
   const tokens = await freshAccessToken(state);
   if (!tokens) return { scrobbled: false, reason: 'not-signed-in' };
   const { clientId } = getCredentials(state);
 
+  const isEpisode = episode != null && Number.isFinite(+episode) && +episode > 0;
+  const hint = mediaType === 'movie' || mediaType === 'tv' ? mediaType : (isEpisode ? 'tv' : undefined);
   let match = null;
   try {
-    match = await tmdb.bestMatch(state, { title });
+    match = await tmdb.bestMatch(state, { title, year, mediaType: hint });
   } catch {
     return { scrobbled: false, reason: 'tmdb-unavailable' };
   }
   if (!match || (!match.imdbId && !match.id)) return { scrobbled: false, reason: 'unresolved-title' };
 
-  const isEpisode = episode != null && Number.isFinite(+episode) && +episode > 0;
   const body = isEpisode
     ? {
         show: { ids: traktIds(match) },

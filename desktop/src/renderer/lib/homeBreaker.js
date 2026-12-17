@@ -19,13 +19,24 @@
   const COOLDOWN_MS = 30 * 60 * 1000;
   const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
+  function sane(value) {
+    // localStorage can hold hand-edited or half-written values — never trust their shape.
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const num = (v) => (Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : 0);
+    return { fails: num(value.fails), lastOk: num(value.lastOk), until: num(value.until) };
+  }
+
   function entry(state, id) {
-    if (!Object.prototype.hasOwnProperty.call(state, id)) state[id] = { fails: 0, lastOk: 0, until: 0 };
+    if (!Object.prototype.hasOwnProperty.call(state, id) || !sane(state[id])) {
+      state[id] = { fails: 0, lastOk: 0, until: 0 };
+    } else {
+      state[id] = sane(state[id]);
+    }
     return state[id];
   }
 
   function has(state, id) {
-    return Object.prototype.hasOwnProperty.call(state, id) ? state[id] : null;
+    return Object.prototype.hasOwnProperty.call(state, id) ? sane(state[id]) : null;
   }
 
   /** True while the provider is cooling down after repeated failures. */
@@ -63,9 +74,10 @@
   /** Forget entries that have been quiet for a week so the stored object stays small. */
   function prune(state, now) {
     for (const id of Object.keys(state)) {
-      const e = state[id];
-      const last = Math.max(e.lastOk || 0, e.until || 0);
-      if (!e || (last && now - last > KEEP_MS)) delete state[id];
+      const e = sane(state[id]);
+      if (!e) { delete state[id]; continue; }
+      const last = Math.max(e.lastOk, e.until);
+      if (!last || now - last > KEEP_MS) delete state[id]; // quiet for a week (or never seen)
     }
     return state;
   }

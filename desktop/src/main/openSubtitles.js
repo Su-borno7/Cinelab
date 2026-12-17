@@ -57,6 +57,26 @@ async function readJson(res) {
 
 /** Read a response body as text with a hard byte cap. Returns null when it exceeds. */
 async function readTextCapped(res, maxBytes) {
+  // Stream with an in-flight cap when the body is a readable stream (production
+  // fetch) — the cheap arrayBuffer() path buffers without limit first.
+  const body = res && res.body;
+  if (body && typeof body.getReader === 'function') {
+    try {
+      const reader = body.getReader();
+      const chunks = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } return null; }
+        chunks.push(Buffer.from(value));
+      }
+      return Buffer.concat(chunks).toString('utf8');
+    } catch {
+      return null;
+    }
+  }
   const buf = Buffer.from(await res.arrayBuffer());
   if (buf.length > maxBytes) return null;
   return buf.toString('utf8');

@@ -17,7 +17,7 @@
 const fs = require('fs');
 const path = require('path');
 const { fetchJson, fetchBuffer } = require('./http');
-const { resolveRepoInput } = require('./repoInput');
+const { resolveRepoInput, isAllowedRepoUrl } = require('./repoInput');
 const { sha256Hex } = require('./store');
 const { compareVersions } = require('./version');
 const { Reachability, isRawHost, applyJsdelivrProxy } = require('./reachability');
@@ -115,6 +115,11 @@ class ExtensionManager {
   }
 
   async fetchRepository(url, { bypassCache = false } = {}) {
+    // Defense in depth: only HTTPS manifests (or loopback HTTP for local dev).
+    // Stored http:// repos from older builds fail closed with a clear message.
+    if (!isAllowedRepoUrl(url)) {
+      throw new Error('Repository must use HTTPS (this one was added over plain HTTP) — remove it and re-add with https://');
+    }
     const now = Date.now();
     const cached = this._repoCache.get(url);
     if (!bypassCache && cached && now - cached.at < REPO_CACHE_TTL_MS) return cached.repo;
@@ -219,6 +224,16 @@ class ExtensionManager {
         removed.push(plugin.id);
       }
     }
+    // Drop any cached plugin lists for this repo — otherwise a re-added repo
+    // serves up-to-15-minute-old manifests as if they were fresh.
+    const cachedRepo = this._repoCache.get(url);
+    if (cachedRepo && cachedRepo.repo && Array.isArray(cachedRepo.repo.pluginLists)) {
+      for (const listUrl of cachedRepo.repo.pluginLists) this._listCache.delete(listUrl);
+    } else {
+      // The repo manifest was not cached, so its list URLs are unknowable —
+      // expire everything (misses refetch in seconds).
+      this._listCache.clear();
+    }
     this._repoCache.delete(url);
     this.onChange('repos');
     return { removed };
@@ -321,6 +336,7 @@ class ExtensionManager {
   async _installResolved(plugin, repoUrl, { notify = true } = {}) {
     const downloadUrl = assertHttpsUrl(plugin.url, 'plugin');
     const repo = this.state.repoList().find((r) => r.url === repoUrl);
+    const prev = this.state.pluginGet(plugin.internalName);
     const filePath = this._pluginPath(repoUrl, plugin.internalName);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
 
@@ -352,7 +368,8 @@ class ExtensionManager {
       filePath,
       fileSize: buffer.length,
       sha256: sha256Hex(buffer),
-      enabled: true,
+      // Updates/reinstalls must not re-enable a plugin the user turned off.
+      enabled: prev ? prev.enabled !== false : true,
       installedAt: Date.now(),
     };
     this.state.pluginSet(record);
@@ -418,7 +435,7 @@ class ExtensionManager {
     const latest = plugins.find((p) => p.internalName === plugin.internalName);
     if (!latest) throw new Error(`${plugin.name} no longer exists in its repository`);
     if (compareVersions(latest.version, plugin.version) <= 0) return { updated: false, plugin };
-    const installed = await this.install(latest, plugin.repoUrl); // keeps enabled=true, overwrites record
+    const installed = await this.install(latest, plugin.repoUrl); // keeps the plugin's enabled state, overwrites the record otherwise
     return { updated: true, plugin: installed };
   }
 

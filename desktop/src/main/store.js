@@ -74,6 +74,19 @@ function isUnsafeKey(key) {
   return key === '__proto__' || key === 'prototype' || key === 'constructor';
 }
 
+/** Copy a value as plain objects with dangerous keys dropped at every depth (untrusted JSON). */
+function plainDeepCopy(value, depth = 0) {
+  if (value === null || typeof value !== 'object') return value;
+  if (depth > 24) return null; // absurd nesting — never deep-copy attacker payloads forever
+  if (Array.isArray(value)) return value.map((item) => plainDeepCopy(item, depth + 1));
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (isUnsafeKey(k)) continue;
+    Object.defineProperty(out, k, { value: plainDeepCopy(v, depth + 1), enumerable: true, writable: true, configurable: true });
+  }
+  return out;
+}
+
 const LIST_NAME_MAX = 60;
 const LIST_ID_MAX = 80;
 const LISTS_PER_ENTRY_MAX = 100;
@@ -230,9 +243,12 @@ class AppState {
   libraryUpsert(entry) {
     const key = entry && entry.key;
     if (!key || isUnsafeKey(key)) return null; // prototype-safe: refuse, never assign
-    const prev = this.library.data[key] || {};
-    const lastTouched = entry && Number.isFinite(entry.lastTouched) ? entry.lastTouched : Date.now();
-    this.library.data[key] = Object.assign(prev, entry, { lastTouched });
+    // Deep-copy only safe keys — a payload carrying own "__proto__"/"constructor"
+    // properties (at any depth) would otherwise re-prototype the stored entry.
+    const clean = plainDeepCopy(entry);
+    const prev = plainDeepCopy(this.library.data[key] || {});
+    const lastTouched = Number.isFinite(clean.lastTouched) ? clean.lastTouched : Date.now();
+    this.library.data[key] = Object.assign({}, prev, clean, { lastTouched });
     this.library.save();
     return this.library.data[key];
   }

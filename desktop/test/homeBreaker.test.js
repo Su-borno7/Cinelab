@@ -65,3 +65,19 @@ test('breaker state round-trips through JSON (localStorage payload)', () => {
   assert.equal(B.shouldSkip(revived, 'p2', NOW + 2), true);
   assert.equal(state.p2.until, NOW + 1 + B.COOLDOWN_MS);
 });
+
+test('corrupt entries left in localStorage are sanitised instead of crashing', () => {
+  const state = {
+    junk: null,
+    weird: 'nope',
+    arr: [1, 2],
+    ok: { fails: '3', lastOk: '0', until: '0' }, // numeric strings are coerced, never trusted blindly
+  };
+  assert.equal(B.shouldSkip(state, 'junk', NOW), false);
+  assert.doesNotThrow(() => B.recordFailure(state, 'junk', NOW));
+  assert.equal(state.junk.fails, 1);
+  assert.doesNotThrow(() => B.recordFailure(state, 'ok', NOW));
+  assert.equal(state.ok.fails, 4);
+  assert.doesNotThrow(() => B.order([{ id: 'ok' }], state, (p) => p.id));
+  assert.doesNotThrow(() => B.prune(state, NOW));
+});

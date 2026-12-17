@@ -123,3 +123,27 @@ test('a store file crafted with own __proto__ JSON parses inertly', () => {
   assert.equal(state.libraryGet('__proto__'), null, 'unsafe key is dropped at load, not merely ignored at read');
   assert.deepEqual(Object.keys(state.library.data), ['keep']);
 });
+
+test('libraryUpsert strips prototype-polluting keys from the payload', () => {
+  const state = tempState();
+  const payload = JSON.parse('{"key":"anime:1","title":"Title","__proto__":{"polluted":"yes"},"constructor":"x","prototype":"y"}');
+  state.libraryUpsert(payload);
+  const entry = state.libraryGet('anime:1');
+  assert.equal(entry.title, 'Title');
+  assert.equal(Object.prototype.hasOwnProperty.call(entry, '__proto__'), false);
+  assert.equal({}.polluted, undefined, 'global prototype must stay clean');
+  // nested payloads too
+  state.libraryUpsert(JSON.parse('{"key":"anime:9","nested":{"__proto__":{"polluted":"yes"},"ok":1},"list":[{"constructor":{"x":1},"keep":true}]}'));
+  const nested = state.libraryGet('anime:9');
+  assert.equal(nested.nested.ok, 1);
+  assert.equal(Object.prototype.hasOwnProperty.call(nested.nested, '__proto__'), false);
+  assert.equal(nested.list[0].keep, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(nested.list[0], 'constructor'), false);
+  assert.equal({}.polluted, undefined);
+  // A pre-existing polluted-ish record gets sanitised on the next write too
+  state.library.data['anime:2'] = JSON.parse('{"key":"anime:2","__proto__":{"polluted":"yes"}}');
+  state.libraryUpsert({ key: 'anime:2', title: 'New' });
+  const healed = state.libraryGet('anime:2');
+  assert.equal(healed.title, 'New');
+  assert.equal(Object.getPrototypeOf(healed), Object.prototype, 'stored entry must be a plain object');
+});

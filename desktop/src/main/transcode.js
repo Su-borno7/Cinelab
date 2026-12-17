@@ -116,6 +116,10 @@ function buildRemuxArgs({ url, headers, outPath } = {}) {
   args.push('-i', String(url));
   args.push('-map', '0:v?', '-map', '0:a?', '-map', '0:s?');
   args.push('-c', 'copy', '-c:s', 'mov_text');
+  // Fragmented MP4 with an empty moov up front: the .part file is a VALID,
+  // seekable fMP4 prefix at every instant of the remux — that is what makes
+  // “play while downloading” possible for HLS/DASH downloads in-app.
+  args.push('-movflags', 'frag_keyframe+empty_moov+default_base_moof');
   args.push('-progress', 'pipe:1'); // machine-readable out_time_us on stdout (output option)
   args.push('-f', 'mp4', String(outPath));
   return args;
