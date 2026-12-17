@@ -3,6 +3,31 @@
   Branch history desktop-only, from the JVM bridge to 384deac (2026-12-17)
 ================================================================================
 
+UNRELEASED — External subtitles & OpenSubtitles search in the player (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] The player's Sources & subtitles panel now always shows a Subtitles section with
+    three external options, even when the provider ships no subtitle tracks:
+    • FILE — pick a .srt/.vtt/.ass file from disk (main-process dialog, 5 MB cap;
+      parsed and attached as WebVTT)
+    • URL — attach a direct link to a .srt/.vtt/.ass file (http/https only)
+    • OS — search OpenSubtitles.com from inside the player: title prefilled, with
+      optional season/episode and language filters (comma-separated ISO 639-1),
+      most-downloaded first; one click downloads and attaches the subtitle. Uses the
+      account's daily download quota (406/429 surface the API's own message).
+[+] Downloaded or loaded external subtitles are listed with an ✕ to remove them;
+    removal detaches the track and clears it if it was active. External subs are
+    session-only (never written to settings or library).
+[+] The OpenSubtitles API key is a personal credential: stored as a sensitive setting
+    (stripped from settings:get like the TMDB/Trakt keys; set it in Settings → Explore
+    & tracking). Free Consumers API key from opensubtitles.com/en/consumers.
+[+] Subtitle pipeline unified: URL subs are fetched via the media proxy as before;
+    text-based subs (file/OpenSubtitles) are converted with the same SRT/ASS → WebVTT
+    converter; track re-attach after player rebuilds handles both; object URLs are
+    revoked on removal.
+[i] In-player attach is the only consumer — no auto-download, no scraping; the OS
+    search only queries opensubtitles.com when the user asks.
+[i] Windows self-update note: this ships only in the next desktop release.
+
 UNRELEASED — Instant update pop-up on launch (desktop) (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [-] Bug: the app never showed an update prompt at startup, even when a new desktop

@@ -1,0 +1,125 @@
+'use strict';
+/**
+ * OpenSubtitles client tests — all network access is injected.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+
+const { search, download, sanitizeLangs, API_BASE } = require('../src/main/openSubtitles');
+
+const toAb = (buf) => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+const okJson = (body) => { const b = Buffer.from(JSON.stringify(body)); return { ok: true, status: 200, json: async () => body, arrayBuffer: async () => toAb(b) }; };
+const errJson = (status, body) => { const b = Buffer.from(JSON.stringify(body || {})); return { ok: false, status, json: async () => body, arrayBuffer: async () => toAb(b) }; };
+const okText = (text) => { const b = Buffer.from(text, 'utf8'); return { ok: true, status: 200, json: async () => { throw new Error('not json'); }, arrayBuffer: async () => toAb(b) }; };
+
+const subRow = (fileId, over = {}) => ({
+  id: String(fileId),
+  attributes: {
+    language: 'en',
+    release: 'Movie.2024.WEBRip.x264',
+    download_count: 1234,
+    ratings: 8.5,
+    hearing_impaired: false,
+    upload_date: '2024-01-01',
+    uploader: { name: 'somebody' },
+    files: [{ file_id: fileId, file_name: 'movie.srt' }],
+    ...over,
+  },
+});
+
+test('sanitizeLangs: normalizes case, dedupes garbage, caps at 4 and falls back to en', () => {
+  assert.equal(sanitizeLangs('EN, BN'), 'en,bn');
+  assert.equal(sanitizeLangs('en;drop,table--,fr'), 'fr'); // strict: 'endrop' is not an ISO code
+  assert.equal(sanitizeLangs('pt-BR, EN'), 'pt-br,en');
+  assert.equal(sanitizeLangs(''), 'en');
+  assert.equal(sanitizeLangs('aa,bb,cc,dd,ee'), 'aa,bb,cc,dd');
+  assert.equal(sanitizeLangs('!!!'), 'en');
+});
+
+test('search: hits the API with key + params and normalizes results', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, headers: init.headers });
+    return okJson({ total_count: 1, data: [subRow(42)] });
+  };
+  const res = await search({ apiKey: 'key-1', query: 'Moonrise Kingdom', season: '1', episode: '2', languages: 'en', fetchImpl, userAgent: 'Cinelab/test' });
+  assert.equal(res.status, 'ok');
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].fileId, 42);
+  assert.equal(res.results[0].release, 'Movie.2024.WEBRip.x264');
+  assert.equal(res.results[0].downloads, 1234);
+  assert.equal(res.results[0].rating, 8.5);
+  assert.equal(res.results[0].uploader, 'somebody');
+  const { url, headers } = calls[0];
+  assert.ok(url.startsWith(`${API_BASE}/subtitles?`));
+  assert.match(url, /query=Moonrise(%20|\+)Kingdom/);
+  assert.match(url, /season_number=1/);
+  assert.match(url, /episode_number=2/);
+  assert.match(url, /languages=en/);
+  assert.match(url, /order_by=download_count/);
+  assert.equal(headers['Api-Key'], 'key-1');
+  assert.match(headers['User-Agent'], /Cinelab/);
+});
+
+test('search: skips rows without a file id, caps results at 30', async () => {
+  const rows = Array.from({ length: 35 }, (_, i) => subRow(i + 1));
+  rows[0] = { id: 'x', attributes: { language: 'en', release: 'NoFiles', files: [] } };
+  const fetchImpl = async () => okJson({ total_count: 35, data: rows });
+  const res = await search({ apiKey: 'k', query: 'test', fetchImpl });
+  assert.equal(res.results.length, 30);
+  assert.equal(res.results.some((r) => r.release === 'NoFiles'), false);
+});
+
+test('search: 401/403 maps to a key problem, 429 to rate limit, 500 to service', async () => {
+  const cases = [[401, /API key/i], [403, /API key/i], [429, /rate limit/i], [500, /having a moment/i]];
+  for (const [code, rx] of cases) {
+    const fetchImpl = async () => errJson(code, { message: '' });
+    await assert.rejects(() => search({ apiKey: 'k', query: 'test', fetchImpl }), rx);
+  }
+});
+
+test('search: refuses to run without an API key or too-short query', async () => {
+  await assert.rejects(() => search({ apiKey: '', query: 'test' }), /No OpenSubtitles API key/);
+  await assert.rejects(() => search({ apiKey: 'k', query: 'a' }), /title/);
+});
+
+test('download: POSTs file_id then fetches the temporary link and returns the text', async () => {
+  const calls = [];
+  const srt = '1\n00:00:01,000 --> 00:00:04,000\nHello\n';
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, init });
+    if (url === `${API_BASE}/download`) {
+      assert.equal(init.method, 'POST');
+      assert.deepEqual(JSON.parse(init.body), { file_id: 42, sub_format: 'srt' });
+      return okJson({ link: 'https://files.example.com/sub/42.srt', file_name: 'sub42.srt', remaining: 18 });
+    }
+    if (url === 'https://files.example.com/sub/42.srt') return okText(srt);
+    throw new Error(`unexpected fetch: ${url}`);
+  };
+  const res = await download({ apiKey: 'k', fileId: 42, fetchImpl });
+  assert.equal(res.status, 'ok');
+  assert.equal(res.fileName, 'sub42.srt');
+  assert.equal(res.text, srt);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].init.headers['Api-Key'], 'k');
+});
+
+test('download: quota exhausted (406) surfaces the API message', async () => {
+  const fetchImpl = async () => errJson(406, { message: 'Download limit for anonymous users reached.' });
+  await assert.rejects(() => download({ apiKey: 'k', fileId: 42, fetchImpl }), /quota/i);
+});
+
+test('download: refuses oversized subtitle files', async () => {
+  const fetchImpl = async (url) => {
+    if (url === `${API_BASE}/download`) return okJson({ link: 'https://files.example.com/big.srt' });
+    return okText('x'.repeat(6 * 1024 * 1024));
+  };
+  await assert.rejects(() => download({ apiKey: 'k', fileId: 42, fetchImpl }), /too large/i);
+});
+
+test('download: rejects invalid file ids before any network call', async () => {
+  let called = 0;
+  const fetchImpl = async () => { called += 1; return okJson({}); };
+  await assert.rejects(() => download({ apiKey: 'k', fileId: 'nope', fetchImpl }), /Invalid subtitle file id/);
+  assert.equal(called, 0);
+});

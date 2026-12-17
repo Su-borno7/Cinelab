@@ -18,6 +18,7 @@ const { DownloadManager } = require('./downloads');
 const { SourceHealthStore } = require('./sourceHealthStore');
 const updateCheck = require('./updateCheck');
 const { createAutoUpdater, RELEASES_URL } = require('./autoupdate');
+const openSubtitles = require('./openSubtitles');
 const transcodeUtil = require('./transcode');
 const { Reachability } = require('./reachability');
 const backupImport = require('./backupImport');
@@ -350,6 +351,54 @@ function registerIpc() {
       url: (lastManualUpdate && lastManualUpdate.url) || RELEASES_URL,
       canSelfUpdate: !!autoState,
     };
+  });
+
+  // --- subtitles: external file picker + OpenSubtitles search/download -------
+  ipcMain.handle('subtitle:pickFile', async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Choose a subtitle file',
+      filters: [
+        { name: 'Subtitle files', extensions: ['srt', 'vtt', 'ass', 'ssa'] },
+        { name: 'All files', extensions: ['*'] },
+      ],
+      properties: ['openFile'],
+    });
+    if (result.canceled || !result.filePaths || !result.filePaths[0]) return null;
+    const filePath = result.filePaths[0];
+    const stat = fs.statSync(filePath); // throws on unreadable path → invoke rejects → renderer toasts
+    if (stat.size > openSubtitles.MAX_TEXT_BYTES) throw new Error('That file is too large to be a subtitle.');
+    return { name: path.basename(filePath), text: fs.readFileSync(filePath, 'utf8') };
+  });
+
+  ipcMain.handle('opensubtitles:search', async (_event, params) => {
+    try {
+      const key = state.getSettings().openSubtitlesApiKey;
+      const result = await openSubtitles.search({
+        apiKey: key,
+        query: params && params.query,
+        season: params && params.season,
+        episode: params && params.episode,
+        year: params && params.year,
+        languages: params && params.languages,
+        userAgent: `Cinelab/${app.getVersion()}`,
+      });
+      return result;
+    } catch (err) {
+      return { status: 'error', message: (err && err.message) || String(err) };
+    }
+  });
+
+  ipcMain.handle('opensubtitles:download', async (_event, params) => {
+    try {
+      const key = state.getSettings().openSubtitlesApiKey;
+      return await openSubtitles.download({
+        apiKey: key,
+        fileId: params && params.fileId,
+        userAgent: `Cinelab/${app.getVersion()}`,
+      });
+    } catch (err) {
+      return { status: 'error', message: (err && err.message) || String(err) };
+    }
   });
 
   ipcMain.handle('updates:skip', (_event, version) => {

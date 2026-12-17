@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null, secretSet = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -44,6 +44,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
     downloadDir: '/tmp/cinelab-downloads', language: 'en', reduceMotion: false,
     subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: false,
+    secretSet: secretSet || {},
   };
   const homeItem = (n) => ({
     name: `Item ${n}`, url: `https://example.com/item-${n}`, type: 'Movie',
@@ -83,6 +84,9 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     updatesInstall: async () => { calls.updatesInstall = (calls.updatesInstall || 0) + 1; return true; },
     updatesSkip: async (version) => { calls.skippedUpdate = version; return true; },
     updatesGetState: async () => updateState, // tests can seed pending update state to exercise the startup pull
+    subtitlePickFile: async () => null, // tests override to simulate the file dialog
+    openSubtitlesSearch: async () => ({ status: 'no-key' }),
+    openSubtitlesDownload: async () => ({ status: 'error', message: 'not stubbed' }),
     showItemInFolder: async () => {},
     openPath: async () => '',
     pickDownloadDir: async () => '/tmp/cinelab-downloads',
@@ -319,6 +323,12 @@ async function boot(opts) {
   createdWindows.push(window);
   if (storedScope !== undefined) {
     window.localStorage.setItem('cinelab.search.scope', JSON.stringify(storedScope));
+  }
+  // jsdom has no object-URL support; Electron/Chromium does. Shim the two calls the subtitle pipeline uses.
+  if (typeof window.URL.createObjectURL !== 'function') {
+    let blobId = 0;
+    window.URL.createObjectURL = () => `blob:fake-${(blobId += 1)}`;
+    window.URL.revokeObjectURL = () => {};
   }
   window.HTMLMediaElement.prototype.play = function play() { return Promise.resolve(); };
   window.HTMLMediaElement.prototype.pause = function pause() {};
@@ -1743,4 +1753,112 @@ test('detail screen: Lists button toggles an existing collection membership off 
   await flush();
   entry = (await fake.api.library.list()).find((e) => e.provider === 'fakeprovider');
   assert.equal(entry.lists, undefined, 'membership removed again');
+});
+
+test('player panel always offers external subtitle actions (file, URL, OpenSubtitles)', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  assert.equal(doc.querySelector('#player-subs-head').hidden, false, 'subtitles section is always visible');
+  const labels = [...doc.querySelectorAll('#player-subs-list .source-item strong')].map((n) => n.textContent.trim());
+  assert.ok(labels.includes('From file…'), 'file option present');
+  assert.ok(labels.includes('From URL…'), 'URL option present');
+  assert.ok(labels.includes('Search OpenSubtitles…'), 'OpenSubtitles option present');
+  assert.ok(labels.includes('en'), 'provider subtitle still listed');
+});
+
+test('external subtitle from file attaches, lists with a remove button, and removes cleanly', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const srt = '1\n00:00:01,000 --> 00:00:04,000\nHello from a file\n';
+  fake.api.subtitlePickFile = async () => ({ name: 'Movie.eng.srt', text: srt });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  assert.ok(fileBtn, 'file row rendered');
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'a track was attached for the file subtitle');
+  const extRow = doc.querySelector('#player-subs-list .sub-external-row');
+  assert.ok(extRow, 'external subtitle listed with its own row');
+  assert.match(extRow.textContent, /Movie\.eng/);
+  const remove = extRow.querySelector('.sub-remove');
+  assert.ok(remove, 'remove button present');
+  remove.click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'file subtitle track removed');
+  assert.equal(doc.querySelector('#player-subs-list .sub-external-row'), null, 'external row gone after removal');
+});
+
+test('OpenSubtitles: without an API key the modal points the user at Settings', async () => {
+  const { window } = await boot(); // default fake settings carry no openSubtitlesApiKey
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const osBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /Search OpenSubtitles/.test(b.textContent));
+  osBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'modal opened');
+  assert.match(modal.textContent, /API key/);
+  const openSettings = [...modal.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Open Settings');
+  assert.ok(openSettings, 'settings shortcut offered');
+});
+
+test('OpenSubtitles: search results download and attach the subtitle', async () => {
+  const { window, fake } = await boot({ secretSet: { openSubtitlesApiKey: true } });
+  const doc = window.document;
+  const srt = '1\n00:00:01,000 --> 00:00:04,000\nHello from OpenSubtitles\n';
+  fake.api.openSubtitlesSearch = async () => ({
+    status: 'ok',
+    total: 1,
+    results: [{ id: 1, lang: 'en', release: 'Test.Movie.WEB', fileId: 42, fileName: 'test.srt', downloads: 1234, rating: 8, hearingImpaired: false, uploader: 'tester' }],
+  });
+  fake.api.openSubtitlesDownload = async ({ fileId }) => {
+    assert.equal(fileId, 42);
+    return { status: 'ok', fileName: 'test.srt', text: srt };
+  };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const osBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /Search OpenSubtitles/.test(b.textContent));
+  osBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'search modal opened');
+  const searchBtn = [...modal.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Search');
+  searchBtn.click();
+  await flush();
+  await flush();
+  const row = modal.querySelector('.os-row');
+  assert.ok(row, 'one result rendered');
+  assert.match(row.textContent, /Test\.Movie\.WEB/);
+  row.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'modal closed after attach');
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'downloaded subtitle attached');
+  const extRow = doc.querySelector('#player-subs-list .sub-external-row');
+  assert.ok(extRow, 'downloaded subtitle listed as external');
+  assert.match(extRow.textContent, /test/);
 });

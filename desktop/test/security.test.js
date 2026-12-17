@@ -22,6 +22,7 @@ test('settings:get payload (toPublicSettings) contains no personal credentials',
     animeSkipClientId: 'skip-secret',
     traktClientId: 'trakt-id',
     traktClientSecret: 'trakt-secret',
+    openSubtitlesApiKey: 'os-secret',
     theme: 'noir',
   });
   const pub = toPublicSettings(state.getSettings());
@@ -29,7 +30,8 @@ test('settings:get payload (toPublicSettings) contains no personal credentials',
   assert.equal(pub.animeSkipClientId, undefined);
   assert.equal(pub.traktClientId, undefined);
   assert.equal(pub.traktClientSecret, undefined);
-  assert.deepEqual({ ...pub.secretSet }, { tmdbApiKey: true, animeSkipClientId: true, traktClientId: true, traktClientSecret: true });
+  assert.equal(pub.openSubtitlesApiKey, undefined);
+  assert.deepEqual({ ...pub.secretSet }, { tmdbApiKey: true, animeSkipClientId: true, traktClientId: true, traktClientSecret: true, openSubtitlesApiKey: true });
   assert.equal(pub.theme, 'noir', 'non-sensitive settings survive');
 });
 
@@ -38,6 +40,7 @@ test('toPublicSettings marks unset secrets as not-set', () => {
   const pub = toPublicSettings(state.getSettings());
   assert.equal(pub.secretSet.tmdbApiKey, false);
   assert.equal(pub.secretSet.traktClientSecret, false);
+  assert.equal(pub.secretSet.openSubtitlesApiKey, false);
 });
 
 test('setSettings accepts only known keys and drops unknown/prototype keys', () => {

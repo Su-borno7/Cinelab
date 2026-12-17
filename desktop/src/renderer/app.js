@@ -2984,13 +2984,46 @@ function renderPlayerSources() {
   const subList = $('#player-subs-list');
   subList.innerHTML = '';
   const subs = currentSubtitles();
-  $('#player-subs-head').hidden = subs.length === 0;
+  // The subtitles section is always offered — external actions live here even
+  // when the provider ships none.
+  $('#player-subs-head').hidden = false;
   for (const sub of subs) {
     const btn = el('button', 'source-item');
-    btn.innerHTML = `<span class="link-kind">CC</span><span style="min-width:0"><strong>${escapeHtml(sub.lang || 'Subtitle')}</strong><small>${escapeHtml(sub.url || '')}</small></span>`;
+    btn.innerHTML = `<span class="link-kind">CC</span><span style="min-width:0"><strong>${escapeHtml(sub.lang || 'Subtitle')}</strong><small>${escapeHtml(sub.text ? `local/download · ${sub.source || 'external'}` : (sub.url || ''))}</small></span>`;
     btn.onclick = () => attachSubtitle(sub);
-    subList.appendChild(btn);
+    if (sub.external) {
+      const row = el('div', 'sub-external-row');
+      row.appendChild(btn);
+      const remove = el('button', 'sub-remove');
+      remove.innerHTML = `<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+      remove.title = 'Remove this external subtitle';
+      remove.setAttribute('aria-label', 'Remove this external subtitle');
+      remove.onclick = (e) => { e.stopPropagation(); removeExternalSubtitle(sub); };
+      row.appendChild(remove);
+      subList.appendChild(row);
+    } else {
+      subList.appendChild(btn);
+    }
   }
+  // External subtitle actions — always available.
+  const fromFile = el('button', 'source-item');
+  fromFile.innerHTML = '<span class="link-kind ext">FILE</span><span style="min-width:0"><strong>From file…</strong><small>SRT, VTT or ASS from this device</small></span>';
+  fromFile.onclick = async () => {
+    try {
+      const picked = await api.subtitlePickFile();
+      if (!picked) return; // cancelled
+      await registerExternalSubtitle({ name: picked.name, text: picked.text, source: 'file' });
+    } catch (err) {
+      toast(`Could not read that file: ${(err && err.message) || err}`, 'error');
+    }
+  };
+  const fromUrl = el('button', 'source-item');
+  fromUrl.innerHTML = '<span class="link-kind ext">URL</span><span style="min-width:0"><strong>From URL…</strong><small>A direct link to a .srt/.vtt/.ass file</small></span>';
+  fromUrl.onclick = () => openSubtitleUrlModal();
+  const fromOs = el('button', 'source-item');
+  fromOs.innerHTML = '<span class="link-kind ext">OS</span><span style="min-width:0"><strong>Search OpenSubtitles…</strong><small>Download matching subtitles for this title</small></span>';
+  fromOs.onclick = () => openSubtitleSearchModal();
+  subList.append(fromFile, fromUrl, fromOs);
 }
 
 /**
@@ -3161,6 +3194,16 @@ function toWebVtt(text) {
 }
 window.CinelabSubtitle = { toWebVtt, srtToVtt, assToVtt };
 
+let externalSubId = 0;
+
+/** Resolve a subtitle's WebVTT text — either it was created from text (local file /
+ *  OpenSubtitles download) or it needs fetching+converting from a URL. */
+async function vttTextFor(sub) {
+  if (typeof sub.text === 'string' && sub.text.trim()) return toWebVtt(sub.text);
+  const raw = await fetchSubtitleText(sub.url, sub.headers);
+  return toWebVtt(raw);
+}
+
 async function fetchSubtitleText(url, headers) {
   const src = await mediaUrl(url, headers || undefined);
   const res = await fetch(src);
@@ -3170,7 +3213,8 @@ async function fetchSubtitleText(url, headers) {
 function appendSubtitleTrack(src, sub, { silent = false } = {}) {
   const track = document.createElement('track');
   track.kind = 'subtitles';
-  track.label = sub.lang || 'Subtitle';
+  if (sub && sub.id) track.dataset.subId = sub.id;
+  track.label = (sub && sub.lang) || 'Subtitle';
   track.srclang = String(sub.lang || 'und').split(',')[0].slice(0, 5);
   track.src = src;
   track.default = true;
@@ -3188,17 +3232,16 @@ async function syncSubtitleTracks() {
   $$('track', video).forEach((t) => t.remove()); // idempotent: dropping replaced tracks is safe
   const url = sub.url || '';
   try {
-    if (/\.vtt(\?|$)/i.test(url)) {
+    if (!sub.text && /\.vtt(\?|$)/i.test(url)) {
       const src = await mediaUrl(url, sub.headers || undefined);
       if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
       appendSubtitleTrack(src, sub, { silent: true });
       return;
     }
-    const text = await fetchSubtitleText(url, sub.headers);
-    const vtt = toWebVtt(text);
+    const vtt = await vttTextFor(sub);
     if (!vtt) return; // conversion failed — nothing to render, nothing to announce
     const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
-    if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
+    if (player.activeSubtitle !== sub || $('#player-overlay').hidden) { URL.revokeObjectURL(blobUrl); return; } // stale
     appendSubtitleTrack(blobUrl, sub, { silent: true });
   } catch { /* subtitle host unreachable — video still works, cues absent */ }
 }
@@ -3207,26 +3250,198 @@ async function attachSubtitle(sub) {
   const url = sub.url || '';
   // Remember the choice FIRST so a mid-attach track wipe still ends with the subtitle on.
   player.activeSubtitle = sub;
-  if (/\.vtt(\?|$)/i.test(url)) {
+  if (!sub.text && /\.vtt(\?|$)/i.test(url)) {
     // Trust the extension: straight into a <track> (no conversion round-trip).
     const src = await mediaUrl(url, sub.headers || undefined);
     $$('track', video).forEach((t) => t.remove());
     appendSubtitleTrack(src, sub);
     return;
   }
-  // Anything else (SRT, ASS, mislabelled VTT): fetch, convert, attach as WebVTT.
+  // Anything else (SRT, ASS, mislabelled VTT, local files, OpenSubtitles text): convert → track.
   try {
-    const text = await fetchSubtitleText(url, sub.headers);
-    const vtt = toWebVtt(text);
+    const vtt = await vttTextFor(sub);
     if (!vtt) throw new Error('unsupported subtitle format');
     const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
     $$('track', video).forEach((t) => t.remove());
     appendSubtitleTrack(blobUrl, sub);
   } catch {
     player.activeSubtitle = null; // don't resurrect a subtitle the user couldn't get
-    toast('No in-app renderer for this subtitle — opening externally.', 'info');
-    api.openExternal(url);
+    toast(sub.text ? 'Could not read that subtitle — expected SRT, WebVTT or ASS.' : 'No in-app renderer for this subtitle — opening externally.', 'info');
+    if (url) api.openExternal(url);
   }
+}
+
+/** Build an external-subtitle entry (label = file/title, session-only) and attach it. */
+function registerExternalSubtitle({ name, text, url, lang, source }) {
+  const label = (name || url || lang || 'External').replace(/\.(srt|vtt|ass|ssa)$/i, '').slice(0, 60);
+  const sub = {
+    id: `ext-${Date.now().toString(36)}-${(externalSubId += 1)}`,
+    lang: label,
+    url: url || '',
+    headers: null,
+    external: true,
+    source: source || 'external',
+    text: typeof text === 'string' ? text : undefined,
+  };
+  // Never duplicate the exact same external sub twice in a row (double click protection)
+  const existing = (player.subtitles || []).find((s) => s.external && s.lang === sub.lang && s.url === sub.url && s.text === sub.text);
+  if (existing) return attachSubtitle(existing);
+  player.subtitles = [...(player.subtitles || []), sub];
+  renderPlayerSources();
+  return attachSubtitle(sub);
+}
+
+function removeExternalSubtitle(sub) {
+  player.subtitles = (player.subtitles || []).filter((s) => s !== sub);
+  $$('track', video).forEach((t) => {
+    if (t.dataset && t.dataset.subId === sub.id) {
+      if (t.src && t.src.startsWith('blob:')) URL.revokeObjectURL(t.src);
+      t.remove();
+    }
+  });
+  if (player.activeSubtitle === sub) player.activeSubtitle = null;
+  renderPlayerSources();
+}
+
+/* ═══════════ external subtitles: URL + OpenSubtitles search ═══════════ */
+function openSubtitleUrlModal() {
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, 'Subtitle from URL'));
+    const input = el('input', 'text-input wide-input');
+    input.type = 'url';
+    input.placeholder = 'https://example.com/movie.srt';
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Subtitle URL');
+    card.appendChild(input);
+    card.appendChild(el('p', 'setting-hint', 'A direct link to a .srt, .vtt or .ass file. It attaches to the current playback only.'));
+    const actions = el('div', 'modal-actions');
+    const cancel = el('button', 'btn btn-ghost', 'Cancel');
+    cancel.onclick = close;
+    const add = el('button', 'btn btn-accent', 'Add subtitle');
+    const submit = () => {
+      const u = input.value.trim();
+      if (!/^https?:\/\//i.test(u)) { toast('Only http(s) URLs are supported.', 'error'); return; }
+      close();
+      registerExternalSubtitle({ url: u, source: 'url' });
+    };
+    add.onclick = submit;
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } });
+    actions.append(cancel, add);
+    card.appendChild(actions);
+    requestAnimationFrame(() => input.focus());
+  });
+}
+
+function openSubtitleSearchModal() {
+  const secretSet = (state.settings && state.settings.secretSet) || {};
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, 'Search OpenSubtitles'));
+    if (!secretSet.openSubtitlesApiKey) {
+      card.appendChild(el('p', null, 'Cinelab searches opensubtitles.com, which needs a free API key (Consumers API). Add yours in Settings → Explore & tracking — it never leaves this device.'));
+      const actions = el('div', 'modal-actions');
+      const later = el('button', 'btn btn-ghost', 'Close');
+      later.onclick = close;
+      const go = el('button', 'btn btn-accent', 'Open Settings');
+      go.onclick = () => { close(); navigate('#/settings'); renderRoute(); };
+      actions.append(later, go);
+      card.appendChild(actions);
+      return;
+    }
+    const form = el('div', 'os-form');
+    const qWrap = el('div', 'os-field os-wide');
+    qWrap.appendChild(el('label', 'setting-hint', 'Title'));
+    const q = el('input', 'text-input wide-input');
+    q.type = 'text';
+    q.value = player.title || '';
+    q.autocomplete = 'off';
+    q.spellcheck = false;
+    qWrap.appendChild(q);
+    form.appendChild(qWrap);
+    const sWrap = el('div', 'os-field');
+    sWrap.appendChild(el('label', 'setting-hint', 'Season'));
+    const sInput = el('input', 'number-input');
+    sInput.min = '1';
+    sInput.placeholder = '—';
+    if (player.episode && Number.isFinite(player.episode.season)) sInput.value = String(player.episode.season);
+    sWrap.appendChild(sInput);
+    const eWrap = el('div', 'os-field');
+    eWrap.appendChild(el('label', 'setting-hint', 'Episode'));
+    const eInput = el('input', 'number-input');
+    eInput.min = '1';
+    eInput.placeholder = '—';
+    if (player.episode && Number.isFinite(player.episode.episode)) eInput.value = String(player.episode.episode);
+    eWrap.appendChild(eInput);
+    const lWrap = el('div', 'os-field os-wide');
+    lWrap.appendChild(el('label', 'setting-hint', 'Languages (ISO 639-1, comma-separated)'));
+    const lInput = el('input', 'text-input wide-input');
+    lInput.type = 'text';
+    lInput.value = (state.settings && state.settings.language) || 'en';
+    lInput.autocomplete = 'off';
+    lInput.spellcheck = false;
+    lWrap.appendChild(lInput);
+    form.append(sWrap, eWrap, lWrap);
+    card.appendChild(form);
+
+    const searchRow = el('div', 'os-actions');
+    const searchBtn = el('button', 'btn btn-accent', 'Search');
+    searchRow.appendChild(searchBtn);
+    card.appendChild(searchRow);
+    const results = el('div', 'os-results');
+    card.appendChild(results);
+
+    const runSearch = async () => {
+      const query = q.value.trim();
+      if (query.length < 2) { toast('Enter a title to search for.', 'error'); return; }
+      searchBtn.disabled = true;
+      searchBtn.textContent = 'Searching…';
+      results.innerHTML = '';
+      results.appendChild(el('div', 'loading-line', 'Contacting OpenSubtitles…'));
+      try {
+        const res = await api.openSubtitlesSearch({ query, season: sInput.value, episode: eInput.value, languages: lInput.value });
+        results.innerHTML = '';
+        if (!res || res.status !== 'ok') {
+          results.appendChild(el('div', 'explore-status', (res && res.message) || 'Search failed — try again.'));
+          return;
+        }
+        if (!res.results.length) {
+          results.appendChild(el('div', 'explore-status', 'No subtitles matched that query.'));
+          return;
+        }
+        for (const r of res.results) {
+          const row = el('button', 'source-item os-row');
+          const dl = Number.isFinite(r.downloads) ? r.downloads.toLocaleString() : '0';
+          const rating = Number.isFinite(r.rating) ? (Math.round(r.rating * 10) / 10).toFixed(1) : '–';
+          const hi = r.hearingImpaired ? ' · HI' : '';
+          row.innerHTML = `<span class="link-kind">${escapeHtml((r.lang || '??').toUpperCase())}</span><span style="min-width:0"><strong>${escapeHtml(r.release || 'Subtitle')}</strong><small>${escapeHtml(rating)} ★ · ${escapeHtml(dl)} downloads${hi}${r.uploader ? ` · ${escapeHtml(r.uploader)}` : ''}</small></span>`;
+          row.title = 'Download and attach this subtitle';
+          row.onclick = async () => {
+            row.disabled = true;
+            try {
+              const dlRes = await api.openSubtitlesDownload({ fileId: r.fileId });
+              if (!dlRes || dlRes.status !== 'ok') { toast((dlRes && dlRes.message) || 'Download failed', 'error'); row.disabled = false; return; }
+              close();
+              await registerExternalSubtitle({ name: dlRes.fileName, text: dlRes.text, source: 'OpenSubtitles' });
+              toast('Subtitle attached', 'success');
+            } catch (err) {
+              toast((err && err.message) || 'Download failed', 'error');
+              row.disabled = false;
+            }
+          };
+          results.appendChild(row);
+        }
+      } catch (err) {
+        results.innerHTML = '';
+        results.appendChild(el('div', 'explore-status', (err && err.message) || 'Search failed — check your connection.'));
+      } finally {
+        searchBtn.disabled = false;
+        searchBtn.textContent = 'Search';
+      }
+    };
+    searchBtn.onclick = runSearch;
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+    requestAnimationFrame(() => q.focus());
+  });
 }
 
 async function attachSource(link) {
@@ -4770,6 +4985,7 @@ async function renderSettings() {
   tracking.appendChild(settingRow('AnimeSkip client ID', 'Optional — enables AniSkip anime timing data (anime-skip.com)', keyInput(secretSet, 'animeSkipClientId', 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
   tracking.appendChild(settingRow('Trakt client ID', 'Register a free app at trakt.tv/oauth/applications and enable device code', keyInput(secretSet, 'traktClientId', 'Client ID…', (v) => patchSettings({ traktClientId: v }))));
   tracking.appendChild(settingRow('Trakt client secret', 'Stored on this device only; used solely for the sign-in flow', keyInput(secretSet, 'traktClientSecret', 'Client secret…', (v) => patchSettings({ traktClientSecret: v }), 'password')));
+  tracking.appendChild(settingRow('OpenSubtitles API key', 'Free key from opensubtitles.com (Consumers API) — lets you search & download subtitles right inside the player (Sources & subtitles panel). Stored on this device only', keyInput(secretSet, 'openSubtitlesApiKey', 'API key…', (v) => patchSettings({ openSubtitlesApiKey: v }), 'password')));
   tracking.appendChild(settingRow('Trakt', 'Report finished movies & episodes to your Trakt history', (() => {
     const box = el('div', 'trakt-box');
     const status = el('div', 'trakt-status', traktStatus?.signedIn

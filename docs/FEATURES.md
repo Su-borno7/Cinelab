@@ -46,6 +46,12 @@ Cinelab for Android (`com.cinelab.app`):
 - **Netflix** is the default theme (true near-black canvas + flat red accent, matching
   the desktop app); **Glass** remains available (frosted panels, full-capsule pills
   and a cinema-red aurora backdrop).
+- **External subtitles & OpenSubtitles** — the player's subtitles panel always offers three
+  sources: a local .srt/.vtt/.ass file (main-process picker, 5 MB cap), a direct URL, or an
+  in-player OpenSubtitles.com search (free Consumers API key in Settings → Explore & tracking;
+  stored as a sensitive credential like the TMDB/Trakt keys). Results are most-downloaded first
+  with rating/download counts; one click downloads and attaches. External tracks are session-only
+  and removable with an ✕. SRT/ASS are converted to WebVTT by the same pipeline as provider subs.
 - **In-app updater** points at `Su-borno7/Cinelab` GitHub releases — installing
   `android-v*` releases delivers updates inside the app.
 - Settings → About links to this repository.

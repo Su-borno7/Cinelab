@@ -101,7 +101,7 @@ function sanitizeListIds(lists) {
 }
 
 /** Settings that hold personal credentials — stripped from the payload sent to the renderer. */
-const SENSITIVE_SETTING_KEYS = ['tmdbApiKey', 'animeSkipClientId', 'traktClientId', 'traktClientSecret'];
+const SENSITIVE_SETTING_KEYS = ['tmdbApiKey', 'animeSkipClientId', 'traktClientId', 'traktClientSecret', 'openSubtitlesApiKey'];
 
 /** Normalize a key/value map to a null-prototype object, dropping unsafe keys outright. */
 function normalizeMap(value) {
@@ -153,6 +153,7 @@ const DEFAULT_SETTINGS = {
   skipAuto: false, // auto-seek through segments instead of showing a button
   traktClientId: '', // user-registered Trakt app credentials (device flow)
   traktClientSecret: '',
+  openSubtitlesApiKey: '', // user-supplied OpenSubtitles.com Consumers API key — enables in-player subtitle search
 };
 
 class AppState {
