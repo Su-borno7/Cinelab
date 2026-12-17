@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.30)
-  Branch history desktop-only, from the JVM bridge to e450edd (2026-12-14)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.34)
+  Branch history desktop-only, from the JVM bridge to 8132823 (2026-12-16)
 ================================================================================
 
-UNRELEASED — HLS/DASH downloads via bundled ffmpeg (-c copy → .mp4) (feature #2 of the desktop pro-features batch)
+DESKTOP 1.0.34 — HLS/DASH downloads via bundled ffmpeg (-c copy → .mp4) — feature #2 of the desktop pro-features batch (Dec 16, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **Adaptive streams are downloadable now.** Links that used to be refused
     ("No downloadable (non-HLS) stream…") can be picked from the same quality picker:
@@ -37,7 +37,7 @@ UNRELEASED — HLS/DASH downloads via bundled ffmpeg (-c copy → .mp4) (feature
     ffmpeg-missing path errors without spawning; Download-all test now runs with
     ffmpeg available and asserts queued HLS episodes carry the remux flag).
 
-UNRELEASED — custom lists / collections for the library (feature #10 of the desktop pro-features batch)
+DESKTOP 1.0.34 — custom lists / collections for the library — feature #10 of the desktop pro-features batch (Dec 16, 2026)
 ──────────────────────────────────────────────────────────────────────────────────────
 [+] **Fold titles into your own collections.** The detail screen carries a "Lists"
     button (next to "Add to library"): pick existing lists or create one inline
@@ -61,7 +61,7 @@ UNRELEASED — custom lists / collections for the library (feature #10 of the de
     delete-with-confirm, rename, Lists button adds unbookmarked title to a new
     list, Lists button toggles membership off again).
 
-UNRELEASED — downloads: quality picker, completion notification, transient auto-retry (feature #9 of the desktop pro-features batch)
+DESKTOP 1.0.34 — downloads: quality picker, completion notification, transient auto-retry — feature #9 of the desktop pro-features batch (Dec 16, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **Quality picker before a download starts.** The player's Download button and both
     download paths on the detail screen (first episode for episodes/anime/multi-part
@@ -90,7 +90,7 @@ UNRELEASED — downloads: quality picker, completion notification, transient aut
     link, Escape dismisses the picker without queueing, single direct link skips the
     dialog).
 
-UNRELEASED — picture-in-picture mini player (feature #1 of the desktop pro-features batch)
+DESKTOP 1.0.34 — picture-in-picture mini player — feature #1 of the desktop pro-features batch (Dec 16, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **PiP button in the player control bar** (next to fullscreen, also `P`). Pops the
     video out into an always-on-top system PiP window so you can keep watching while
@@ -98,7 +98,7 @@ UNRELEASED — picture-in-picture mini player (feature #1 of the desktop pro-fea
     failure, and reflects enter/leave state on the control (active highlight +
     aria-pressed). 304/304 tests green.
 
-UNRELEASED — command palette (feature #3 of the desktop pro-features batch)
+DESKTOP 1.0.34 — command palette (Ctrl/Cmd+K) — feature #3 of the desktop pro-features batch (Dec 16, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] **Ctrl/Cmd+K opens a fuzzy command palette** (also Ctrl/Cmd+Shift+P). Navigate to
     any screen, focus search, toggle reduce motion, toggle hardware acceleration
@@ -109,7 +109,7 @@ UNRELEASED — command palette (feature #3 of the desktop pro-features batch)
     restores the shared modal shell for the next dialog.
 [+] 304/304 tests green (renderer boot smoke test exercises the new keydown path).
 
-UNRELEASED — cancel download looks dead (user report on 1.0.30)
+DESKTOP 1.0.31 — cancel download looks dead (user report on 1.0.30) — shipped in desktop-v1.0.31, entry was never relabelled (Dec 15, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [F] **Cancel now flips the job to "cancelled" SYNCHRONOUSLY.** Previously the status only
     flipped after the abort unwound through the transfer loop — on a multi-GB BDIX file
