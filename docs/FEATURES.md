@@ -86,6 +86,10 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   that title. Automatic fallback: when a detail load fails, a stream can't be resolved, or
   playback errors fatally, the app switches to the next-ranked source ("Switching to a
   faster source…"), never loops A↔B, and reports cleanly when every source is exhausted.
+- **Picture in Picture** — floating always-on-top player with its own play/pause and
+  seek timeline (same ffmpeg-restart seek pipeline as the in-app player); it keeps
+  playing when the main player closes and hands the stream back to the full player on
+  demand.
 - **Filters everywhere** — Explore gains Genre / Year / Sort dropdowns (TMDB discover,
   server-side; sections return when filters clear). Home gains a Type chip bar
   (All / Movies / Series / Anime / Live TV) over provider rows and a TMDB-powered

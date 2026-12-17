@@ -2521,6 +2521,7 @@ const player = {
   skipSegments: [],
   skippedSkipSegments: new Set(),
   activeSkipSegment: null,
+  pipHold: false,          // true while the overlay is closed but a PiP window keeps the media alive
 };
 const video = $('#player-video');
 video.addEventListener('error', () => {
@@ -3757,34 +3758,47 @@ async function attachSource(link) {
   v.play().catch(() => setPlayerLoading(false)); // autoplay may need a gesture — stop the spinner, wait for the user
 }
 
+/** Full player teardown — pause, destroy engines, drop the src, hide the overlay, reset state. */
+async function teardownPlayerMedia() {
+  await video.pause();
+  if (player.hls) { player.hls.destroy(); player.hls = null; }
+  if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+  video.removeAttribute('src');
+  video.load();
+  $('#player-overlay').hidden = true;
+  player.transcode = null;
+  player.lastProbe = null;
+  player.audioTracks = [];
+  player.audioIndex = 0;
+  player.reEncodeVideo = false;
+  hideAudioMenu();
+  renderAudioTrackButton();
+  player.activeSubtitle = null;
+  player.transcodeAutoTried = false;
+  player.seekRecoveryUsed = false;
+  player.transcodeAvailable = false;
+  silenceWatchStop();
+  $('#pc-skip').hidden = true;
+  player.skipSegments = [];
+  player.activeSkipSegment = null;
+  document.exitFullscreen?.().catch(() => {});
+}
+
 async function closePlayer() {
-  if (!$('#player-overlay').hidden) {
-    clearStallWatchdog();
-    setPlayerLoading(false);
-    saveProgressNow();
-    await video.pause();
-    if (player.hls) { player.hls.destroy(); player.hls = null; }
-    if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
-    video.removeAttribute('src');
-    video.load();
-    $('#player-overlay').hidden = true;
-    player.transcode = null;
-    player.lastProbe = null;
-    player.audioTracks = [];
-    player.audioIndex = 0;
-    player.reEncodeVideo = false;
-    hideAudioMenu();
-    renderAudioTrackButton();
-    player.activeSubtitle = null;
-    player.transcodeAutoTried = false;
-    player.seekRecoveryUsed = false;
-    player.transcodeAvailable = false;
-    silenceWatchStop();
-    $('#pc-skip').hidden = true;
-    player.skipSegments = [];
-    player.activeSkipSegment = null;
+  if ($('#player-overlay').hidden && !pipActiveNow()) return;
+  clearStallWatchdog();
+  setPlayerLoading(false);
+  saveProgressNow();
+  if (pipActiveNow()) {
+    // Keep the media alive in the PiP window instead of tearing it down — the
+    // teardown happens when the PiP window itself closes (see the PiP block).
     document.exitFullscreen?.().catch(() => {});
+    $('#player-overlay').hidden = true;
+    player.pipHold = true;
+    toast('Still playing in Picture in Picture — close the floating player to stop.', 'info');
+    return;
   }
+  await teardownPlayerMedia();
 }
 
 function saveProgressNow() {
@@ -3828,26 +3842,139 @@ $('#pc-fullscreen').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else overlay.requestFullscreen?.();
 });
-/* Picture in picture — keep the episode visible while browsing. Unsupported
-   builds (or platforms) hide the button entirely. */
+/* Picture in picture — keep the episode playing while browsing.
+   Primary path is Document Picture-in-Picture (Chromium 116+, Electron ≥ 31): we own the
+   DOM of the always-on-top window, so the timeline slider is wired to the same seek
+   pipeline as the in-app player (absolute time → ffmpeg sidecar). Element PiP can't be
+   seeked on this app's sources — the native scrubber writes video.currentTime directly,
+   which no-Range origins silently drop, and the ffmpeg sidecar stream reports
+   Infinity duration, which reads as a “live TV” timeline in the native PiP window.
+   Closing the player while PiP is open keeps the video running in the floating window;
+   the stream is torn down when the PiP window itself closes. */
+let pipWindow = null;      // Document PiP window while open (null for the element-PiP fallback)
+let pipEls = null;         // HUD element refs inside the PiP document
+const docPipSupported = !!(window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function');
+const elemPipSupported = !!(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
 const pipBtn = $('#pc-pip');
-const pipSupported = !!(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
-if (!pipSupported) {
-  pipBtn.hidden = true;
-} else {
-  const syncPip = (active) => { pipBtn.classList.toggle('active', active); pipBtn.setAttribute('aria-pressed', active ? 'true' : 'false'); };
-  pipBtn.addEventListener('click', async () => {
-    try {
-      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+const pipActiveNow = () => !!pipWindow || document.pictureInPictureElement === video;
+const PIP_PLAY_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
+const PIP_PAUSE_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>';
+const PIP_BACK_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14 5h5v5M19 5l-7 7M10 19H5v-5M5 19l7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function syncPip(active) { pipBtn.classList.toggle('active', !!active); pipBtn.setAttribute('aria-pressed', active ? 'true' : 'false'); }
+function pipHudTitle() { const ep = player.episode ? ` · ${episodeSummary(player.episode)}` : ''; return `${player.title || 'Now playing'}${ep}`; }
+function restoreVideoFromPip() {
+  const overlayEl = $('#player-overlay');
+  if (video.parentElement !== overlayEl) overlayEl.insertBefore(video, overlayEl.firstChild);
+}
+function updatePipHud() {
+  if (!pipEls) return;
+  const dur = absoluteDurationSec();
+  const cur = absoluteCurrentSec();
+  const finite = Number.isFinite(dur) && dur > 0;
+  pipEls.time.textContent = finite ? `${fmtTime(cur)} / ${fmtTime(dur)}` : `${fmtTime(cur)} · LIVE`;
+  pipEls.seek.disabled = !finite;
+  if (finite) {
+    pipEls.seek.value = String(Math.round(Math.min(1, Math.max(0, cur / dur)) * 1000));
+  }
+  pipEls.playBtn.innerHTML = video.paused ? PIP_PLAY_SVG : PIP_PAUSE_SVG;
+}
+function buildPipHud(doc) {
+  const style = doc.createElement('style');
+  style.textContent = [
+    'html,body{margin:0;height:100%;background:#050505;overflow:hidden}',
+    '#pip-shell{position:fixed;inset:0;font:12px system-ui,-apple-system,sans-serif}',
+    '#pip-video-slot{position:absolute;inset:0;cursor:pointer}',
+    '#pip-video-slot video{width:100%;height:100%;object-fit:contain;background:#050505;display:block}',
+    '#pip-top{position:absolute;top:0;left:0;right:0;padding:8px 10px 20px;background:linear-gradient(rgba(0,0,0,.75),transparent);color:#f5f5f5;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}',
+    '#pip-hud{position:absolute;bottom:0;left:0;right:0;display:flex;align-items:center;gap:8px;padding:6px 10px 8px;background:linear-gradient(transparent,rgba(0,0,0,.8));color:#fff}',
+    '#pip-hud button{background:none;border:0;color:#fff;opacity:.92;padding:3px;cursor:pointer;display:flex;border-radius:6px}',
+    '#pip-hud button:hover{opacity:1;background:rgba(255,255,255,.12)}',
+    '#pip-time{font-size:11px;min-width:78px;text-align:center;color:#e5e5e5;font-variant-numeric:tabular-nums;white-space:nowrap}',
+    '#pip-seek{flex:1;min-width:0;accent-color:#4ade80;cursor:pointer}',
+    '#pip-seek:disabled{cursor:default;opacity:.35}',
+  ].join('\n');
+  doc.head.appendChild(style);
+  const shell = doc.createElement('div'); shell.id = 'pip-shell';
+  const slot = doc.createElement('div'); slot.id = 'pip-video-slot';
+  const top = doc.createElement('div'); top.id = 'pip-top'; top.textContent = pipHudTitle();
+  const hud = doc.createElement('div'); hud.id = 'pip-hud';
+  const backBtn = doc.createElement('button'); backBtn.type = 'button';
+  backBtn.title = 'Back to player'; backBtn.setAttribute('aria-label', 'Back to player'); backBtn.innerHTML = PIP_BACK_SVG;
+  const playBtn = doc.createElement('button'); playBtn.type = 'button';
+  playBtn.title = 'Play or pause'; playBtn.setAttribute('aria-label', 'Play or pause');
+  const time = doc.createElement('span'); time.id = 'pip-time';
+  const seek = doc.createElement('input'); seek.id = 'pip-seek'; seek.type = 'range'; seek.min = '0'; seek.max = '1000'; seek.value = '0';
+  seek.setAttribute('aria-label', 'Seek');
+  hud.append(backBtn, playBtn, time, seek);
+  shell.append(slot, top, hud);
+  doc.body.appendChild(shell);
+  slot.appendChild(video); // move the live element into the PiP window — media keeps playing
+  playBtn.addEventListener('click', () => togglePlay());
+  slot.addEventListener('click', () => togglePlay()); // click the picture to play/pause (slot dies with the window)
+  seek.addEventListener('input', () => {
+    const dur = absoluteDurationSec();
+    if (Number.isFinite(dur) && dur > 0) time.textContent = `${fmtTime((Number(seek.value) / 1000) * dur)} / ${fmtTime(dur)}`;
+  });
+  seek.addEventListener('change', () => {
+    const dur = absoluteDurationSec();
+    if (Number.isFinite(dur) && dur > 0) { setPlayerLoading(true); seekToAbsolute((Number(seek.value) / 1000) * dur); }
+  });
+  backBtn.addEventListener('click', () => {
+    // Return to the full player without stopping playback.
+    player.pipHold = false;
+    restoreVideoFromPip();
+    $('#player-overlay').hidden = false;
+    syncPip(false);
+    updateTimeHud();
+    const w = pipWindow; pipWindow = null; pipEls = null; // clear first so pagehide doesn't double-restore
+    if (w) w.close();
+  });
+  doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); if (pipWindow) pipWindow.close(); } });
+  return { playBtn, time, seek, top };
+}
+async function openDocumentPip() {
+  const pip = await window.documentPictureInPicture.requestWindow({ width: 480, height: 270 });
+  pipWindow = pip;
+  pipEls = buildPipHud(pip.document);
+  pip.addEventListener('pagehide', () => {
+    restoreVideoFromPip();
+    pipWindow = null;
+    pipEls = null;
+    syncPip(false);
+    // The overlay was closed while PiP kept the media alive — PiP closing ends playback.
+    if (player.pipHold) { player.pipHold = false; teardownPlayerMedia(); }
+  });
+  syncPip(true);
+  updatePipHud();
+}
+async function togglePip() {
+  try {
+    if (pipWindow) { pipWindow.close(); return; }
+    if (document.pictureInPictureElement === video) { await document.exitPictureInPicture(); return; }
+    if (docPipSupported) {
+      try { await openDocumentPip(); return; } catch (err) { console.warn('[pip] document PiP failed — falling back to element PiP', err); }
+    }
+    if (elemPipSupported) {
       if (video.readyState < 1) { toast('Wait for the video to load, then try PiP again.', 'info'); return; }
       await video.requestPictureInPicture();
-    } catch (err) {
-      toast(`Picture in picture failed: ${(err && err.message) || err}`, 'error');
+      return;
     }
-  });
-  video.addEventListener('enterpictureinpicture', () => syncPip(true));
-  video.addEventListener('leavepictureinpicture', () => syncPip(false));
+    toast('Picture in picture is not available in this build.', 'info');
+  } catch (err) {
+    toast(`Picture in picture failed: ${(err && err.message) || err}`, 'error');
+  }
 }
+if (!docPipSupported && !elemPipSupported) {
+  pipBtn.hidden = true;
+} else {
+  pipBtn.addEventListener('click', () => { togglePip(); });
+}
+video.addEventListener('enterpictureinpicture', () => syncPip(true));
+video.addEventListener('leavepictureinpicture', () => {
+  syncPip(false);
+  // Element-PiP fallback: the overlay was closed while PiP was up — tear down now.
+  if (player.pipHold) { player.pipHold = false; teardownPlayerMedia(); }
+});
 const SPEED_STEPS = [1, 1.25, 1.5, 2, 0.5];
 let speedIndex = 0;
 $('#pc-speed').addEventListener('click', () => {
@@ -4029,8 +4156,8 @@ video.addEventListener('timeupdate', () => {
 $('#silence-external').addEventListener('click', openCurrentExternally);
 $('#silence-dismiss').addEventListener('click', () => { silenceBanner.hidden = true; silenceSnoozed = true; });
 
-video.addEventListener('play', () => { setPlayIcon(true); pokeHud(); });
-video.addEventListener('pause', () => { setPlayIcon(false); clearTimeout(player.hideTimer); overlay.classList.remove('hud-hidden'); saveProgressNow(); });
+video.addEventListener('play', () => { setPlayIcon(true); pokeHud(); updatePipHud(); });
+video.addEventListener('pause', () => { setPlayIcon(false); clearTimeout(player.hideTimer); overlay.classList.remove('hud-hidden'); saveProgressNow(); updatePipHud(); });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveProgressNow(); });
 window.addEventListener('pagehide', saveProgressNow);
 video.addEventListener('ended', () => {
@@ -4056,6 +4183,7 @@ function updateTimeHud() {
     $('#seek-fill').style.width = '0%';
     $('#seek-knob').style.left = '0%';
   }
+  updatePipHud();
 }
 
 video.addEventListener('timeupdate', () => {

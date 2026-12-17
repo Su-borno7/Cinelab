@@ -318,6 +318,24 @@ async function flush(times = 30) {
   for (let i = 0; i < times; i += 1) await new Promise((resolve) => setImmediate(resolve));
 }
 
+/** Fake Document Picture-in-Picture: a detached same-realm document that records pagehide. */
+function attachFakeDocumentPip(w) {
+  const pipDoc = w.document.implementation.createHTMLDocument('pip');
+  const listeners = {};
+  const fakePip = {
+    document: pipDoc,
+    closed: false,
+    addEventListener: (type, cb) => { (listeners[type] = listeners[type] || []).push(cb); },
+    close() {
+      if (this.closed) return;
+      this.closed = true;
+      (listeners.pagehide || []).forEach((cb) => cb());
+    },
+  };
+  w.documentPictureInPicture = { requestWindow: async () => fakePip };
+  return fakePip;
+}
+
 const unifyJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'unify.js'), 'utf8');
 const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceHealth.js'), 'utf8');
 const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
@@ -348,6 +366,7 @@ async function boot(opts) {
   window.HTMLMediaElement.prototype.load = function load() {};
   const fake = makeFakeApi(opts);
   window.cinelab = fake.api;
+  if (opts && typeof opts.prepareWindow === 'function') opts.prepareWindow(window);
   window.eval(unifyJs);
   window.eval(sourceHealthJs);
   window.eval(sourceFallbackJs);
@@ -2028,4 +2047,70 @@ test('home: type filter hides non-matching cards and collapses fully-hidden rows
   allBtn.click();
   await flush();
   assert.equal(visibleCards().length, [...doc.querySelectorAll('#home-body .poster-card')].length, 'All restores everything');
+});
+
+test('PiP window keeps the video alive when the player closes; closing PiP tears it down', async () => {
+  let fakePip = null;
+  const { window } = await boot({ prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false);
+  // Open PiP — the live <video> element moves into the PiP window
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  assert.ok(fakePip, 'document PiP window was requested');
+  const pipVideo = fakePip.document.querySelector('#player-video');
+  assert.ok(pipVideo, 'video element moved into the PiP window');
+  assert.equal(doc.querySelector('#player-video'), null, 'video no longer in the main document');
+  // Close the player while PiP is up — playback must NOT be torn down
+  doc.querySelector('#player-back').click();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'overlay closed');
+  assert.ok(pipVideo.parentElement, 'video still attached inside the PiP window');
+  assert.ok(pipVideo.getAttribute('src'), 'stream not torn down while PiP is open');
+  assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'true');
+  // Closing the PiP window ends playback for real
+  fakePip.close();
+  await flush(); await flush();
+  assert.equal(pipVideo.getAttribute('src'), null, 'stream torn down after PiP closed');
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player stays closed');
+  assert.equal(doc.querySelector('#player-video'), pipVideo, 'video returned to the (hidden) overlay');
+  assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
+});
+
+test('PiP timeline seeks through the ffmpeg restart; the back button restores the player', async () => {
+  let fakePip = null;
+  const { window, fake } = await boot({
+    ffmpeg: true,
+    probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' },
+    linkUrl: 'https://cdn.example.com/video.mkv',
+    prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); },
+  });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  const seek = fakePip.document.querySelector('#pip-seek');
+  assert.ok(seek, 'PiP timeline slider exists');
+  assert.equal(seek.disabled, false, 'slider enabled with a probed finite duration');
+  seek.value = '500';
+  seek.dispatchEvent(new window.Event('change'));
+  await flush(); await flush(); await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, 2, 'the PiP seek issued its own restart');
+  assert.equal(fake.calls.transcodeUrlCalls[1].ss, 3600, 'half of a 7200 s stream seeks ffmpeg to 3600');
+  // The back button returns to the full player without stopping playback
+  const pipVideo = fakePip.document.querySelector('#player-video');
+  fakePip.document.querySelector('#pip-hud button[aria-label="Back to player"]').click();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'overlay restored');
+  assert.equal(doc.querySelector('#player-video'), pipVideo, 'video returned to the overlay');
+  assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
 });

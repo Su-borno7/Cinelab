@@ -3,6 +3,22 @@
   Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
 ================================================================================
 
+UNRELEASED — Picture-in-Picture keeps playing and gains a working timeline (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] PiP rebuilt on the Document Picture-in-Picture API (Electron 45 / Chromium 140+):
+    the floating window gets a real HUD — play/pause, title, time, and a seek slider
+    wired to the same pipeline as the in-app player (absolute time → ffmpeg sidecar
+    restart), so seeking in PiP works on every source. Element PiP fell back to the
+    native scrubber, which reads the sidecar stream as Infinity-duration "live TV"
+    and silently drops currentTime on no-Range hosts — the old PiP couldn't seek.
+[+] Closing the player while PiP is open no longer stops the video — playback keeps
+    running in the floating window; the stream is torn down when the PiP window
+    itself closes. A "back to player" button restores the overlay without stopping.
+[i] Unknown-duration streams (live playlists) still show the slider disabled with a
+    LIVE label — seeking needs a known duration, same rule as the in-app seek bar.
+[i] Falls back to legacy element PiP on builds without Document PiP; the keep-alive
+    and teardown behavior applies there too.
+
 DESKTOP 1.0.35 — Genre, year, Live TV & sort filters on Home and Explore (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] Explore: Genre (TMDB movie/TV taxonomy, refreshed on Movies/Series switch), Year
