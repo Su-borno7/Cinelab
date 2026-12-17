@@ -1,9 +1,9 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.35)
-  Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.36)
+  Branch history desktop-only, from the JVM bridge to bd58cba (2026-12-17)
 ================================================================================
 
-UNRELEASED — Repo download screen hardening + hero/brand contrast (Dec 17, 2026)
+DESKTOP 1.0.36 — Repo download screen hardening + hero/brand contrast (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [!] Discover crashed outright on any repository fetch error (entries with no plugin):
     matchesFilter dereferenced plugin.name and killed the whole render — sections and
@@ -24,7 +24,7 @@ UNRELEASED — Repo download screen hardening + hero/brand contrast (Dec 17, 202
 [i] Top-bar brand icon: black rounded-square background removed; the red C now stands
     alone at full size.
 
-UNRELEASED — "Download all" no longer sticks on "Downloading… N/N" (Dec 17, 2026)
+DESKTOP 1.0.36 — "Download all" no longer sticks on "Downloading… N/N" (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [!] When a repository's Download-all batch finished, the renderer awaited the bridge
     reload (plugins:applyToBridge — the JVM recompiles every enabled extension, which
@@ -33,7 +33,7 @@ UNRELEASED — "Download all" no longer sticks on "Downloading… N/N" (Dec 17, 
     now kicked off in the background with a heads-up toast; the button restores
     immediately and any bridge load failures toast when the reload completes.
 
-UNRELEASED — Downloads tab buttons work while a download is active (Dec 17, 2026)
+DESKTOP 1.0.36 — Downloads tab buttons work while a download is active (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [!] The downloads screen re-appended every row on each progress tick (appendChild even
     at the same position detaches and re-inserts), which tore the cancel / remove /
@@ -41,7 +41,7 @@ UNRELEASED — Downloads tab buttons work while a download is active (Dec 17, 20
     re-appended only when the visible order actually changes; bursts of download
     updates are coalesced through an in-flight render guard.
 
-UNRELEASED — Picture-in-Picture keeps playing and gains a working timeline (Dec 17, 2026)
+DESKTOP 1.0.36 — Picture-in-Picture keeps playing and gains a working timeline (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] PiP rebuilt on the Document Picture-in-Picture API (Electron 45 / Chromium 140+):
     the floating window gets a real HUD — play/pause, title, time, and a seek slider
