@@ -149,6 +149,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       update: async () => ({ updated: false }),
       updateAll: async () => (Array.isArray(pluginsUpdateAll) ? pluginsUpdateAll : []),
       applyToBridge: async () => ({ providers: [], failed: [] }),
+      onInstallAllProgress: () => () => {},
     },
     onExtensionsChanged: (cb) => { handlers.extChanged = cb; return () => {}; },
     onTranscodeFailed: (cb) => { handlers.transcodeFail = cb; return () => {}; },
@@ -2140,4 +2141,36 @@ test('downloads re-render does not re-append rows while nothing changed (click-s
   assert.equal(list.querySelector('.download-row'), row, 'row node is reused across renders');
   assert.equal(list.querySelector('.icon-btn'), before, 'action button node is untouched');
   assert.equal(appends, 0, 'no DOM re-append when order and signatures are unchanged');
+});
+
+test('download all restores the repo button without waiting for the bridge reload', async () => {
+  // Regression: plugins:applyToBridge recompiles every enabled extension in the JVM
+  // and can take minutes. It was awaited before the toast and the finally block, so a
+  // finished batch left the button stuck on "Downloading… 94/94" with no feedback.
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const repo = { url: 'https://repo.example.com/repo.json', name: 'FakeRepo', description: '', iconUrl: null, enabled: true };
+  const pluginEntry = {
+    repo, installed: false,
+    plugin: { name: 'FakePlugin', internalName: 'fakeplugin', description: '', version: '1.0.0', tvTypes: ['Movie'], language: 'en' },
+  };
+  let bridgeReload = 0;
+  fake.api.repos.list = async () => [repo];
+  fake.api.repos.availablePlugins = async () => [pluginEntry];
+  fake.api.plugins.installAll = async () => { pluginEntry.installed = true; return { total: 1, installed: 1, failed: [] }; };
+  fake.api.plugins.applyToBridge = async () => { bridgeReload += 1; return new Promise(() => {}); }; // bridge never finishes
+  window.location.hash = '#/extensions';
+  await flush(); await flush();
+  const dlBtn = doc.querySelector('.download-all-btn');
+  assert.ok(dlBtn, 'download-all button rendered');
+  dlBtn.click();
+  await flush(); await flush();
+  const root = doc.querySelector('#modal-root');
+  const confirmBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Download all');
+  assert.ok(confirmBtn, 'confirm modal shown');
+  confirmBtn.click();
+  await flush(); await flush(); await flush(); await flush();
+  const stuck = [...doc.querySelectorAll('button')].find((b) => /Downloading…/.test(b.textContent || ''));
+  assert.equal(stuck, undefined, 'no button left stuck on "Downloading…"');
+  assert.equal(bridgeReload, 1, 'bridge reload kicked off in the background');
 });

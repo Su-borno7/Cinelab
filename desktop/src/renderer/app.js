@@ -5005,7 +5005,18 @@ async function runInstallAll(repoUrl, stats, triggerBtn) {
     const result = await api.plugins.installAll(repoUrl);
     const failed = result.failed || [];
     if (result.installed > 0) {
-      try { await api.plugins.applyToBridge(); } catch { /* bridge status surfaces load failures */ }
+      // Reload the bridge in the background. Recompiling every enabled extension can
+      // take minutes — it used to be awaited BEFORE the toast and the finally block,
+      // leaving the button stuck on "Downloading… 94/94" with no feedback at all.
+      toast('Applying extensions — the bridge is reloading; providers may take a minute to reappear.', 'info', 5000);
+      Promise.resolve()
+        .then(() => api.plugins.applyToBridge())
+        .then((res) => {
+          const failedReload = res && Array.isArray(res.failed) ? res.failed : [];
+          if (failedReload.length) toast(`${failedReload.length} extension${failedReload.length === 1 ? '' : 's'} failed to load in the bridge`, 'error', 6000);
+          refreshBridge();
+        })
+        .catch((err) => toast(`Bridge reload failed: ${(err && err.message) || err}`, 'error', 6000));
     }
     if (failed.length) {
       toast(`${result.installed}/${result.total} installed · failed: ${failed.map((f) => f.name).join(', ')}`, 'error', 8000);

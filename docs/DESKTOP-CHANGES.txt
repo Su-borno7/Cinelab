@@ -3,6 +3,15 @@
   Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
 ================================================================================
 
+UNRELEASED — "Download all" no longer sticks on "Downloading… N/N" (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] When a repository's Download-all batch finished, the renderer awaited the bridge
+    reload (plugins:applyToBridge — the JVM recompiles every enabled extension, which
+    takes minutes on a big set) BEFORE showing the result toast and the finally block.
+    The button sat disabled on its last progress value with no feedback. The reload is
+    now kicked off in the background with a heads-up toast; the button restores
+    immediately and any bridge load failures toast when the reload completes.
+
 UNRELEASED — Downloads tab buttons work while a download is active (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [!] The downloads screen re-appended every row on each progress tick (appendChild even
