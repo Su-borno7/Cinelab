@@ -2114,3 +2114,30 @@ test('PiP timeline seeks through the ffmpeg restart; the back button restores th
   assert.equal(doc.querySelector('#player-video'), pipVideo, 'video returned to the overlay');
   assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
 });
+
+test('downloads re-render does not re-append rows while nothing changed (click-stable)', async () => {
+  // Regression: renderDownloads unconditionally appendChild'ed every row on each
+  // progress tick — the detach/re-insert mid-gesture swallowed cancel/remove/retry
+  // clicks while a download was active. The list must not move at all when the job
+  // set, order and signatures are unchanged.
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ name: 'vid', url: 'https://cdn.example.com/v.mp4' });
+  window.location.hash = '#/downloads';
+  await flush(); await flush();
+  const list = doc.querySelector('#downloads-list');
+  const row = list.querySelector('.download-row');
+  assert.ok(row, 'row rendered for the active job');
+  const before = list.querySelector('.icon-btn');
+  let appends = 0;
+  const origAppend = list.appendChild.bind(list);
+  list.appendChild = (n) => { appends += 1; return origAppend(n); };
+  // Navigate away and back — two full route renders with no job change
+  window.location.hash = '#/home';
+  await flush(); await flush();
+  window.location.hash = '#/downloads';
+  await flush(); await flush();
+  assert.equal(list.querySelector('.download-row'), row, 'row node is reused across renders');
+  assert.equal(list.querySelector('.icon-btn'), before, 'action button node is untouched');
+  assert.equal(appends, 0, 'no DOM re-append when order and signatures are unchanged');
+});

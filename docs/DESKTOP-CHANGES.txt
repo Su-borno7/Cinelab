@@ -3,6 +3,14 @@
   Branch history desktop-only, from the JVM bridge to a00450e (2026-12-17)
 ================================================================================
 
+UNRELEASED — Downloads tab buttons work while a download is active (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] The downloads screen re-appended every row on each progress tick (appendChild even
+    at the same position detaches and re-inserts), which tore the cancel / remove /
+    retry buttons out of the DOM mid-click and swallowed the gesture. Rows are now
+    re-appended only when the visible order actually changes; bursts of download
+    updates are coalesced through an in-flight render guard.
+
 UNRELEASED — Picture-in-Picture keeps playing and gains a working timeline (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] PiP rebuilt on the Document Picture-in-Picture API (Electron 45 / Chromium 140+):

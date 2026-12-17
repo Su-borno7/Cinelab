@@ -4670,30 +4670,48 @@ function downloadDetailText(job) {
   if (job.error) parts.push(job.error);
   return parts.join(' ');
 }
+let downloadsRendering = false;
+let downloadsRenderQueued = false;
 async function renderDownloads() {
-  const list = $('#downloads-list');
-  const jobs = await api.downloads.list();
-  const active = jobs.filter((j) => j.status === 'downloading' || j.status === 'queued').length;
-  $('#downloads-sub').textContent = jobs.length ? `${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${active} active` : 'Downloads stay on this device';
-  $('#downloads-empty').hidden = jobs.length > 0;
-  const seen = new Set();
-  for (const job of jobs) {
-    seen.add(job.id);
-    const signature = downloadsSignature(job);
-    let entry = downloadRowNodes.get(job.id);
-    if (entry && entry.signature === signature) {
-      entry.pill.textContent = job.status;
-      entry.detail.textContent = downloadDetailText(job);
-      entry.fill.style.width = `${Math.round((job.progress || 0) * 100)}%`;
-    } else {
-      if (entry) entry.node.remove();
-      entry = buildDownloadRow(job);
-      downloadRowNodes.set(job.id, entry);
+  // Coalesce bursts: a download emits an update per chunk batch — do not stack
+  // concurrent renders on top of each other (each awaits a list IPC round-trip).
+  if (downloadsRendering) { downloadsRenderQueued = true; return; }
+  downloadsRendering = true;
+  try {
+    const list = $('#downloads-list');
+    const jobs = await api.downloads.list();
+    const active = jobs.filter((j) => j.status === 'downloading' || j.status === 'queued').length;
+    $('#downloads-sub').textContent = jobs.length ? `${jobs.length} job${jobs.length === 1 ? '' : 's'} · ${active} active` : 'Downloads stay on this device';
+    $('#downloads-empty').hidden = jobs.length > 0;
+    const seen = new Set();
+    for (const job of jobs) {
+      seen.add(job.id);
+      const signature = downloadsSignature(job);
+      let entry = downloadRowNodes.get(job.id);
+      if (entry && entry.signature === signature) {
+        entry.pill.textContent = job.status;
+        entry.detail.textContent = downloadDetailText(job);
+        entry.fill.style.width = `${Math.round((job.progress || 0) * 100)}%`;
+      } else {
+        if (entry) entry.node.remove();
+        entry = buildDownloadRow(job);
+        downloadRowNodes.set(job.id, entry);
+      }
     }
-    list.appendChild(entry.node); // re-append keeps the visible order in sync
-  }
-  for (const [id, entry] of downloadRowNodes) {
-    if (!seen.has(id)) { entry.node.remove(); downloadRowNodes.delete(id); }
+    for (const [id, entry] of downloadRowNodes) {
+      if (!seen.has(id)) { entry.node.remove(); downloadRowNodes.delete(id); }
+    }
+    // Re-append ONLY when the visible order actually changed — appendChild detaches and
+    // re-inserts the node even at the same position, so the old unconditional re-append
+    // tore every row out of the DOM on each progress tick and swallowed the cancel /
+    // remove / retry clicks that landed mid-gesture.
+    const desired = jobs.map((job) => downloadRowNodes.get(job.id).node);
+    const current = [...list.children];
+    const sameOrder = current.length === desired.length && current.every((n, i) => n === desired[i]);
+    if (!sameOrder) for (const node of desired) list.appendChild(node);
+  } finally {
+    downloadsRendering = false;
+    if (downloadsRenderQueued) { downloadsRenderQueued = false; renderDownloads(); }
   }
 }
 function buildDownloadRow(job) {
