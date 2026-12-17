@@ -3,6 +3,19 @@
   Branch history desktop-only, from the JVM bridge to 384deac (2026-12-17)
 ================================================================================
 
+UNRELEASED — Extension auto-update is surfaced, never silent (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[+] Launch-time extension auto-updates now raise an in-app modal naming the extensions
+    that were updated and reloaded onto the bridge (was: a 6-second toast; failures
+    were swallowed entirely).
+[+] Failures are reported, not hidden: an update+failure launch lists both in the same
+    modal; a failure with zero updates shows an error toast naming the first failing
+    extension. The whole auto-update call failing also surfaces an error toast.
+[i] Behavior unchanged otherwise: only runs on launch, only when Settings → 'Check
+    app and extension updates on launch' is on; up-to-date extensions raise nothing;
+    applyToBridge reload happens only when at least one extension actually updated;
+    auto-update failures never block startup or the bridge.
+
 UNRELEASED — External subtitles & OpenSubtitles search in the player (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────
 [+] The player's Sources & subtitles panel now always shows a Subtitles section with

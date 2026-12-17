@@ -423,7 +423,7 @@ class ExtensionManager {
       try {
         results.push(await this.update(plugin.id));
       } catch (err) {
-        results.push({ updated: false, error: String(err.message || err), id: plugin.id });
+        results.push({ updated: false, error: String(err.message || err), id: plugin.id, name: plugin.name || plugin.internalName });
       }
     }
     this.onChange('plugins');

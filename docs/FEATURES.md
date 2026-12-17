@@ -219,7 +219,9 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
 - **Reload into the bridge without restarting** — extensions are re-applied on enable,
   update, removal or launch.
 - **jsDelivr proxy** option for GitHub-hosted repositories.
-- **Auto-update extensions on launch** (optional).
+- **Auto-update extensions on launch** (optional) — updates raise an in-app modal naming
+  what reloaded onto the bridge; failures surface as error toast / a failed list inside the
+  same modal, never silently swallowed.
 - **Filter** the catalogue/installed list by name, repo, or type; "installed only" toggle.
 
 ### Appearance & behaviour

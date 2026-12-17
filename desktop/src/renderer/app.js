@@ -5301,10 +5301,51 @@ api.onExtensionsChanged((eventName) => {
  * instead of relying on a native OS dialog the app does not control. */
 const updatePromptSeen = new Set();
 /**
+ * Launch-time extension auto-update report. Updates get an in-app modal naming
+ * what was reloaded onto the bridge; failures show an error toast (and are listed
+ * in the same modal when both happened) — never silently swallowed.
+ */
+function presentAutoExtensionUpdates(results) {
+  const list = Array.isArray(results) ? results : [];
+  const nameOf = (r) => (r && r.plugin && r.plugin.name) || (r && r.name) || (r && r.id) || 'extension';
+  const updated = list.filter((r) => r && r.updated).map(nameOf);
+  const failed = list.filter((r) => r && r.error).map((r) => ({ name: nameOf(r), error: String(r.error) }));
+  const reload = () => api.plugins.applyToBridge().finally(() => refreshBridge());
+  if (updated.length) {
+    openModal((card, close) => {
+      card.appendChild(el('h2', null, failed.length ? 'Extensions updated — some failed' : 'Extensions updated'));
+      card.appendChild(el('p', null, `${updated.length} extension${updated.length === 1 ? ' was' : 's were'} updated${failed.length === 0 ? ' and reloaded onto the bridge' : ''}:`));
+      const ul = el('ul', 'update-list');
+      for (const name of updated) ul.appendChild(el('li', null, name));
+      card.appendChild(ul);
+      if (failed.length) {
+        card.appendChild(el('div', 'setting-hint', `${failed.length} failed:`));
+        const ulFail = el('ul', 'update-list update-fail-list');
+        for (const f of failed) ulFail.appendChild(el('li', null, `${f.name} — ${f.error}`));
+        card.appendChild(ulFail);
+      }
+      const actions = el('div', 'modal-actions');
+      const ok = el('button', 'btn btn-accent', 'OK');
+      ok.onclick = close;
+      actions.append(ok);
+      card.appendChild(actions);
+    });
+    reload();
+    return;
+  }
+  if (failed.length) {
+    const first = failed[0];
+    toast(failed.length === 1
+      ? `Extension “${first.name}” failed to auto-update: ${first.error}`
+      : `${failed.length} extensions failed to auto-update — first: ${first.name} (${first.error})`, 'error');
+  }
+}
+
+/**
  * Instant popup when a newer desktop release is first detected (Windows/Linux
  * self-update path emits update:available the moment discovery confirms one).
  * Deliberately a modal, not a toast — the install itself still completes in the
- * background and a second prompt ("Update ready to install") appears when the
+ * background and a second prompt (“Update ready to install”) appears when the
  * download lands.
  */
 function showUpdateAvailableModal(payload) {
@@ -5488,15 +5529,12 @@ function watchBridgeUntilReady() {
   } catch (err) { console.warn('settings load failed', err); }
   window.addEventListener('hashchange', renderRoute);
 
-  // Optional: auto-update extensions on launch
+  // Optional: auto-update extensions on launch — surfaced, never silent:
+  // updates raise a modal naming what changed; failures show an error toast.
   if (state.settings?.checkUpdatesOnLaunch) {
-    api.plugins.updateAll().then((results) => {
-      const updated = (results || []).filter((r) => r.updated).length;
-      if (updated) {
-        api.plugins.applyToBridge().finally(() => refreshBridge());
-        toast(`${updated} extension${updated === 1 ? '' : 's'} auto-updated`, 'success');
-      }
-    }).catch(() => {});
+    api.plugins.updateAll()
+      .then((results) => presentAutoExtensionUpdates(results))
+      .catch((err) => toast(`Extension auto-update check failed: ${(err && err.message) || err}`, 'error'));
   }
 
   subscribeUpdateEvents();

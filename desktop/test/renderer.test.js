@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null, secretSet = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -43,7 +43,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
     downloadDir: '/tmp/cinelab-downloads', language: 'en', reduceMotion: false,
-    subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: false,
+    subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: !!checkUpdatesOnLaunch,
     secretSet: secretSet || {},
   };
   const homeItem = (n) => ({
@@ -134,7 +134,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       uninstall: async () => ({}),
       setEnabled: async () => {},
       update: async () => ({ updated: false }),
-      updateAll: async () => [],
+      updateAll: async () => (Array.isArray(pluginsUpdateAll) ? pluginsUpdateAll : []),
       applyToBridge: async () => ({ providers: [], failed: [] }),
     },
     onExtensionsChanged: (cb) => { handlers.extChanged = cb; return () => {}; },
@@ -1861,4 +1861,66 @@ test('OpenSubtitles: search results download and attach the subtitle', async () 
   const extRow = doc.querySelector('#player-subs-list .sub-external-row');
   assert.ok(extRow, 'downloaded subtitle listed as external');
   assert.match(extRow.textContent, /test/);
+});
+
+test('launch auto-update: extensions that updated raise a modal naming them', async () => {
+  const { window } = await boot({
+    checkUpdatesOnLaunch: true,
+    pluginsUpdateAll: [
+      { updated: true, plugin: { name: 'ProviderX Reloaded' } },
+      { updated: true, plugin: { name: 'ProviderY' } },
+      { updated: false, plugin: { name: 'ProviderZ' } }, // up to date — not listed
+    ],
+  });
+  const doc = window.document;
+  await flush();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'update modal raised at launch');
+  assert.match(modal.textContent, /Extensions updated/);
+  assert.match(modal.textContent, /ProviderX Reloaded/);
+  assert.match(modal.textContent, /ProviderY/);
+  assert.equal(modal.textContent.includes('ProviderZ'), false, 'up-to-date extensions are not listed');
+});
+
+test('launch auto-update: updates and failures share one modal with both lists', async () => {
+  const { window } = await boot({
+    checkUpdatesOnLaunch: true,
+    pluginsUpdateAll: [
+      { updated: true, plugin: { name: 'ProviderX' } },
+      { updated: false, error: 'repository unreachable', id: 'p2', name: 'ProviderY' },
+    ],
+  });
+  const doc = window.document;
+  await flush();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false);
+  assert.match(modal.textContent, /some failed/i);
+  assert.match(modal.textContent, /ProviderX/);
+  assert.match(modal.textContent, /ProviderY — repository unreachable/);
+});
+
+test('launch auto-update: failure with zero updates shows an error toast, not a modal', async () => {
+  const { window } = await boot({
+    checkUpdatesOnLaunch: true,
+    pluginsUpdateAll: [{ updated: false, error: 'manifest missing', id: 'p1', name: 'ProviderQ' }],
+  });
+  const doc = window.document;
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no modal for a pure-failure launch');
+  assert.match(doc.querySelector('#toast-root').textContent, /ProviderQ/);
+});
+
+test('launch auto-update: everything up to date stays quiet', async () => {
+  const { window } = await boot({
+    checkUpdatesOnLaunch: true,
+    pluginsUpdateAll: [{ updated: false, plugin: { name: 'ProviderX' } }],
+  });
+  const doc = window.document;
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no modal when nothing changed');
+  assert.equal(doc.querySelector('#toast-root').textContent.includes('Extensions updated'), false);
 });
