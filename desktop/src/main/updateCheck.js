@@ -11,7 +11,7 @@
  *  - A 10s AbortSignal timeout is attached to every fetch, before anything else.
  *  - ETag/If-None-Match is cached in `<userData>/update-check.json` — never in
  *    settings.json. A corrupt cache is moved aside as .corrupt-<ts> and reused as empty.
- *  - The ≥24h throttle applies to automatic (background) checks only, and advances
+ *  - The ≥1h throttle applies to automatic (background) checks only, and advances
  *    ONLY when GitHub answered (any HTTP response, including 304s and rate-limit
  *    bodies). Network-level failures do not advance it. Manual checks always hit
  *    the network — a user asking right now must not be told "checked recently".
@@ -26,7 +26,7 @@ const { compareVersions } = require('./version');
 
 const ENDPOINT = 'https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30';
 const TIMEOUT_MS = 10_000;
-const THROTTLE_MS = 24 * 60 * 60 * 1000;
+const THROTTLE_MS = 60 * 60 * 1000; // automatic (background) checks only — manual checks always reach the network
 const TAG_PREFIX = 'desktop-v';
 
 function platformExt(platform) {
@@ -185,7 +185,7 @@ async function checkForUpdates(options = {}) {
 
   if (!res.ok) {
     // An answered-but-failed check (5xx, rate limit, …) must NOT advance the
-    // 24h throttle — one transient failure must not mute update checks for a day.
+    // 1h throttle — one transient failure must not mute update checks for an hour.
     return { status: 'error', message: `GitHub returned HTTP ${res.status}` };
   }
 

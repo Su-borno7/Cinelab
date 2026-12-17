@@ -21,7 +21,7 @@
  *   anything else   — manual fallback
  *
  * Behaviour contract:
- *  - autoDownload: the check on launch (and every 6h) downloads in the
+ *  - autoDownload: the check on launch (and every hour while running) downloads in the
  *    background instead of nagging; when the download finishes a single
  *    "Restart to install" prompt is shown (one click to install).
  *  - "Later" dismisses the prompt; the update still installs on next quit
@@ -32,7 +32,7 @@
  */
 const updateCheck = require('./updateCheck');
 
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const CHECK_INTERVAL_MS = 60 * 60 * 1000; // launch + every hour while running
 const CHECK_TIMEOUT_MS = 15_000;
 const RELEASES_URL = 'https://github.com/Su-borno7/Cinelab/releases';
 const TAG_PREFIX = 'desktop-v';
@@ -162,7 +162,7 @@ function createAutoUpdater(deps = {}) {
       return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto' };
     }
     // 1) Discovery — desktop-v* tags only; reuses updateCheck.js semantics
-    //    (24h throttle, ETag cache, skip-version). Android releases invisible.
+    //    (1h throttle, ETag cache, skip-version). Android releases invisible.
     let found;
     try {
       found = await discover(auto);
@@ -211,7 +211,7 @@ function createAutoUpdater(deps = {}) {
     return true;
   }
 
-  /** Launch-time check (respects the caller's settings gate) + 6h interval. */
+  /** Launch-time check (respects the caller's settings gate) + hourly interval. */
   function start({ autoCheck = true } = {}) {
     if (autoCheck) check({ auto: true }).catch(() => {});
     if (!session.interval) {
@@ -225,7 +225,12 @@ function createAutoUpdater(deps = {}) {
     session.interval = null;
   }
 
-  return { check, checkManual, install, start, stop, autoUpdateSupported, RELEASES_URL };
+  /** Read-only session snapshot for the renderer pull on init — covers events lost at startup. */
+  function getState() {
+    return { available: session.available, downloaded: session.downloaded, lastError: session.lastError };
+  }
+
+  return { check, checkManual, install, start, stop, getState, autoUpdateSupported, RELEASES_URL };
 }
 
 module.exports = { createAutoUpdater, autoUpdateSupported, RELEASES_URL, CHECK_INTERVAL_MS };

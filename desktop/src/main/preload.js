@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   updatesSkip: (version) => invoke('updates:skip', version),
   onUpdateAvailable: subscribe('update:available'),
   onUpdateReady: subscribe('update:ready'),
+  updatesGetState: () => invoke('updates:get-state'),
   undoJsdelivrAutoSwitch: () => invoke('extensions:undoReachabilitySwitch'),
   backup: { import: () => invoke('backup:import') },
   openExternal: (url) => invoke('app:openExternal', url),

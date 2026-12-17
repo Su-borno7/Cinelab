@@ -5084,6 +5084,31 @@ api.onExtensionsChanged((eventName) => {
  * release on platforms that cannot self-update). We render one in-app prompt for both,
  * instead of relying on a native OS dialog the app does not control. */
 const updatePromptSeen = new Set();
+/**
+ * Instant popup when a newer desktop release is first detected (Windows/Linux
+ * self-update path emits update:available the moment discovery confirms one).
+ * Deliberately a modal, not a toast — the install itself still completes in the
+ * background and a second prompt ("Update ready to install") appears when the
+ * download lands.
+ */
+function showUpdateAvailableModal(payload) {
+  const version = (payload && payload.version) || '?';
+  openModal((card, close) => {
+    card.appendChild(el('h2', null, 'Update available'));
+    card.appendChild(el('p', null, `Cinelab ${version} is downloading in the background — you’ll get one more prompt when it’s ready to install (or it installs when you next quit).`));
+    const actions = el('div', 'modal-actions');
+    const skip = el('button', 'btn btn-ghost', 'Skip this version');
+    skip.onclick = () => {
+      try { api.updatesSkip?.(version); } catch { /* best effort */ }
+      toast(`Version ${version} won’t be announced again.`, 'info');
+      close();
+    };
+    const got = el('button', 'btn btn-accent', 'Got it');
+    got.onclick = close;
+    actions.append(skip, got);
+    card.appendChild(actions);
+  });
+}
 
 function showUpdateReadyModal(payload) {
   const version = (payload && payload.version) || '?';
@@ -5128,7 +5153,7 @@ function subscribeUpdateEvents() {
         const version = payload && payload.version;
         if (!version || updatePromptSeen.has(`avail:${version}`)) return;
         updatePromptSeen.add(`avail:${version}`);
-        toast(`Update ${version} available — downloading in the background…`, 'info', 6000);
+        showUpdateAvailableModal(payload);
       });
     }
     if (typeof api.onUpdateReady === 'function') {
@@ -5142,6 +5167,44 @@ function subscribeUpdateEvents() {
   } catch (err) {
     console.warn('update events unavailable', err);
   }
+}
+
+/**
+ * Backstop for events that raced the renderer's subscription at startup: the main
+ * process buffers update:* events, but if those were missed entirely (e.g. window
+ * hidden the whole time), pulling the current state on init still raises the prompt.
+ * Idempotent — the same updatePromptSeen set guards re-shows.
+ */
+async function pullUpdateState() {
+  try {
+    if (typeof api.updatesGetState !== 'function') return;
+    const s = await api.updatesGetState();
+    if (!s) return;
+    const current = s.current;
+    if (s.downloaded && s.downloaded.version) {
+      const key = `ready:${s.downloaded.version}`;
+      if (!updatePromptSeen.has(key)) {
+        updatePromptSeen.add(key);
+        showUpdateReadyModal({ version: s.downloaded.version, current, canSelfUpdate: true, url: s.url });
+        return;
+      }
+    }
+    if (s.available && s.available.version) {
+      if (s.canSelfUpdate) {
+        const key = `avail:${s.available.version}`;
+        if (!updatePromptSeen.has(key)) {
+          updatePromptSeen.add(key);
+          showUpdateAvailableModal({ version: s.available.version, current });
+        }
+      } else {
+        const key = `ready:${s.available.version}`;
+        if (!updatePromptSeen.has(key)) {
+          updatePromptSeen.add(key);
+          showUpdateReadyModal({ version: s.available.version, current, canSelfUpdate: false, url: s.url });
+        }
+      }
+    }
+  } catch { /* never let a pull break init */ }
 }
 
 /** ffmpeg prints `Duration: HH:MM:SS.ss` on its stderr banner — the main process parses it
@@ -5221,6 +5284,7 @@ function watchBridgeUntilReady() {
   }
 
   subscribeUpdateEvents();
+  pullUpdateState();
   subscribeTranscodeDuration();
   syncMaximizeButton();
   renderRoute(); // renders current hash or defaults to home — paints immediately

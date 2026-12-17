@@ -1,7 +1,36 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.34)
-  Branch history desktop-only, from the JVM bridge to 8132823 (2026-12-16)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.34+)
+  Branch history desktop-only, from the JVM bridge to 384deac (2026-12-17)
 ================================================================================
+
+UNRELEASED — Instant update pop-up on launch (desktop) (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[-] Bug: the app never showed an update prompt at startup, even when a new desktop
+    release was live. Three compounding causes:
+    1. `sendUpdateToRenderer` used `webContents.send` while the renderer hadn't
+       subscribed yet (startup race) — the event was silently dropped, and because
+       the send itself "succeeded" the native-dialog fallback in the manual path
+       never fired either.
+    2. A newly detected update only produced a 6s toast ("downloading in the
+       background…") — the real modal only appeared after the whole ~300 MB
+       download finished, which reads as "no prompt at all".
+    3. Auto discovery was throttled for 24h from the last successful check, and the
+       background interval only re-checked every 6h — so even a running app could
+       stay blind to a release for a day.
+[+] Fix:
+    1. update:* events are now buffered in the main process and replayed on
+       `did-finish-load`, so the prompt survives renderer startup/reload. The
+       buffer is replay-safe (did-start-navigation marks the renderer not-ready
+       until the next load completes).
+    2. `update:available` now opens a modal immediately (title "Update available",
+       "Got it" / "Skip this version"). The existing "ready to install" modal is
+       unchanged and still fires when the background download lands.
+    3. The auto-check throttle is 1h (was 24h) and the background re-check runs
+       hourly (was 6h). Manual checks from Settings always bypass the throttle.
+[i] Settings semantics unchanged — a deliberately persisted `checkUpdatesOnLaunch: false`
+    stays respected; the toggle is untouched.
+[i] Release needed: this is source-only on the branch; existing 1.0.34 installs
+    (and CI) keep the old behavior until a new desktop tag ships.
 
 DESKTOP 1.0.34 — HLS/DASH downloads via bundled ffmpeg (-c copy → .mp4) — feature #2 of the desktop pro-features batch (Dec 16, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────

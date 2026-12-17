@@ -84,20 +84,20 @@ test('current when latest desktop release is not newer', async () => {
   assert.equal(res.latest, '1.0.9');
 });
 
-test('throttle: a completed check blocks network for 24h; throttle does not advance on its own', async () => {
+test('throttle: a completed check blocks network for 1h; throttle does not advance on its own', async () => {
   const dir = tmpDir();
   let calls = 0;
   const t0 = 1_000_000;
   const fetchImpl = async () => { calls += 1; return okJson([release('desktop-v1.0.9')]); };
   await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 });
-  const throttled = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + 23 * HOUR });
+  const throttled = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + THROTTLE_MS - 1000 });
   assert.equal(throttled.status, 'throttled');
   assert.equal(throttled.retryAt, t0 + THROTTLE_MS);
   assert.equal(calls, 1, 'no network call while throttled');
   const cache = readCache(path.join(dir, 'update-check.json'));
   assert.equal(cache.lastCheckAt, t0, 'throttle does not advance itself');
-  const fresh = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + 24 * HOUR + 1 });
-  assert.equal(calls, 2, 'network allowed again after 24h');
+  const fresh = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.9', platform: 'linux', fetchImpl, auto: true, now: () => t0 + THROTTLE_MS + 1000 });
+  assert.equal(calls, 2, 'network allowed again after the throttle window');
   assert.equal(fresh.status, 'current');
 });
 
@@ -199,7 +199,7 @@ test('corrupt cache is moved aside and the check proceeds', async () => {
   assert.equal(leftovers.length, 1);
 });
 
-test('manual check (auto: false) bypasses the 24h throttle and hits the network', async () => {
+test('manual check (auto: false) bypasses the throttle and hits the network', async () => {
   const dir = tmpDir();
   let calls = 0;
   const t0 = 1_000_000;

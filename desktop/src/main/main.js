@@ -114,6 +114,11 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.on('maximize', () => mainWindow.webContents.send('window:maximized', true));
   mainWindow.on('unmaximize', () => mainWindow.webContents.send('window:maximized', false));
+  // did-finish-load fires for every navigation/reload; the renderer re-subscribes
+  // its update handlers during init each time, so replaying the buffer is safe.
+  mainWindow.webContents.on('did-finish-load', () => { rendererReady = true; flushUpdateEvents(); });
+  mainWindow.webContents.on('did-start-navigation', (_e, _url, _inPlace, isMainFrame) => { if (isMainFrame !== false) rendererReady = false; });
+  mainWindow.on('closed', () => { rendererReady = false; });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
@@ -144,10 +149,11 @@ function broadcastDownloads() {
 
 /**
  * Background auto-update (Windows NSIS / Linux AppImage): checks on launch and
- * every 6h, downloads silently, and raises a single "Restart now" prompt once
- * the download is ready. Falls back to the GitHub release dialog (open the
- * release page) when the platform cannot self-update — macOS CI builds are
- * unsigned, so Squirrel.Mac would refuse the update.
+ * every hour it stays running, downloads in the background, and raises a prompt
+ * the moment the update is detected and again once the download is ready.
+ * Falls back to the GitHub release dialog (open the release page) when the
+ * platform cannot self-update — macOS CI builds are unsigned, so Squirrel.Mac
+ * would refuse the update.
  */
 /** ffmpeg sidecar paths + cached availability (probed once per run). */
 const transcodeState = { paths: null, available: null, probeCache: new Map() };
@@ -172,14 +178,35 @@ async function transcodeAvailable() {
 }
 
 /** Fire-and-forget IPC to the renderer; false when no window can receive it. */
+// Update events must never get lost just because the renderer hasn't subscribed
+// yet (startup) or reloaded — the prompt the user sees depends on them. Buffer
+// every one and replay them once the window reports finished loading.
+const pendingUpdateEvents = [];
+let rendererReady = false;
+
 function sendUpdateToRenderer(channel, payload) {
-  try {
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
-      mainWindow.webContents.send(channel, payload);
-      return true;
+  const event = { channel, payload };
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+    if (rendererReady) {
+      try {
+        mainWindow.webContents.send(channel, payload);
+        return true;
+      } catch { /* fall through to the buffer */ }
     }
-  } catch { /* fall through */ }
+    pendingUpdateEvents.push(event); // flush on did-finish-load
+    return true;
+  }
+  // No window at all — keep the events for the next window/flush.
+  pendingUpdateEvents.push(event);
   return false;
+}
+
+function flushUpdateEvents() {
+  if (!mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isDestroyed()) return;
+  const queued = pendingUpdateEvents.splice(0, pendingUpdateEvents.length);
+  for (const { channel, payload } of queued) {
+    try { mainWindow.webContents.send(channel, payload); } catch { /* renderer gone — re-buffer */ pendingUpdateEvents.push({ channel, payload }); }
+  }
 }
 
 function initAutoUpdater() {
@@ -210,6 +237,10 @@ function initAutoUpdater() {
   return autoUpdaterManager; // null → caller falls back to updateCheck.js
 }
 
+// Last manual-path outcome — the renderer pulls this on startup so a discovery
+// that happened before it finished loading still prompts.
+let lastManualUpdate = null;
+
 async function autoCheckUpdates() {
   try {
     const settings = state && state.getSettings ? state.getSettings() : null;
@@ -226,6 +257,7 @@ async function autoCheckUpdates() {
       auto: true,
     });
     if (!result || result.status !== 'update-available') return;
+    lastManualUpdate = { version: result.version, current: result.current, url: result.url };
     if (sendUpdateToRenderer('update:ready', { version: result.version, current: result.current, canSelfUpdate: false, url: result.url })) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const { response } = await dialog.showMessageBox(mainWindow, {
@@ -306,6 +338,18 @@ function registerIpc() {
     const audioIndex = opts && Number.isInteger(opts.audioIndex) ? opts.audioIndex : 0;
     const reEncodeVideo = !!(opts && opts.reEncodeVideo);
     return proxy.transcodeUrlFor(target, safeHeaders, ssSec, { audioIndex, reEncodeVideo });
+  });
+
+  ipcMain.handle('updates:get-state', () => {
+    const manager = autoUpdaterManager; // created by the startup auto-check (or leave null)
+    const autoState = manager && typeof manager.getState === 'function' ? manager.getState() : null;
+    return {
+      available: (autoState && autoState.available) || (lastManualUpdate ? { version: lastManualUpdate.version } : null),
+      downloaded: autoState && autoState.downloaded ? autoState.downloaded : null,
+      current: app.getVersion(),
+      url: (lastManualUpdate && lastManualUpdate.url) || RELEASES_URL,
+      canSelfUpdate: !!autoState,
+    };
   });
 
   ipcMain.handle('updates:skip', (_event, version) => {

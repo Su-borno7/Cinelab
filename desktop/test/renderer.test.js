@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -69,6 +69,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
   };
   const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0 };
   const updateHandlers = { available: null, ready: null };
+  // Tests can override update state before boot() completes (see fake.api.updatesGetState).
   const healthState = { health: {}, lastWorking: {} };
   const libraryStore = new Map();
   const api = {
@@ -81,6 +82,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     openExternal: async (url) => { calls.openExternalUrls.push(url); },
     updatesInstall: async () => { calls.updatesInstall = (calls.updatesInstall || 0) + 1; return true; },
     updatesSkip: async (version) => { calls.skippedUpdate = version; return true; },
+    updatesGetState: async () => updateState, // tests can seed pending update state to exercise the startup pull
     showItemInFolder: async () => {},
     openPath: async () => '',
     pickDownloadDir: async () => '/tmp/cinelab-downloads',
@@ -1152,15 +1154,44 @@ test('dual-audio stream shows the track picker and restarts with the second trac
   assert.equal(doc.querySelector('#pc-audio-mark').textContent, 'ENG');
 });
 
-test('update:available shows a background-download toast, not a modal', async () => {
+test('update:available opens the update modal instantly', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
   for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
   assert.equal(typeof fake.updateHandlers.available, 'function');
   fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
   await flush();
-  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no modal for background download');
-  assert.match(doc.querySelector('#toast-root').textContent, /1\.0\.99/);
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'an update modal pops up the moment an update is detected');
+  assert.match(modal.textContent, /Update available/);
+  assert.match(modal.textContent, /1\.0\.99/);
+  // "Skip this version" persists the skip and closes
+  const skip = [...modal.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip this version');
+  assert.ok(skip, 'skip action offered');
+  skip.click();
+  await flush();
+  assert.equal(fake.calls.skippedUpdate, '1.0.99');
+  assert.equal(doc.querySelector('#modal-root').hidden, true);
+});
+
+test('startup pull: pending availability raises the modal without any event', async () => {
+  const { window } = await boot({ updateState: { available: { version: '1.0.99' }, downloaded: null, current: '1.0.98', url: 'https://example.com/rel', canSelfUpdate: true } });
+  const doc = window.document;
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'startup pull raises the update modal');
+  assert.match(modal.textContent, /Update available/);
+  assert.match(modal.textContent, /1\.0\.99/);
+});
+
+test('startup pull: fully downloaded update raises the ready-to-install modal', async () => {
+  const { window } = await boot({ updateState: { available: { version: '1.0.99' }, downloaded: { version: '1.0.99' }, current: '1.0.98', url: 'https://example.com/rel', canSelfUpdate: true } });
+  const doc = window.document;
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'startup pull raises the ready modal');
+  assert.match(modal.textContent, /Update ready to install/);
+  assert.match(modal.textContent, /1\.0\.99/);
 });
 
 test('Download all queues every episode after confirmation', async () => {

@@ -86,11 +86,14 @@ An Electron app ("Cinelab for PC") for Windows and Linux (macOS via local build)
   is enabled in Settings → Content**. The hero slowly auto-rotates (7 s) and pauses on
   background tabs, off-screen, hover and reduced-motion.
 - **Update check** — fixed macOS asset matching (`.dmg`, was AppImage); 10 s timeout as
-  the first step; ETag/If-None-Match caching and the ≥24 h throttle live in
+  the first step; ETag/If-None-Match caching and the ≥1 h throttle live in
   `update-check.json` (never in settings); auto-check stays quiet for 304/rate-limit/
   network errors; Settings shows the exact outcome (including error text); a newer
   release offers Download / Later / Skip this version. The desktop release workflow now
-  refuses to tag a version ≤ the last released desktop tag.
+  refuses to tag a version ≤ the last released desktop tag. Update events are buffered
+  in the main process and replayed on `did-finish-load` (no lost prompts at startup);
+  a detected update opens a modal immediately (Windows/Linux AppImage self-update path)
+  and again when the download is ready; background re-check runs hourly.
 - **Extension reachability probe** — `raw.githubusercontent.com` is probed (5 s timeout)
   at startup in the background; any HTTP response counts as alive. jsDelivr rewriting is
   engaged **only after two consecutive failures** and is undoable from an in-app toast;
