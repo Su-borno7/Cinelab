@@ -90,6 +90,7 @@ class Bridge {
 
   /** Start the bridge process; resolves to true when it reports CINELAB_PORT. */
   start() {
+    this._stopping = false; // an explicit (re)start re-arms the crash-recovery hook
     if (this._readyPromise) return this._readyPromise;
     this._readyPromise = new Promise((resolve) => {
       const java = this.findJava();
@@ -113,7 +114,7 @@ class Bridge {
         // Plugin bytecode comes from dex2jar and may reference Android classes we only stub.
         '-XX:+UnlockDiagnosticVMOptions',
         '-XX:-BytecodeVerificationRemote',
-        '-Xmx512m',
+        '-Xmx768m',
         // short-lived, IO-bound process: favour start-up time over peak JIT throughput
         '-XX:TieredStopAtLevel=1',
         '-XX:+UseSerialGC',
@@ -159,6 +160,7 @@ class Bridge {
       this.proc.stderr.on('data', onData);
       this.proc.on('exit', (code) => {
         this._log(`bridge: exited with code ${code}`);
+        const wasReady = this.ready;
         this.ready = false;
         this.proc = null;
         if (!settled) {
@@ -167,6 +169,11 @@ class Bridge {
           done(false);
         }
         this._readyPromise = null; // allow restart
+        if (wasReady && !this._stopping && typeof this.onUnexpectedExit === 'function') {
+          // OOM / plugin System.exit / native crash — the desktop app restarts the
+          // bridge and re-applies the enabled plugin set (see main.js).
+          try { this.onUnexpectedExit(code); } catch { /* recovery is best effort */ }
+        }
       });
       this.proc.on('error', (err) => {
         this.lastError = String(err);
@@ -179,6 +186,7 @@ class Bridge {
   }
 
   stop() {
+    this._stopping = true;
     if (this.proc) {
       try { this.proc.kill('SIGTERM'); } catch { /* already gone */ }
       this.proc = null;

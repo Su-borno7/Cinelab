@@ -1,4 +1,7 @@
 'use strict';
+const STALL_KILL_MS = 90 * 1000;   // HLS/DASH jobs that receive no bytes and no out_time_us for this long are dead
+const PLAYLIST_SNIFF_BYTES = 512 * 1024; // enough to hold even a movie-length m3u8 / MPD manifest
+const fmtMb = (bytes) => `${Math.floor((Number(bytes) || 0) / (1024 * 1024))} MB`;
 /**
  * Cinelab — download manager.
  * Direct media files (mp4/mkv/webm/mp3/…) are downloaded straight to disk with progress.
@@ -15,6 +18,24 @@ const { buildRemuxArgs, parseFfmpegDuration } = require('./transcode');
 
 const MAX_CONCURRENT = 2;
 const DISPLAY_NAME_MAX = 120;
+
+/** Sum #EXTINF durations in an HLS media playlist (VOD only) → seconds | null. */
+function parseM3u8Duration(text) {
+  if (!/#EXTM3U/.test(text)) return null;
+  let total = 0;
+  const re = /#EXTINF:([0-9]+(?:\.[0-9]+)?)/g;
+  let m;
+  while ((m = re.exec(text)) !== null) total += Number(m[1]);
+  return total > 0 ? total : null;
+}
+
+/** MPD mediaPresentationDuration="PT2H25M10.5S" → seconds | null. */
+function parseMpdDuration(text) {
+  const m = /mediaPresentationDuration="PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?"/.exec(text);
+  if (!m) return null;
+  const total = (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
+  return total > 0 ? total : null;
+}
 
 /** Close a WriteStream and wait until the fd is really gone; safe on a stream whose open is still pending. */
 function closeWriteStream(file) {
@@ -351,6 +372,57 @@ class DownloadManager {
     this._pump();
   }
 
+  /** Fetch the playlist head and estimate total duration (VOD m3u8 EXTINF sum, or
+   *  MPD mediaPresentationDuration). Used only for the progress bar; never throws. */
+  async _sniffStreamDuration(job) {
+    const url = String(job.url || '');
+    if (!/^https?:\/\//i.test(url)) return null;
+    const headers = {};
+    for (const [k, v] of Object.entries(job.headers || {})) headers[k] = String(v);
+    if (!Object.keys(headers).some((k) => /^user-agent$/i.test(k))) {
+      headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new Error('playlist sniff timed out')), 10000);
+    if (timer.unref) timer.unref();
+    try {
+      const res = await fetch(url, { headers, redirect: 'follow', signal: controller.signal });
+      if (!res.ok || !res.body) return null;
+      const reader = res.body.getReader();
+      const chunks = [];
+      let read = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        read += value.byteLength;
+        if (read > PLAYLIST_SNIFF_BYTES) { try { await reader.cancel(); } catch { /* ignore */ } return null; } // direct file, not a playlist
+        chunks.push(Buffer.from(value));
+      }
+      const text = Buffer.concat(chunks).toString('utf8');
+      const direct = parseM3u8Duration(text) ?? parseMpdDuration(text);
+      if (direct) return direct;
+      // Master playlist: it carries no EXTINF — fetch the first variant once instead.
+      const variant = /#EXT-X-STREAM-INF[^\n]*\n([^#\s][^\n]*)/.exec(text);
+      if (variant) {
+        try {
+          const child = new URL(variant[1].trim(), url).toString();
+          if (/^https?:\/\//i.test(child)) {
+            const res2 = await fetch(child, { headers, redirect: 'follow', signal: controller.signal });
+            if (res2.ok) {
+              const t2 = await res2.text();
+              if (t2.length <= PLAYLIST_SNIFF_BYTES) return parseM3u8Duration(t2);
+            }
+          }
+        } catch { /* fall through to unknown duration */ }
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Remux an HLS/DASH link to MP4 via the bundled ffmpeg (`-c copy`). No Range
    *  resume exists at the remux layer, so failures start from scratch and the
    *  partial file is removed — unlike the byte-download path above. */
@@ -358,6 +430,14 @@ class DownloadManager {
     const ffmpeg = this.getFfmpegPath ? this.getFfmpegPath() : null;
     if (!ffmpeg) throw new Error('HLS/DASH downloads need the bundled ffmpeg, which is not available in this build.');
     const partPath = `${job.filePath}.part`;
+    // Best-effort duration sniff so the bar can show a real percentage for HLS/DASH.
+    // ffmpeg starts NOW — the sniff fills job.durationSec in a few hundred ms and the
+    // progress handler picks it up for subsequent out_time_us records. Never fatal.
+    if (!(Number(job.durationSec) > 0)) {
+      this._sniffStreamDuration(job).then((d) => {
+        if (d && !(Number(job.durationSec) > 0)) job.durationSec = d;
+      }).catch(() => { /* duration stays unknown — byte counter still works */ });
+    }
     try { fs.unlinkSync(partPath); } catch { /* stale partial from a previous attempt */ }
     const controller = new AbortController();
     job.controller = controller;
@@ -379,8 +459,24 @@ class DownloadManager {
     // Duration line for VOD playlists) and any failure detail.
     let stdoutTail = '';
     let stderrTail = '';
-    let durationSec = null;
+    // May be filled from the playlist sniff, or from ffmpeg's stderr Duration line.
+    let remuxDurationSec = Number(job.durationSec) > 0 ? Number(job.durationSec) : null;
     let lastStatAt = 0;
+    let lastGrowthAt = Date.now();
+    let lastBytes = 0;
+    let stallReason = null;
+    // Byte counter ticks even when ffmpeg prints no out_time_us (HLS playlists without
+    // timestamps) — the user gets a live "1.2 GB" instead of a frozen "0 B".
+    const statTimer = setInterval(() => {
+      statPart();
+      if (job.receivedBytes > lastBytes) { lastBytes = job.receivedBytes; lastGrowthAt = Date.now(); }
+      else if (Date.now() - lastGrowthAt > STALL_KILL_MS) {
+        stallReason = `the stream stopped sending data (${fmtMb(job.receivedBytes)} received)`;
+        try { controller.abort(new Error(stallReason)); } catch { /* already dead */ }
+      }
+      this._emit(job);
+    }, 1000);
+    if (statTimer.unref) statTimer.unref();
     const statPart = () => {
       try { job.receivedBytes = fs.statSync(partPath).size; } catch { /* not yet created */ }
     };
@@ -393,9 +489,11 @@ class DownloadManager {
         const line = stdoutTail.slice(0, nl).trim();
         stdoutTail = stdoutTail.slice(nl + 1);
         const m = /^out_time_us=(\d+)$/.exec(line);
+        if (!remuxDurationSec && Number(job.durationSec) > 0) remuxDurationSec = Number(job.durationSec); // sniff landed after spawn
         if (m) {
           const outSec = Number(m[1]) / 1e6;
-          if (Number.isFinite(outSec) && durationSec) job.progress = Math.max(job.progress || 0, Math.min(0.99, outSec / durationSec));
+          if (Number.isFinite(outSec) && remuxDurationSec) job.progress = Math.max(job.progress || 0, Math.min(0.99, outSec / remuxDurationSec));
+          lastGrowthAt = Date.now(); // ffmpeg is making progress — not stalled
           const now = Date.now();
           if (now - lastStatAt > 800) { lastStatAt = now; statPart(); this._emit(job); }
         }
@@ -403,18 +501,19 @@ class DownloadManager {
     });
     child.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d).slice(-6000);
-      if (durationSec == null) {
+      if (remuxDurationSec == null) {
         const found = parseFfmpegDuration(stderrTail);
-        if (found) durationSec = found;
+        if (found) remuxDurationSec = found;
       }
     });
     const code = await new Promise((resolve, reject) => {
       child.on('error', reject);
       child.on('close', (c, signal) => resolve(signal ? -1 : c));
-    }).finally(() => { clearTimeout(timer); job.controller = null; job.child = null; });
+    }).finally(() => { clearTimeout(timer); clearInterval(statTimer); statPart(); this._emit(job); job.controller = null; job.child = null; });
     if (controller.signal.aborted || job.cancelled) {
       try { fs.unlinkSync(partPath); } catch { /* ignore */ }
       job.receivedBytes = 0;
+      if (stallReason) throw new Error(stallReason);
       throw new Error('cancelled');
     }
     if (code !== 0) {
@@ -552,4 +651,4 @@ class DownloadManager {
   }
 }
 
-module.exports = { DownloadManager, sanitizeFileName, MAX_PERSISTED_JOBS, INTERRUPT_ERROR };
+module.exports = { DownloadManager, sanitizeFileName, MAX_PERSISTED_JOBS, INTERRUPT_ERROR, parseM3u8Duration, parseMpdDuration };

@@ -1,7 +1,54 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.36)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.37)
   Branch history desktop-only, from the JVM bridge to bd58cba (2026-12-17)
 ================================================================================
+
+DESKTOP 1.0.37 — Update prompts, PiP back button, download progress (Dec 17, 2026)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] Play/pause glyph could get stuck out of sync — after PiP close, autoplay-rejected
+    play(), media-element source swaps and restartTranscodeAt, the overlay showed
+    “playing” while the video sat paused (and vice versa). The glyph is now re-derived
+    from video.paused on every settle point (updateTimeHud belt-and-braces, seeking,
+    play() catch paths, ICON_SYNC_EVENTS on ended/emptied/suspend/stalled/canplay/
+    loadeddata) instead of being tracked by hand.
+[!] HLS/DASH (ffmpeg remux) downloads showed no percentage and could hang forever on
+    a dead stream. Downloads now sniff the playlist head for a duration (m3u8 EXTINF
+    sum, MPD mediaPresentationDuration; first variant of master playlists, 512 KB cap,
+    10 s abort) and show a live percentage; a 1 s stat timer tracks received bytes
+    even when ffmpeg prints no out_time_us, and a 90 s stall watchdog aborts a remux
+    that stops receiving data (vs. silently sitting at 0 B forever). Downloads rows
+    show “N%” next to the byte counter.
+[!] A download queued from the player vanished into the background with no feedback
+    beyond a toast. A live progress prompt now opens right where the download was
+    started (percentage, MP4-remux note, bytes received/of total, cancel / retry /
+    show-in-folder / hide), mirroring the Downloads screen.
+[!] Background update downloads were invisible — no progress anywhere until the
+    restart dialog appeared. electron-updater's download-progress is now forwarded
+    over a new update:progress channel and rendered as a bar in BOTH the update
+    prompt and the Settings “Check for updates” row (shared sink with MB counters,
+    percentage and MB/s).
+[!] “Back to player” in PiP was ambiguous — users pressing it expected to stay in the
+    app while the floating player kept running. The HUD now has two buttons: “Back to
+    app” (hides the overlay, raises the app window via window:focusApp, keeps PiP
+    streaming) and a dedicated ✕ (closes the floating player, returning the element to
+    the overlay or ending playback when the overlay was already hidden — pipHold).
+[!] The hourly update-check throttle muted update prompts for releases we already
+    knew were newer: a throttled discovery response short-circuited before the
+    self-update. A throttled discovery with a cached newer release now proceeds to
+    the self-update anyway (zero extra API calls), still honouring a skipped version.
+[+] “Download all” (repository) (re)installed EVERY listed extension — including the
+    ones already installed — and its copy didn't say so. “Download all (N missing)”
+    now fetches only the extensions not yet installed (plugins:installMissing / the
+    onlyMissing path in installAll), leaves satisfied extensions untouched, and the
+    confirmation/progress/button copy reflects the missing-only semantics.
+[+] Bridge could die mid-session (e.g. a translation batch OOM) and leave the app
+    “Bridge offline” until relaunch. A recovery supervisor restarts the JVM (max 3
+    attempts per 10 minutes, never during quit), re-applies the enabled plugin set
+    and re-broadcasts bridge-ready. Translation now prewarms BEFORE the plugin reload
+    write lock is taken (a cold prewarm used to happen while holding it), translation
+    workers are coerced to 1–2, and the JVM is capped at -Xmx768m.
+[i] No behaviour change for current installs: missing-only install only kicks in via
+    the new code path; the everything-semantics remains available programmatically.
 
 DESKTOP 1.0.36 — Repo download screen hardening + hero/brand contrast (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────

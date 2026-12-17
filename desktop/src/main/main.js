@@ -225,6 +225,11 @@ function initAutoUpdater() {
     onUpdateAvailable: (version) => {
       sendUpdateToRenderer('update:available', { version, current: app.getVersion(), canSelfUpdate: true });
     },
+    onUpdateProgress: (info) => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents && !mainWindow.webContents.isDestroyed()) {
+        try { mainWindow.webContents.send('update:progress', info); } catch { /* transient — safe to drop */ }
+      }
+    },
     onUpdateReady: (info) => {
       const version = (info && info.version) || '?';
       return sendUpdateToRenderer('update:ready', {
@@ -497,6 +502,15 @@ function registerIpc() {
   });
   ipcMain.handle('window:close', () => mainWindow && mainWindow.close());
   ipcMain.handle('window:isMaximized', () => (mainWindow ? mainWindow.isMaximized() : false));
+  ipcMain.handle('window:focusApp', () => {
+    if (!mainWindow) return false;
+    try {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      return true;
+    } catch { return false; }
+  });
 
   // --- settings ----------------------------------------------------------------
   ipcMain.handle('settings:get', () => toPublicSettings(state.getSettings()));
@@ -555,6 +569,17 @@ function registerIpc() {
   ipcMain.handle('plugins:installAll', (event, repoUrl) => {
     if (typeof repoUrl !== 'string' || !repoUrl) throw new Error('Invalid repository URL');
     return extensions.installAll(repoUrl, {
+      onProgress: (p) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('extensions:installAllProgress', p);
+        }
+      },
+    });
+  });
+  ipcMain.handle('plugins:installMissing', (event, repoUrl) => {
+    if (typeof repoUrl !== 'string' || !repoUrl) throw new Error('Invalid repository URL');
+    return extensions.installAll(repoUrl, {
+      onlyMissing: true,
       onProgress: (p) => {
         if (!event.sender.isDestroyed()) {
           event.sender.send('extensions:installAllProgress', p);
@@ -683,6 +708,9 @@ async function seedVerifiedCatalogueRepo() {
   }
 }
 
+// Set in before-quit — gates the bridge auto-recovery so we don't respawn the JVM during shutdown.
+let appQuitting = false;
+
 app.whenReady().then(async () => {
   process.on('uncaughtException', (err) => {
     console.error('[startup] uncaught exception:', err);
@@ -794,6 +822,36 @@ app.whenReady().then(async () => {
     console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable'} — consecutive failures: ${s.consecutiveFailures}${s.forceRaw ? ', auto-proxy undone by user (raw pinned)' : ''}${s.autoProxied ? ', jsDelivr auto-active' : ''}`);
   }); // reachability probe — never blocks startup
 
+  // If the bridge dies mid-session (e.g. a translation batch OOM-kills the JVM after a
+  // repo install), restart it and re-apply the enabled set instead of leaving the pill
+  // at "Bridge offline" until the app is relaunched. Give up after 3 tries in 10 minutes.
+  const bridgeRecovery = { attempts: [] };
+  bridge.onUnexpectedExit = () => {
+    if (appQuitting) return;
+    const now = Date.now();
+    bridgeRecovery.attempts = bridgeRecovery.attempts.filter((t) => now - t < 10 * 60 * 1000);
+    if (bridgeRecovery.attempts.length >= 3) {
+      console.warn('[bridge] died too many times — not restarting automatically');
+      return;
+    }
+    bridgeRecovery.attempts.push(now);
+    console.warn(`[bridge] unexpected exit — restarting and re-applying plugins (attempt ${bridgeRecovery.attempts.length}/3)`);
+    setTimeout(() => {
+      if (appQuitting) return;
+      bridge.start().then((ok) => {
+        if (!ok) { broadcastBridgeReady(); return; }
+        const refs = extensions.enabledPluginPaths();
+        if (refs.length) {
+          bridge.reloadPlugins(refs)
+            .catch((err) => console.log('[bridge] recovery reload failed:', err))
+            .finally(broadcastBridgeReady);
+        } else {
+          broadcastBridgeReady();
+        }
+      });
+    }, 3000).unref();
+  };
+
   // Load the enabled extension set in the background; the renderer starts on
   // built-in screens and fills in provider content when the bridge is ready.
   bridge.start().then((ok) => {
@@ -822,6 +880,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  appQuitting = true;
   try { if (bridge) bridge.stop(); } catch { /* ignore */ }
   try { if (proxy) proxy.stop(); } catch { /* ignore */ }
   try { if (downloads) downloads.flush(); } catch { /* ignore */ }

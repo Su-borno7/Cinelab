@@ -2590,7 +2590,7 @@ video.addEventListener('playing', () => { setPlayerLoading(false); clearStallWat
 video.addEventListener('canplay', () => setPlayerLoading(false));
 video.addEventListener('waiting', () => setPlayerLoading(true));
 video.addEventListener('stalled', () => setPlayerLoading(true));
-video.addEventListener('seeking', () => setPlayerLoading(true));
+video.addEventListener('seeking', () => { setPlayerLoading(true); setPlayIcon(!video.paused); });
 video.addEventListener('seeked', () => { if (!video.paused && video.readyState >= 2) setPlayerLoading(false); });
 video.addEventListener('pause', () => { setPlayerLoading(false); clearStallWatchdog(); });
 video.addEventListener('ended', () => { setPlayerLoading(false); clearStallWatchdog(); });
@@ -2727,8 +2727,8 @@ async function restartTranscodeAt(absSec) {
   ensureAudioProbe().catch(() => { /* analyser optional */ });
   renderPlayerSources();
   syncSubtitleTracks(); // restartTranscodeAt wiped tracks — restore the user's subtitle
-  if (wasPaused) { setPlayerLoading(false); return; } // user had paused — arm the new position but don't force play
-  video.play().catch(() => setPlayerLoading(false));
+  if (wasPaused) { setPlayerLoading(false); setPlayIcon(false); return; } // user had paused — arm the new position but don't force play
+  video.play().catch(() => { setPlayerLoading(false); setPlayIcon(!video.paused); });
 }
 
 function audioTrackLabel(track, i) {
@@ -3755,7 +3755,7 @@ async function attachSource(link) {
   }
   renderPlayerSources();
   syncSubtitleTracks(); // attachSource wiped tracks — restore the user's subtitle
-  v.play().catch(() => setPlayerLoading(false)); // autoplay may need a gesture — stop the spinner, wait for the user
+  v.play().catch(() => { setPlayerLoading(false); setPlayIcon(!v.paused); }); // autoplay may need a gesture — stop the spinner, wait for the user
 }
 
 /** Full player teardown — pause, destroy engines, drop the src, hide the overlay, reset state. */
@@ -3860,6 +3860,7 @@ const pipActiveNow = () => !!pipWindow || document.pictureInPictureElement === v
 const PIP_PLAY_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>';
 const PIP_PAUSE_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/></svg>';
 const PIP_BACK_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M14 5h5v5M19 5l-7 7M10 19H5v-5M5 19l7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const PIP_CLOSE_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 function syncPip(active) { pipBtn.classList.toggle('active', !!active); pipBtn.setAttribute('aria-pressed', active ? 'true' : 'false'); }
 function pipHudTitle() { const ep = player.episode ? ` · ${episodeSummary(player.episode)}` : ''; return `${player.title || 'Now playing'}${ep}`; }
 function restoreVideoFromPip() {
@@ -3898,14 +3899,16 @@ function buildPipHud(doc) {
   const slot = doc.createElement('div'); slot.id = 'pip-video-slot';
   const top = doc.createElement('div'); top.id = 'pip-top'; top.textContent = pipHudTitle();
   const hud = doc.createElement('div'); hud.id = 'pip-hud';
-  const backBtn = doc.createElement('button'); backBtn.type = 'button';
-  backBtn.title = 'Back to player'; backBtn.setAttribute('aria-label', 'Back to player'); backBtn.innerHTML = PIP_BACK_SVG;
+  const focusBtn = doc.createElement('button'); focusBtn.type = 'button';
+  focusBtn.title = 'Back to app (keep PiP open)'; focusBtn.setAttribute('aria-label', 'Back to app'); focusBtn.innerHTML = PIP_BACK_SVG;
+  const closeBtn = doc.createElement('button'); closeBtn.type = 'button';
+  closeBtn.title = 'Close picture in picture'; closeBtn.setAttribute('aria-label', 'Close picture in picture'); closeBtn.innerHTML = PIP_CLOSE_SVG;
   const playBtn = doc.createElement('button'); playBtn.type = 'button';
   playBtn.title = 'Play or pause'; playBtn.setAttribute('aria-label', 'Play or pause');
   const time = doc.createElement('span'); time.id = 'pip-time';
   const seek = doc.createElement('input'); seek.id = 'pip-seek'; seek.type = 'range'; seek.min = '0'; seek.max = '1000'; seek.value = '0';
   seek.setAttribute('aria-label', 'Seek');
-  hud.append(backBtn, playBtn, time, seek);
+  hud.append(focusBtn, playBtn, time, seek, closeBtn);
   shell.append(slot, top, hud);
   doc.body.appendChild(shell);
   slot.appendChild(video); // move the live element into the PiP window — media keeps playing
@@ -3919,15 +3922,22 @@ function buildPipHud(doc) {
     const dur = absoluteDurationSec();
     if (Number.isFinite(dur) && dur > 0) { setPlayerLoading(true); seekToAbsolute((Number(seek.value) / 1000) * dur); }
   });
-  backBtn.addEventListener('click', () => {
-    // Return to the full player without stopping playback.
-    player.pipHold = false;
-    restoreVideoFromPip();
-    $('#player-overlay').hidden = false;
-    syncPip(false);
-    updateTimeHud();
-    const w = pipWindow; pipWindow = null; pipEls = null; // clear first so pagehide doesn't double-restore
-    if (w) w.close();
+  focusBtn.addEventListener('click', () => {
+    // Go back to the app; the PiP window stays open and keeps the media. The overlay
+    // hides (like closing the player) so the app doesn't sit on an empty black frame;
+    // the main process raises the app window since window.focus() from inside the PiP
+    // document would focus the PiP window itself. Closing the player this way arms
+    // pipHold — tearing down happens when the PiP window closes.
+    try { api.window.focusApp?.(); } catch { /* best effort */ }
+    document.exitFullscreen?.().catch(() => {});
+    $('#player-overlay').hidden = true;
+    player.pipHold = true;
+    toast('Still playing in Picture in Picture — close the floating player to stop.', 'info');
+  });
+  closeBtn.addEventListener('click', () => {
+    // Explicit close: returns the element to the overlay (or ends playback if the
+    // overlay was already closed while PiP was holding the media).
+    const w = pipWindow; if (w) w.close();
   });
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); if (pipWindow) pipWindow.close(); } });
   return { playBtn, time, seek, top };
@@ -4012,7 +4022,7 @@ $('#pc-skip').addEventListener('click', () => {
 
 $('#player-panel-toggle').addEventListener('click', () => { $('#player-panel').hidden = !$('#player-panel').hidden; });
 $('#pc-play').addEventListener('click', togglePlay);
-function togglePlay() { if (video.paused) video.play().catch(() => setPlayerLoading(false)); else video.pause(); }
+function togglePlay() { if (video.paused) video.play().catch(() => { setPlayerLoading(false); setPlayIcon(!video.paused); }); else video.pause(); }
 
 /* volume: bar + mute toggle, remembered across sessions (localStorage like the search scope) */
 const VOLUME_KEY = 'cinelab.player.volume';
@@ -4168,6 +4178,9 @@ video.addEventListener('ended', () => {
   if (state.settings?.autoplayNext && player.episode) playNextEpisode(true);
 });
 function updateTimeHud() {
+  // Belt and braces: the play/pause glyph is derived from video.paused — events
+  // cover transitions, this covers any path that missed one (PiP close, stalls, etc.).
+  setPlayIcon(!video.paused);
   const absDur = absoluteDurationSec();
   const dur = Number.isFinite(absDur) && absDur > 0 ? absDur : 0;
   const cur = absoluteCurrentSec();
@@ -4186,6 +4199,11 @@ function updateTimeHud() {
   updatePipHud();
 }
 
+// Media-element truth: re-derive play/pause glyph from video.paused whenever media
+// state might have shifted without a play/pause event (attachSource swaps, HLS stalls,
+// autoplay-gesture rejection). Idempotent attribute toggle — safe to call anywhere.
+const ICON_SYNC_EVENTS = ['ended', 'emptied', 'suspend', 'stalled', 'canplay', 'loadeddata'];
+for (const ev of ICON_SYNC_EVENTS) video.addEventListener(ev, () => setPlayIcon(!video.paused));
 video.addEventListener('timeupdate', () => {
   updateTimeHud();
   const now = Date.now();
@@ -4510,21 +4528,120 @@ async function downloadDetail(d, provider, url, button) {
   } finally { button.disabled = false; }
 }
 
+/** Live progress for a queued download, shown right where it was picked (the
+ *  “download prompt”). Mirrors the Downloads screen row so both stay consistent. */
+function openDownloadProgressModal(jobId, displayName) {
+  let detachDownloadListener = () => {};
+  openModal((card, close) => {
+    const title = el('h2', null, 'Downloading');
+    card.appendChild(title);
+    card.appendChild(el('p', null, displayName));
+    const bar = el('div', 'download-bar');
+    bar.style.marginTop = '4px';
+    const fill = el('div');
+    fill.style.width = '0%';
+    bar.appendChild(fill);
+    card.appendChild(bar);
+    const label = el('div', 'setting-hint', 'Queued…');
+    label.style.marginTop = '6px';
+    card.appendChild(label);
+    const hint = el('div', 'setting-hint', 'You can keep browsing — the download runs in the background.');
+    hint.style.opacity = '.75';
+    card.appendChild(hint);
+    const actions = el('div', 'modal-actions');
+    const retry = el('button', 'btn btn-ghost', 'Retry');
+    retry.hidden = true;
+    const folder = el('button', 'btn btn-ghost', 'Show in folder');
+    folder.hidden = true;
+    const cancel = el('button', 'btn btn-ghost', 'Cancel download');
+    const hide = el('button', 'btn btn-accent', 'Hide');
+    actions.append(retry, folder, cancel, hide);
+    card.appendChild(actions);
+    let off = null;
+    const detach = () => { try { if (off) off(); } catch { /* already detached */ } off = null; };
+    detachDownloadListener = detach;
+    retry.onclick = async () => {
+      retry.disabled = true;
+      try { await api.downloads.retry(jobId); } catch (err) { toast(`Couldn’t retry: ${(err && err.message) || err}`, 'error'); }
+      retry.disabled = false;
+      retry.hidden = true;
+      title.textContent = 'Downloading';
+    };
+    folder.onclick = () => {
+      try {
+        // file path rides on the latest job snapshot
+        if (current && current.filePath) api.showItemInFolder(current.filePath);
+      } catch { /* best effort */ }
+    };
+    cancel.onclick = async () => {
+      cancel.disabled = true;
+      cancel.textContent = 'Cancelling…';
+      try { await api.downloads.cancel(jobId); } catch { /* the row will settle it */ }
+      toast('Download cancelled.', 'info', 2500);
+      close();
+    };
+    hide.onclick = () => {
+      if (hide.textContent === 'Hide') toast('Download runs in the background — see Downloads.', 'info', 2500);
+      close();
+    };
+    let current = null;
+    try {
+      off = api.downloads.onUpdate((jobs) => {
+        const list = Array.isArray(jobs) ? jobs : [];
+        const job = list.find((j) => j && j.id === jobId);
+        if (!job) return;
+        current = job;
+        if (job.status === 'done') {
+          title.textContent = 'Download complete';
+          fill.style.width = '100%';
+          const size = job.receivedBytes != null ? fmtBytes(job.receivedBytes) : '';
+          label.textContent = size ? `${size} saved` : 'Saved';
+          hint.hidden = true;
+          cancel.hidden = true; retry.hidden = true; folder.hidden = false;
+          hide.textContent = 'Done';
+          return;
+        }
+        if (job.status === 'error') {
+          title.textContent = 'Download failed';
+          label.textContent = job.error || 'Unknown error';
+          hint.textContent = 'Transient network errors are retried automatically. This may still be recoverable — or retry now.';
+          cancel.hidden = true; folder.hidden = true;
+          retry.hidden = false;
+          hide.textContent = 'Close';
+          return;
+        }
+        title.textContent = job.status === 'queued' ? 'Queued' : 'Downloading';
+        const pct = Number.isFinite(job.progress) ? Math.round(job.progress * 100) : 0;
+        fill.style.width = `${pct}%`;
+        const parts = [];
+        if (pct > 0) parts.push(`${pct}%`);
+        if (job.ffmpeg) parts.push('MP4 remux');
+        if (job.receivedBytes != null) parts.push(fmtBytes(job.receivedBytes));
+        if (job.totalBytes) parts.push(`of ${fmtBytes(job.totalBytes)}`);
+        label.textContent = parts.join(' · ') || 'Starting…';
+      });
+    } catch { /* the Downloads screen still shows live progress */ }
+  }, () => detachDownloadListener());
+}
+
 async function queueDownload(link, label, provider, button) {
   try {
     const headers = playerHeaders(link);
     const remux = !!(link.isM3u8 || link.isDash);
-    await api.downloads.enqueue({
+    const name = sanitizeName(`${label}${remux ? '.mp4' : extFromUrl(link.url)}`);
+    const job = await api.downloads.enqueue({
       url: link.url,
-      name: sanitizeName(`${label}${remux ? '.mp4' : extFromUrl(link.url)}`),
+      name,
       headers,
       referer: link.referer || undefined,
       proxyBase: null,
       provider,
       ffmpeg: remux || undefined,
     });
-    toast(remux ? 'Added to downloads — HLS/DASH will be remuxed to MP4' : 'Added to downloads', 'success');
-    go('downloads');
+    // Stay in the download prompt and show live progress — the user asked for a
+    // percentage readout right where the download is started.
+    if (job && job.id) openDownloadProgressModal(job.id, name);
+    else toast(remux ? 'Added to downloads — HLS/DASH will be remuxed to MP4' : 'Added to downloads', 'success');
   } catch (err) {
     toast(`Couldn’t queue download: ${err.message || err}`, 'error');
   }
@@ -4665,6 +4782,9 @@ function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : 
 function downloadDetailText(job) {
   const parts = [];
   if (job.ffmpeg) parts.push('MP4 remux');
+  const isActive = job.status === 'downloading' || job.status === 'queued';
+  const pct = Number.isFinite(job.progress) ? Math.round(job.progress * 100) : null;
+  if (isActive && pct != null && pct > 0) parts.push(`${pct}%`);
   if (job.receivedBytes != null) parts.push(fmtBytes(job.receivedBytes));
   if (job.totalBytes) parts.push(`of ${fmtBytes(job.totalBytes)}`);
   if (job.error) parts.push(job.error);
@@ -4981,10 +5101,9 @@ function repoInstallStats(available) {
 }
 
 /**
- * Per-repository "Download all" — the desktop analogue of Android's
- * DownloadPluginsInRepository. Visible only while the repo has at least one
- * extension not yet installed (Android behaviour); the install itself
- * (re)installs every listed extension (desktop semantics requested by user).
+ * Per-repository "Download all (N missing)" — the desktop analogue of Android's
+ * per-repository download-all. Only the extensions not yet installed are fetched;
+ * already-installed ones are left alone.
  */
 /** Kick off a bridge reload without holding the UI hostage to it. Toasts failures. */
 function applyToBridgeInBackground() {
@@ -5002,21 +5121,20 @@ const installAllInFlight = new Set();
 async function runInstallAll(repoUrl, stats, triggerBtn) {
   if (installAllInFlight.has(repoUrl)) return;
   const repoName = (stats && stats.repo && stats.repo.name) || repoUrl;
-  const total = stats ? stats.total : 0;
   const missing = stats ? stats.missing : 0;
   const ok = await confirmModal(
-    'Download all extensions',
-    `Install all ${total} extension${total === 1 ? '' : 's'} from “${repoName}”? This (re)installs every listed extension, including ${total - missing} already installed.`,
-    'Download all',
+    'Download missing extensions',
+    `Install the ${missing} extension${missing === 1 ? '' : 's'} not yet installed from “${repoName}”? Already-installed extensions are left untouched.`,
+    'Download missing',
   );
   if (!ok) return;
   installAllInFlight.add(repoUrl);
-  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = `Downloading… 0/${total}`; }
+  if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = `Downloading… 0/${missing}`; }
   const off = api.plugins.onInstallAllProgress((p) => {
     if (p && p.repoUrl === repoUrl && triggerBtn) triggerBtn.textContent = `Downloading… ${p.done}/${p.total}`;
   });
   try {
-    const result = await api.plugins.installAll(repoUrl);
+    const result = await api.plugins.installMissing(repoUrl);
     const failed = result.failed || [];
     if (result.installed > 0) {
       // Reload the bridge in the background. Recompiling every enabled extension can
@@ -5068,7 +5186,7 @@ function renderDiscoverBody(available) {
     const groupStats = statsByRepo.get(group.repo.url);
     if (!group.error && groupStats && groupStats.missing > 0) {
       const dl = el('button', 'btn btn-small btn-ghost download-all-btn', `Download all (${groupStats.missing} missing)`);
-      dl.title = `Install all ${groupStats.total} extensions from this repository`;
+      dl.title = `Install the ${groupStats.missing} extension${groupStats.missing === 1 ? '' : 's'} from this repository that are not installed yet`;
       dl.onclick = () => runInstallAll(group.repo.url, groupStats, dl);
       head.appendChild(dl);
     }
@@ -5538,6 +5656,9 @@ async function renderSettings() {
             status.textContent = `You're on the latest version.`;
           } else if (result.status === 'update-available') {
             status.textContent = `Update available: v${result.version} — downloading in the background. You'll be asked to restart when it's ready.`;
+            const sink = (p) => { if (!status.isConnected) { updateProgressSinks.delete(sink); return; } paintUpdateProgress({ label: status }, p); };
+            updateProgressSinks.add(sink);
+            if (updateProgressState) paintUpdateProgress({ label: status }, updateProgressState);
           } else if (result.status === 'update-ready') {
             status.textContent = `Update ready: v${result.version}`;
             const install = el('button', 'btn btn-small btn-accent update-dl', 'Restart to install');
@@ -5727,6 +5848,43 @@ api.onExtensionsChanged((eventName) => {
  * release on platforms that cannot self-update). We render one in-app prompt for both,
  * instead of relying on a native OS dialog the app does not control. */
 const updatePromptSeen = new Set();
+
+/** Live progress for the background update download (electron-updater's download-progress).
+ *  The update prompt and the Settings “Check for updates” row both render from this;
+ *  sinks are called on every event and drop themselves once their node is gone. */
+let updateProgressState = null; // { percent, transferred, total, bytesPerSecond }
+const updateProgressSinks = new Set();
+function notifyUpdateProgress(p) {
+  updateProgressState = p;
+  for (const sink of [...updateProgressSinks]) {
+    try { sink(p); } catch { updateProgressSinks.delete(sink); }
+  }
+}
+function fmtMb(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n < 0) return '—';
+  return n >= 1024 * 1024 * 1024 ? `${(n / (1024 * 1024 * 1024)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1024 * 1024)))} MB`;
+}
+function fmtRate(bps) {
+  const n = Number(bps);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB/s` : `${Math.round(n / 1024)} KB/s`;
+}
+/** Paint `sink.fill`/`sink.label` from a progress event. */
+function paintUpdateProgress(sink, p) {
+  if (!p) return;
+  const pct = Number(p.percent);
+  const pctText = Number.isFinite(pct) ? `${Math.min(100, Math.max(0, pct)).toFixed(0)}%` : '';
+  if (sink.fill) sink.fill.style.width = `${Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0}%`;
+  if (sink.label) {
+    const parts = [];
+    if (p.transferred != null && p.total) parts.push(`${fmtMb(p.transferred)} of ${fmtMb(p.total)}`);
+    if (pctText) parts.push(pctText);
+    const rate = fmtRate(p.bytesPerSecond);
+    if (rate) parts.push(rate);
+    sink.label.textContent = `Downloading update… ${parts.join(' · ')}`;
+  }
+}
 /**
  * Launch-time extension auto-update report. Updates get an in-app modal naming
  * what was reloaded onto the bridge; failures show an error toast (and are listed
@@ -5780,6 +5938,23 @@ function showUpdateAvailableModal(payload) {
   openModal((card, close) => {
     card.appendChild(el('h2', null, 'Update available'));
     card.appendChild(el('p', null, `Cinelab ${version} is downloading in the background — you’ll get one more prompt when it’s ready to install (or it installs when you next quit).`));
+    // Live progress for the background download — electron-updater pushes update:progress.
+    const prog = el('div', 'update-dl-progress');
+    prog.style.cssText = 'margin: 6px 0 2px';
+    const bar = el('div', 'download-bar');
+    bar.style.marginTop = '0';
+    const fill = el('div');
+    fill.style.width = '0%';
+    bar.appendChild(fill);
+    const label = el('div', 'setting-hint', updateProgressState ? '' : 'Starting download…');
+    label.style.marginTop = '6px';
+    prog.append(bar, label);
+    card.appendChild(prog);
+    const sink = (p) => paintUpdateProgress({ fill, label }, p);
+    updateProgressSinks.add(sink);
+    if (updateProgressState) paintUpdateProgress({ fill, label }, updateProgressState);
+    const origClose = close;
+    close = () => { updateProgressSinks.delete(sink); origClose(); };
     const actions = el('div', 'modal-actions');
     const skip = el('button', 'btn btn-ghost', 'Skip this version');
     skip.onclick = () => {
@@ -5791,7 +5966,7 @@ function showUpdateAvailableModal(payload) {
     got.onclick = close;
     actions.append(skip, got);
     card.appendChild(actions);
-  });
+  }, () => { if (promptSink) updateProgressSinks.delete(promptSink); });
 }
 
 function showUpdateReadyModal(payload) {
@@ -5839,6 +6014,9 @@ function subscribeUpdateEvents() {
         updatePromptSeen.add(`avail:${version}`);
         showUpdateAvailableModal(payload);
       });
+    }
+    if (typeof api.onUpdateProgress === 'function') {
+      api.onUpdateProgress((payload) => notifyUpdateProgress(payload || null));
     }
     if (typeof api.onUpdateReady === 'function') {
       api.onUpdateReady((payload) => {

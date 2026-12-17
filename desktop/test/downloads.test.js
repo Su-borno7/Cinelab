@@ -9,7 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const { DownloadManager, sanitizeFileName, INTERRUPT_ERROR } = require('../src/main/downloads');
+const { DownloadManager, sanitizeFileName, INTERRUPT_ERROR, parseM3u8Duration, parseMpdDuration } = require('../src/main/downloads');
 
 function tmp() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-dl-'));
@@ -425,4 +425,19 @@ test('remux job without ffmpeg available fails with a clear message, no spawn', 
   await waitFor(() => job.status === 'error');
   assert.equal(spawnCalls.length, 0, 'ffmpeg was never spawned');
   assert.match(job.error, /ffmpeg/i);
+});
+
+test('parseM3u8Duration sums EXTINF across a VOD playlist, ignores masters', () => {
+  const vod = '#EXTM3U\n#EXT-X-TARGETDURATION:10\n#EXTINF:9.009,\nseg00.ts\n#EXTINF:9.009,\nseg01.ts\n#EXTINF:5.5,\nseg02.ts\n#EXT-X-ENDLIST\n';
+  assert.equal(Math.round(parseM3u8Duration(vod) * 1000) / 1000, 23.518);
+  const master = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080\n1080/index.m3u8\n';
+  assert.equal(parseM3u8Duration(master), null);
+  assert.equal(parseM3u8Duration('not a playlist'), null);
+});
+
+test('parseMpdDuration reads mediaPresentationDuration, needs an MPD', () => {
+  assert.equal(parseMpdDuration('<MPD mediaPresentationDuration="PT2H25M10S" type="static">'), 8700 + 10);
+  assert.equal(parseMpdDuration('<MPD mediaPresentationDuration="PT44M30.5S">'), 44 * 60 + 30.5);
+  assert.equal(parseMpdDuration('<MPD type="dynamic">'), null);
+  assert.equal(parseMpdDuration('#EXTM3U'), null);
 });

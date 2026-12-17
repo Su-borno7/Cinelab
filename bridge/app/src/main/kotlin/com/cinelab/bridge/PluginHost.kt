@@ -132,7 +132,7 @@ class PluginHost(private val cacheDir: File) {
     private fun prewarmTranslations(refs: List<PluginRef>) {
         if (refs.size < 2) return
         val pool = java.util.concurrent.Executors.newFixedThreadPool(
-            Runtime.getRuntime().availableProcessors().coerceIn(2, 3) // dex2jar is memory hungry (-Xmx512m)
+            Runtime.getRuntime().availableProcessors().coerceIn(1, 2) // dex2jar is memory hungry (-Xmx768m); one lane is often enough
         )
         try {
             refs.map { ref -> pool.submit(java.util.concurrent.Callable { runCatching { translatedJar(File(ref.filePath)) } }) }
@@ -201,11 +201,18 @@ class PluginHost(private val cacheDir: File) {
         throw IllegalStateException("manifest.json not found in ${cs3.name}")
     }
 
+    /**
+     * Translate every plugin in the set (CPU/disk only — no shared state). Call this BEFORE
+     * taking the write lock: translation can take minutes for a cold cache, while provider
+     * calls only need the read lock and should not be starved by it. reload() assumes the
+     * translations are warm; anything missing is still translated on demand inside loadOne().
+     */
+    fun prewarm(refs: List<PluginRef>) = prewarmTranslations(refs)
+
     /** Unload everything, then load the given plugin set. */
     @Synchronized
     fun reload(refs: List<PluginRef>): Pair<List<Loaded>, List<Failure>> {
         unloadAll()
-        prewarmTranslations(refs)
         val newLoaded = mutableListOf<Loaded>()
         val failures = mutableListOf<Failure>()
         for (ref in refs) {

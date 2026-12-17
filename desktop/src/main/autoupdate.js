@@ -31,6 +31,7 @@
  *  - app.isPackaged is required — in dev the updater is a no-op (null).
  */
 const updateCheck = require('./updateCheck');
+const { compareVersions } = require('./version');
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // launch + every hour while running
 const CHECK_TIMEOUT_MS = 15_000;
@@ -62,6 +63,8 @@ function autoUpdateSupported(platform = process.platform, env = process.env) {
  *   onUpdateAvailable(version): optional — notified when a background download starts
  *   onUpdateReady(info): optional — notified instead of the native restart dialog;
  *     return false to fall back to the native dialog (renderer unreachable)
+ *   onUpdateProgress(info): optional — { bytesPerSecond, percent, transferred, total }
+ *     pushed while the background download runs (electron-updater's download-progress)
  */
 function createAutoUpdater(deps = {}) {
   const {
@@ -76,6 +79,7 @@ function createAutoUpdater(deps = {}) {
     log = console,
     onUpdateAvailable = null,
     onUpdateReady = null,
+    onUpdateProgress = null,
   } = deps;
 
   if (!isPackaged) return null;
@@ -90,6 +94,13 @@ function createAutoUpdater(deps = {}) {
       return null;
     }
   }
+  const readSkipped = () => {
+    try {
+      const raw = userDataDir ? require('fs').readFileSync(require('path').join(userDataDir, 'update-check.json'), 'utf8') : null;
+      const cache = raw ? JSON.parse(raw) : null;
+      return cache && typeof cache.skippedVersion === 'string' ? cache.skippedVersion : null;
+    } catch { return null; }
+  };
   const discover = deps.discover || (userDataDir
     ? (auto) => updateCheck.checkForUpdates({ userDataDir, currentVersion, platform, auto })
     : async () => ({ status: 'error', message: 'userDataDir is required for update discovery' }));
@@ -146,6 +157,20 @@ function createAutoUpdater(deps = {}) {
     log.log && log.log('[autoupdate] update available:', session.available.version);
     try { if (typeof onUpdateAvailable === 'function') onUpdateAvailable(session.available.version); } catch { /* notify-only */ }
   });
+  autoUpdater.on('download-progress', (info) => {
+    if (typeof onUpdateProgress !== 'function') return;
+    const percent = Number(info && info.percent);
+    const transferred = Number(info && info.transferred);
+    const total = Number(info && info.total);
+    try {
+      onUpdateProgress({
+        percent: Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : null,
+        transferred: Number.isFinite(transferred) ? transferred : null,
+        total: Number.isFinite(total) ? total : null,
+        bytesPerSecond: Number.isFinite(Number(info && info.bytesPerSecond)) ? Number(info.bytesPerSecond) : null,
+      });
+    } catch { /* progress must never break the updater */ }
+  });
   autoUpdater.on('update-downloaded', (info) => {
     session.downloaded = { version: (info && info.version) || (session.available && session.available.version) || '?' };
     log.log && log.log('[autoupdate] update downloaded:', session.downloaded.version);
@@ -169,10 +194,22 @@ function createAutoUpdater(deps = {}) {
     } catch (err) {
       found = { status: 'error', message: String((err && err.message) || err) };
     }
-    if (!found || found.status !== 'update-available') {
-      // current | throttled | skipped | unknown | error — the renderer knows
-      // how to present all of these; auto callers stay silent either way.
+    if (!found || (found.status !== 'update-available' && found.status !== 'throttled')) {
+      // current | skipped | unknown | error — the renderer knows how to present
+      // all of these; auto callers stay silent either way.
       return { ...(found || { status: 'error', message: 'update discovery failed' }), via: 'auto' };
+    }
+    if (found.status === 'throttled') {
+      // The hourly API throttle must not mute a prompt for a release we already
+      // KNOW is newer — the cached baseline costs zero extra API calls to act on.
+      const last = found.lastResult && typeof found.lastResult.version === 'string' ? found.lastResult : null;
+      const newer = last && compareVersions(last.version, currentVersion) > 0;
+      const skippedMark = readSkipped();
+      const skipped = skippedMark && last && skippedMark === last.version;
+      if (!newer || skipped) {
+        return { ...found, via: 'auto' };
+      }
+      found = { status: 'update-available', version: last.version, url: last.url, current: currentVersion, latest: last.version, skipped: false };
     }
     // 2) Self-update from the exact tag's asset directory.
     const tag = `${TAG_PREFIX}${found.version}`;

@@ -68,7 +68,8 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       ],
     },
   };
-  const calls = { loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0, tmdbDiscover: [] };
+  const calls = {
+    focusApp: 0, loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0, tmdbDiscover: [] };
   const updateHandlers = { available: null, ready: null };
   // Tests can override update state before boot() completes (see fake.api.updatesGetState).
   const healthState = { health: {}, lastWorking: {} };
@@ -93,6 +94,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     window: {
       minimize: async () => {}, toggleMaximize: async () => false, close: async () => {},
       isMaximized: async () => false, onMaximizedChanged: () => () => {},
+      focusApp: async () => { calls.focusApp += 1; return true; },
     },
     settings: {
       get: async () => ({ ...settings }),
@@ -150,6 +152,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       updateAll: async () => (Array.isArray(pluginsUpdateAll) ? pluginsUpdateAll : []),
       applyToBridge: async () => ({ providers: [], failed: [] }),
       onInstallAllProgress: () => () => {},
+      installMissing: async () => ({ total: 0, installed: 0, failed: [] }),
     },
     onExtensionsChanged: (cb) => { handlers.extChanged = cb; return () => {}; },
     onTranscodeFailed: (cb) => { handlers.transcodeFail = cb; return () => {}; },
@@ -1650,8 +1653,12 @@ test('download quality picker: a single direct link skips the dialog and queues 
   const dlBtn = [...doc.querySelectorAll('button')].find((b) => b.title === 'Download a stream');
   dlBtn.click();
   await flush();
-  assert.equal(doc.querySelector('#modal-root').hidden, true, 'no dialog for a single candidate');
+  // No picker dialog for a single candidate — the download starts immediately and the
+  // progress prompt opens right where it was queued.
   assert.equal(enqueued && enqueued.url, 'https://cdn.example.com/only.mp4');
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'progress prompt opens instead of a picker');
+  assert.match(root.textContent, /Downloading|Queued|download/i, 'progress prompt visible');
 });
 
 test('library collections: chips filter the bookmarks grid', async () => {
@@ -2109,10 +2116,17 @@ test('PiP timeline seeks through the ffmpeg restart; the back button restores th
   assert.equal(fake.calls.transcodeUrlCalls[1].ss, 3600, 'half of a 7200 s stream seeks ffmpeg to 3600');
   // The back button returns to the full player without stopping playback
   const pipVideo = fakePip.document.querySelector('#player-video');
-  fakePip.document.querySelector('#pip-hud button[aria-label="Back to player"]').click();
+  // "Back to app" raises the app window but keeps the floating player alive
+  fakePip.document.querySelector('#pip-hud button[aria-label="Back to app"]').click();
   await flush(); await flush();
-  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'overlay restored');
+  assert.equal(fake.calls.focusApp, 1, 'back button asked the main process to focus the app');
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'PiP stays open — the video is still inside the floating window');
+  // closing the floating player ends playback (pipHold path): video returns to the
+  // overlay, the stream tears down, the overlay stays hidden
+  fakePip.document.querySelector('#pip-hud button[aria-label="Close picture in picture"]').click();
+  await flush(); await flush();
   assert.equal(doc.querySelector('#player-video'), pipVideo, 'video returned to the overlay');
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player stays closed — playback ended with PiP');
   assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
 });
 
@@ -2157,7 +2171,8 @@ test('download all restores the repo button without waiting for the bridge reloa
   let bridgeReload = 0;
   fake.api.repos.list = async () => [repo];
   fake.api.repos.availablePlugins = async () => [pluginEntry];
-  fake.api.plugins.installAll = async () => { pluginEntry.installed = true; return { total: 1, installed: 1, failed: [] }; };
+  let installMissingArgs = null;
+  fake.api.plugins.installMissing = async (repoUrl) => { installMissingArgs = repoUrl; pluginEntry.installed = true; return { total: 1, installed: 1, failed: [] }; };
   fake.api.plugins.applyToBridge = async () => { bridgeReload += 1; return new Promise(() => {}); }; // bridge never finishes
   window.location.hash = '#/extensions';
   await flush(); await flush();
@@ -2166,12 +2181,13 @@ test('download all restores the repo button without waiting for the bridge reloa
   dlBtn.click();
   await flush(); await flush();
   const root = doc.querySelector('#modal-root');
-  const confirmBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Download all');
+  const confirmBtn = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Download missing');
   assert.ok(confirmBtn, 'confirm modal shown');
   confirmBtn.click();
   await flush(); await flush(); await flush(); await flush();
   const stuck = [...doc.querySelectorAll('button')].find((b) => /Downloading…/.test(b.textContent || ''));
   assert.equal(stuck, undefined, 'no button left stuck on "Downloading…"');
+  assert.equal(installMissingArgs, repo.url, 'only the missing set was requested');
   assert.equal(bridgeReload, 1, 'bridge reload kicked off in the background');
 });
 

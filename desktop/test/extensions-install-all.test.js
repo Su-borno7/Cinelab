@@ -124,6 +124,23 @@ test('installAll (re)installs every listed extension, including already-installe
   assert.ok(fs.existsSync(state.plugins.get('extB').filePath));
 });
 
+test('onlyMissing installs just the extensions not yet installed', async (t) => {
+  const { manager, state, requested } = makeManager(t);
+
+  // extA already installed — a missing-only batch must NOT refetch it.
+  await manager.install({ internalName: 'extA', name: 'ExtA' }, REPO_URL);
+  requested.length = 0;
+
+  const result = await manager.installAll(REPO_URL, { onlyMissing: true });
+
+  assert.equal(result.total, 1);
+  assert.equal(result.installed, 1);
+  assert.deepEqual(result.failed, []);
+  assert.ok(!requested.includes(A_URL), 'installed extension is not re-downloaded');
+  assert.ok(requested.includes(B_URL), 'missing extension is installed');
+  assert.equal(state.plugins.get('extB').version, 3);
+});
+
 test('a failing extension does not abort the batch and is reported by name', async (t) => {
   const { manager, requested } = makeManager(t, {
     routes: { [A_URL]: () => new Response('nope', { status: 404 }) },

@@ -371,11 +371,16 @@ class ExtensionManager {
    * Note: no NSFW filtering — the desktop Discover list is not NSFW-filtered
    * either.
    */
-  async installAll(repoUrl, { onProgress } = {}) {
+  async installAll(repoUrl, { onProgress, onlyMissing = false } = {}) {
     if (typeof repoUrl !== 'string' || !repoUrl) throw new Error('Invalid repository URL');
     const { plugins } = await this.fetchRepoPlugins(repoUrl, { bypassCache: true });
+    let targets = plugins;
+    if (onlyMissing) {
+      const installed = new Set(this.state.pluginList().map((p) => p.internalName));
+      targets = plugins.filter((p) => !installed.has(p.internalName));
+    }
     const results = [];
-    for (const plugin of plugins) {
+    for (const plugin of targets) {
       try {
         await this._installResolved(plugin, repoUrl, { notify: false }); // metadata comes from the freshly fetched manifest
         results.push({ name: plugin.name || plugin.internalName, ok: true });
@@ -383,12 +388,12 @@ class ExtensionManager {
         results.push({ name: plugin.name || plugin.internalName, ok: false, error: String(err && err.message ? err.message : err) });
       }
       if (typeof onProgress === 'function') {
-        try { onProgress({ repoUrl, done: results.length, total: plugins.length }); } catch { /* progress must not break the batch */ }
+        try { onProgress({ repoUrl, done: results.length, total: targets.length }); } catch { /* progress must not break the batch */ }
       }
     }
     if (results.some((r) => r.ok)) this.onChange('plugins'); // one notification for the whole batch
     const failed = results.filter((r) => !r.ok);
-    return { total: plugins.length, installed: results.length - failed.length, failed };
+    return { total: targets.length, installed: results.length - failed.length, failed };
   }
 
   async uninstall(id) {

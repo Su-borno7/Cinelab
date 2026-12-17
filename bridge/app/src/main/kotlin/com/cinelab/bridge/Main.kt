@@ -155,6 +155,9 @@ object Main {
                             }
                             PluginHost.PluginRef(internalName, filePath)
                         }
+                        // Translation happens BEFORE the write lock so provider traffic is
+                        // not stalled behind minutes of dex→jar work (cold Phisher batches).
+                        host.prewarm(refs)
                         val (loaded, failed) = pluginLock.writeLock().withLockCompat {
                             host.reload(refs)
                         }

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   updatesSkip: (version) => invoke('updates:skip', version),
   onUpdateAvailable: subscribe('update:available'),
   onUpdateReady: subscribe('update:ready'),
+  onUpdateProgress: subscribe('update:progress'),
   updatesGetState: () => invoke('updates:get-state'),
   subtitlePickFile: () => invoke('subtitle:pickFile'),
   openSubtitlesSearch: (params) => invoke('opensubtitles:search', params),
@@ -35,6 +36,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     toggleMaximize: () => invoke('window:toggleMaximize'),
     close: () => invoke('window:close'),
     isMaximized: () => invoke('window:isMaximized'),
+    focusApp: () => invoke('window:focusApp'),
     onMaximizedChanged: subscribe('window:maximized'),
   },
 
@@ -89,6 +91,7 @@ contextBridge.exposeInMainWorld('cinelab', {
     update: (id) => invoke('plugins:update', id),
     updateAll: () => invoke('plugins:updateAll'),
     installAll: (repoUrl) => invoke('plugins:installAll', repoUrl),
+    installMissing: (repoUrl) => invoke('plugins:installMissing', repoUrl),
     applyToBridge: () => invoke('plugins:applyToBridge'),
     onInstallAllProgress: subscribe('extensions:installAllProgress'),
   },

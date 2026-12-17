@@ -120,6 +120,37 @@ test('throttled discovery passes through untouched (renderer renders the classic
   assert.equal(fake.checkForUpdatesCalls, 0);
 });
 
+test('throttled discovery with a newer cached release still opens the self-update', async () => {
+  const discovery = { status: 'throttled', retryAt: 123, lastResult: { version: '1.1.0', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' } };
+  const { updater, fake } = makeUpdater({ discovery });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'update-available');
+  assert.equal(res.version, '1.1.0');
+  assert.equal(res.via, 'auto');
+  assert.equal(fake.setFeedURLCalls.length, 1);
+  assert.equal(fake.checkForUpdatesCalls, 1);
+});
+
+test('throttled discovery respects a skipped version (no self-update, no prompt)', async () => {
+  const fs2 = require('fs');
+  const path2 = require('path');
+  const dir = '/tmp/cinelab-test-userdata';
+  const file = path2.join(dir, 'update-check.json');
+  fs2.mkdirSync(dir, { recursive: true });
+  let had = false; let prev = null;
+  try { prev = fs2.readFileSync(file, 'utf8'); had = true; } catch { /* absent */ }
+  fs2.writeFileSync(file, JSON.stringify({ skippedVersion: '1.1.0' }));
+  try {
+    const discovery = { status: 'throttled', retryAt: 123, lastResult: { version: '1.1.0', url: 'https://example.com/r' } };
+    const { updater, fake } = makeUpdater({ discovery });
+    const res = await updater.check({ auto: true });
+    assert.equal(res.status, 'throttled');
+    assert.equal(fake.checkForUpdatesCalls, 0);
+  } finally {
+    try { if (had) fs2.writeFileSync(file, prev); else fs2.unlinkSync(file); } catch { /* best effort */ }
+  }
+});
+
 test('skipped version passes through untouched', async () => {
   const discovery = { status: 'skipped', version: '1.1.0', url: 'https://example.com/r' };
   const { updater, fake } = makeUpdater({ discovery });
