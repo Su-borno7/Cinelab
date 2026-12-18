@@ -1,7 +1,59 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.39)
-  Branch history desktop-only, from the JVM bridge to the 1.0.39 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.40)
+  Branch history desktop-only, from the JVM bridge to the 1.0.40 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.40 — Auto-update prompt deep-review: 7 bugs fixed (1 High, 5 Medium/Low·Medium, 2 Low) (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 433/433 tests green (npm test) · released as desktop-v1.0.40
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] All 7 bugs were reported from a code-review pass over the auto-update prompt flow in the
+    just-released 1.0.39 (desktop-v1.0.39). Fixes verified by 17 new regression tests (8 unit
+    autoupdate, 5 unit updateCheck, 4 renderer/jsdom); no packaged app or real download was
+    tested — packaged behavior remains UNVERIFIED, as with 1.0.39. Shipped from this branch;
+    the tag desktop-v1.0.40 triggers release-desktop.yml (bridge build → Linux/Windows package → GitHub release).
+
+[!] Bug 1 (High) — "Skip this version" did not stop an in-flight download. skipVersion() now:
+    records the skip (on-disk + this session), cancels the in-flight download through the
+    CancellationToken the updater hands back from checkForUpdates() (electron-updater 6.8.11
+    has NO cancelDownload() — the review's assumed API does not exist), clears the session's
+    downloading state, and — for an already-downloaded skipped build — disarms
+    autoInstallOnAppQuit. update-downloaded for a skipped version is ignored outright (no
+    ready prompt, no quit-install). The download promise is always observed (catch attached)
+    so post-skip CancellationError rejections cannot crash the main process. Skips of one
+    version never mute the next.
+[!] Bug 2 (Medium) — A failed background download left the "downloading…" prompt up forever.
+    The updater's 'error' event is now forwarded to the renderer (new update:error IPC +
+    preload onUpdateError); the open download prompt re-renders as "Update failed" with an
+    installer link + Dismiss, or, when no prompt is open, an error toast. Also: 'update-cancelled'
+    settles the session quietly, and onClose always clears prompt state.
+[!] Bug 3 (Medium) — A manual check reported "downloading in the background" even when the
+    updater decided there was NO update (isUpdateAvailable === false from checkForUpdates()).
+    check() now honors the updater's verdict and returns an honest "not-available" status with
+    the installer link; Settings renders a straight message + Download button, the palette
+    toasts it; AUTO_OWNED presentation accepts the new status. The FakeUpdater test harness was
+    parameterized to cover both verdicts.
+[!] Bug 4 (Medium) — Update prompts called the shared openModal(), which clears and replaces
+    an already-open dialog, abandoning its promise. Update prompts now QUEUE behind any open
+    modal and flush when it closes (closeModal() calls flushUpdatePromptQueue()); a pending
+    confirmation is never destroyed by an update event.
+[!] Bug 5 (Medium) — Release discovery read only the first page (per_page=30), so a qualifying
+    desktop-v* release hidden behind non-desktop releases (android-v*) was never found.
+    checkForUpdates now pages (ENDPOINT&page=N, ≤ MAX_PAGES=5) only when page 1 holds no
+    qualifying release; follow-up pages are plain fetches (never If-None-Match) and a failure
+    there degrades to page-1 results instead of failing the check.
+[!] Bug 6 (Low) — A valid empty listing kept the stale cached baseline and persisted the new
+    ETag, so the next 304 re-reported the stale release. Now an empty valid listing CLEARS the
+    baseline (etag + lastResult) before returning "No desktop releases…" — a later 304 returns
+    'unknown' (no baseline), never the stale release.
+[!] Bug 7 (Low) — Dismissing the downloading prompt referenced an undefined `promptSink` in
+    the close callback; the ReferenceError was swallowed, leaving the progress sink registered
+    forever. The sink is now declared in the outer scope and onClose removes it cleanly.
+[i] Test evidence: bug 1/2 unit tests (cancel token, skip-suppress prompt/install, error
+    forwarding, update-cancelled settle, unobserved downloadPromise), bug 3 verdict tests,
+    bug 5/6 discovery tests (pagination, empty-listing cache clear), bug 2/4/7 renderer tests
+    (failure re-render, queued-prompt-behind-confirm, clean close). Suite 433/433 green.
+[i] electron-updater contract verified against node_modules (6.8.11): UpdateCheckResult
+    { isUpdateAvailable, updateInfo, downloadPromise, cancellationToken }, CancellationToken.cancel().
 
 DESKTOP 1.0.39 — Fetch & redirect hardening, dialog keyboard a11y, downloads UX, local-MKV sidecar playback (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 416/416 tests green (npm test)
