@@ -278,3 +278,66 @@ test('empty valid listing CLEARS the cached baseline — a later 304 no longer r
   assert.equal(second.status, 'unknown');
   assert.notEqual(second.version, '9.9.9');
 });
+
+/* ─────────── Regression coverage: later-page baseline vs page-1 ETag ─────────── */
+
+test('a later-page baseline is never revalidated with page 1’s ETag — a changed page 2 is seen', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  const page1 = Array.from({ length: 30 }, (_, i) => release(`android-v${60 - i}.0.0`));
+  let page2Version = '2.0.0';
+  const seen = [];
+  const fetchImpl = async (url, { headers } = {}) => {
+    seen.push({ url: String(url), headers: headers || {} });
+    if (String(url).includes('page=2')) {
+      return okJson([release(`desktop-v${page2Version}`, { assets: ['cinelab.AppImage'] })], '"p2-etag"');
+    }
+    return okJson(page1, '"p1-etag"'); // page 1 byte-identical (same etag) across both checks
+  };
+  const first = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, auto: true, now: () => 1_000 });
+  assert.equal(first.status, 'update-available');
+  assert.equal(first.version, '2.0.0');
+  const cache = readCache(file);
+  assert.equal(cache.lastResultPage, 2, 'baseline recorded as page-2');
+  assert.equal(cache.etag, null, 'page-1 ETag NOT stored for a later-page baseline');
+  // Page 1 unchanged (would 304), but page 2 now carries a newer desktop release
+  page2Version = '3.0.0';
+  seen.length = 0;
+  const second = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, auto: true, now: () => 1_000 + THROTTLE_MS + 1 });
+  assert.equal(second.status, 'update-available');
+  assert.equal(second.version, '3.0.0', 'the changed page 2 is seen — no stale 304-driven result');
+  const page1Call = seen.find((c) => !c.url.includes('page=2'));
+  assert.ok(page1Call, 'second check fetched page 1');
+  assert.equal(page1Call.headers['If-None-Match'], undefined, 'no page-1 ETag revalidation of a later-page baseline');
+});
+
+test('a legacy cache without page info cannot revalidate via a stale page-1 ETag', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  fs.writeFileSync(file, JSON.stringify({ etag: '"legacy-etag"', lastResult: { version: '1.0.1', url: 'https://example.com/releases/desktop-v1.0.1' } })); // no lastResultPage
+  let sawIfNoneMatch = false;
+  const fetchImpl = async (url, { headers } = {}) => {
+    if (headers && headers['If-None-Match']) sawIfNoneMatch = true;
+    return okJson([release('desktop-v1.0.2')], '"fresh-etag"');
+  };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, auto: false, now: () => 2_000 });
+  assert.equal(sawIfNoneMatch, false, 'legacy cache must not send If-None-Match');
+  assert.equal(res.status, 'update-available');
+  assert.equal(res.version, '1.0.2');
+});
+
+test('page-1 baseline still revalidates through 304 (regression guard)', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  const fetchImpl = async (url, { headers } = {}) => {
+    if (headers && headers['If-None-Match'] === '"p1-etag"') return { ok: false, status: 304, headers: { get: () => null } };
+    return okJson([release('desktop-v2.0.0')], '"p1-etag"');
+  };
+  const first = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, auto: true, now: () => 3_000 });
+  assert.equal(first.status, 'update-available');
+  assert.equal(readCache(file).lastResultPage, 1, 'page-1 baseline tagged as page 1');
+  assert.equal(readCache(file).etag, '"p1-etag"');
+  const second = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, auto: true, now: () => 3_000 + THROTTLE_MS + 1 });
+  assert.equal(second.status, 'update-available');
+  assert.equal(second.version, '2.0.0', '304 reuses the page-1 baseline');
+});

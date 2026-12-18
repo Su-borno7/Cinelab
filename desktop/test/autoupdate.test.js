@@ -343,3 +343,60 @@ test('bug 1/2: downloadPromise rejection after a skip stays unobserved — no cr
   assert.equal(res.status, 'update-available');
   await flush(); // would throw on an unhandled rejection in this process
 });
+
+/* ─────────── Regression coverage: skip while the check is still in flight ─────────── */
+
+test('bug 4 (follow-up): skip recorded before the token arrives still cancels and never re-arms state', async () => {
+  const dir = mkdtemp();
+  const { updater, fake, dialogCalls } = makeUpdater({ userDataDir: dir, dialogResponse: 0 });
+  // Gated updater: emits update-available (as the real one does mid-check) then holds the check open
+  let releaseCheck;
+  const gate = new Promise((resolve) => { releaseCheck = resolve; });
+  let cancelled = false;
+  const pendingDownload = new Promise(() => {}); // the download never settles within the test
+  const token = { cancel() { cancelled = true; } };
+  fake.checkForUpdates = async function gatedCheckForUpdates() {
+    this.checkForUpdatesCalls += 1;
+    this.emit('update-available', { version: '1.1.0' }); // lands BEFORE the check result / token do
+    await gate;
+    return { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pendingDownload, cancellationToken: token };
+  };
+  const run = updater.check({ auto: true });
+  // Let discovery finish and the updater emit update-available
+  for (let i = 0; i < 20 && !fake.handlers && (updater.getState().available == null); i += 1) await flush();
+  await flush();
+  assert.equal(updater.getState().available && updater.getState().available.version, '1.1.0', 'available announced while the check is in flight');
+  // User skips NOW — before the check result (and its token) arrive
+  await updater.skipVersion('1.1.0');
+  assert.equal(updater.getState().available, null);
+  assert.equal(cancelled, false, 'no token exists yet — nothing to cancel at skip time');
+  // The check resolves; the skipped-during-flight guard must cancel the download that just started
+  releaseCheck();
+  const res = await run;
+  assert.equal(res.status, 'skipped');
+  await flush();
+  assert.equal(cancelled, true, 'the download is cancelled as soon as the token exists');
+  assert.equal(updater.getState().available, null, 'downloading state NOT restored after the skip');
+  assert.equal(updater.install(), false);
+  assert.equal(dialogCalls.length, 0, 'no ready prompt for a skipped update');
+  assert.equal(fake.autoInstallOnAppQuit, true, 'untouched — nothing was ever downloaded');
+});
+
+test('bug 4 (follow-up): update-available event for a skipped version is never re-announced', async () => {
+  const dir = mkdtemp();
+  const available = [];
+  const { updater, fake } = makeUpdater({ userDataDir: dir, onUpdateAvailable: (v) => available.push(v) });
+  await updater.skipVersion('1.1.0');
+  fake.emit('update-available', { version: '1.1.0' });
+  assert.deepEqual(available, [], 'the skipped version does not reach the renderer');
+  assert.equal(updater.getState().available, null);
+});
+
+test('bug 2 (follow-up): updater error clears the downloading state so getState reports cleanly', async () => {
+  const { updater, fake } = makeUpdater();
+  fake.emit('update-available', { version: '1.1.0' });
+  assert.equal(updater.getState().available.version, '1.1.0');
+  fake.emit('error', new Error('net::ERR_CONNECTION_RESET'));
+  assert.equal(updater.getState().available, null, 'error clears the phantom download');
+  assert.equal(updater.getState().lastError, 'net::ERR_CONNECTION_RESET');
+});

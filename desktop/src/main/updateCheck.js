@@ -13,6 +13,9 @@
  *  - A 10s AbortSignal timeout is attached to every fetch, before anything else.
  *  - ETag/If-None-Match is cached in `<userData>/update-check.json` — never in
  *    settings.json. A corrupt cache is moved aside as .corrupt-<ts> and reused as empty.
+ *    Only a baseline recorded as found on page 1 is ever revalidated with page 1's
+ *    ETag — a release found on a later page is cached WITHOUT an ETag and always
+ *    re-fetched, because page 1's ETag says nothing about pages 2+.
  *  - The ≥1h throttle applies to automatic (background) checks only, and advances
  *    ONLY when GitHub answered (any HTTP response, including 304s and rate-limit
  *    bodies). Network-level failures do not advance it. Manual checks always hit
@@ -145,13 +148,17 @@ async function checkForUpdates(options = {}) {
     return { status: 'throttled', retryAt: lastCheckAt + THROTTLE_MS, lastResult: cache.lastResult || null };
   }
 
+  // Page-1's ETag only validates a baseline that was itself found on page 1.
+  // A later-page baseline (or a legacy cache with no page info) must revalidation-fetch.
+  const baselinePage = Number.isInteger(cache.lastResultPage) ? cache.lastResultPage : (cache.lastResult ? null : 1);
+  const revalidatable = !!cache.etag && (baselinePage === 1);
   let res;
   try {
     const headers = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'Cinelab-Desktop',
     };
-    if (cache.etag) headers['If-None-Match'] = String(cache.etag);
+    if (revalidatable) headers['If-None-Match'] = String(cache.etag);
     res = await fetchImpl(ENDPOINT, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
   } catch (err) {
     // Network-level failure — check is NOT considered complete; throttle unchanged.
@@ -176,6 +183,11 @@ async function checkForUpdates(options = {}) {
   };
 
   if (res.status === 304) {
+    // Defensive: only a page-1 baseline is ever revalidated with page 1's ETag. A
+    // later-page baseline must not masquerade as validated by a 304 (belt and braces).
+    if (Number.isInteger(cache.lastResultPage) && cache.lastResultPage !== 1) {
+      return { status: 'unknown', message: 'GitHub reported no changes (304) but the cached release was found on a later page — cannot revalidate it.' };
+    }
     const last = cache.lastResult;
     if (last && typeof last.version === 'string') {
       // 304 with a valid cached baseline — the conditional request round-trip succeeded.
@@ -207,6 +219,7 @@ async function checkForUpdates(options = {}) {
   }
 
   let latest = latestDesktopRelease(releases, platform);
+  let foundPage = latest ? 1 : 0;
   // Page 1 can be a full page of non-desktop releases with the latest desktop
   // build sitting on page 2+. Only then — never for cheap checks — keep paging
   // (no If-None-Match on follow-up pages; a failure there degrades to page 1
@@ -226,6 +239,7 @@ async function checkForUpdates(options = {}) {
     if (!Array.isArray(pageReleases) || !pageReleases.length) break;
     releases = releases.concat(pageReleases);
     latest = latestDesktopRelease(releases, platform);
+    if (latest) { foundPage = page; break; }
     if (pageReleases.length < 30) break; // last page
   }
 
@@ -233,9 +247,15 @@ async function checkForUpdates(options = {}) {
   // baseline (and its ETag) — otherwise a later 304 would re-evaluate a stale
   // release that no longer ships an installer.
   if (latest) {
-    advance({ etag: etagHeader || cache.etag, lastResult: { version: latest.version, url: latest.url } });
+    const baseline = { version: latest.version, url: latest.url };
+    if (foundPage === 1) {
+      advance({ etag: etagHeader || cache.etag, lastResult: baseline, lastResultPage: 1 });
+    } else {
+      // A later-page baseline cannot be validated by page 1's ETag — never store it.
+      advance({ etag: null, lastResult: baseline, lastResultPage: foundPage });
+    }
   } else {
-    advance({ etag: null, lastResult: null });
+    advance({ etag: null, lastResult: null, lastResultPage: null });
     return { status: 'error', message: 'No desktop releases with an installer for this platform found' };
   }
   return evaluate(latest, currentVersion, skippedVersion, auto);

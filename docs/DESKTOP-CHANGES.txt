@@ -1,7 +1,45 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.40)
-  Branch history desktop-only, from the JVM bridge to the 1.0.40 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.41)
+  Branch history desktop-only, from the JVM bridge to the 1.0.41 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.41 — Auto-update deep-review follow-ups: 4 issues from the review of 6f1a0ec (1.0.40) fixed (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 442/442 tests green (npm test) · released as desktop-v1.0.41
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Post-release review of 6f1a0ec (the shipped 1.0.40) reported 4 issues, all reproduced or
+    confirmed against the code and covered by new regression tests; packaged-app behavior remains
+    unverified as with 1.0.39/1.0.40. Shipped from this branch; the tag desktop-v1.0.41 triggers
+    release-desktop.yml (bridge build → Linux/Windows package → GitHub release).
+
+[!] Issue 1 (Medium) — A queued "Update ready" prompt survived skipping the version (download
+    finishes while the download prompt is open → ready prompt queued → user skips → ready prompt
+    appeared anyway, claiming an update was ready that no longer existed). Fixes, layered: the
+    Skip action purges queued prompts for the version; flushUpdatePromptQueue() now rechecks the
+    live updater state (updates:get-state) before surfacing anything — a queued ready prompt is
+    dropped when the build is no longer downloaded; a queued download prompt is dropped when the
+    download is gone, or swapped for the ready prompt when it finished meanwhile; anything may be
+    re-queued if a dialog raced in while the recheck was in flight.
+[!] Issue 2 (Medium) — A queued download prompt could appear after the download had already
+    failed (error toast only, queued prompt intact → stale "downloading…" after the dialog closed).
+    The updater's 'error' now clears the downloading state (session.available + token) in
+    autoupdate.js; failOpenUpdatePrompt purges queued download prompts; with no prompt open the
+    failure now surfaces as an actionable toast ("Download installer" → releases page) instead of
+    a bare, non-actionable error toast.
+[!] Issue 3 (Medium) — Release discovery cached a later-page baseline under page 1's ETag, so a
+    page-2 desktop release that changed was invisible until page 1 changed (304 → stale result).
+    Baselines now carry their page (lastResultPage): page-1's ETag only ever revalidates page-1
+    baselines, later-page baselines are cached with NO ETag (always re-fetched), legacy caches
+    without page info never revalidate, and the 304 branch carries a defense-in-depth page guard.
+[!] Issue 4 (Low) — Skipping before the cancellation token arrived (the update-available event
+    lands before the check resolves) missed the cancellation and restored the downloading state.
+    check() now re-tests the skipped state after the check resolves and cancels the download on
+    sight (returns status 'skipped'); the update-available handler itself is suppressed for
+    skipped versions, and Settings/palette render 'skipped' honestly. Reproduced deterministically
+    with a gated fake updater; packaged timing unverified.
+[i] Test evidence: 3 updateCheck tests (later-page revalidation, legacy cache, page-1 304 guard),
+    3 autoupdate tests (in-flight skip cancels + state never re-arms, re-announce suppression,
+    error clears downloading), 3 renderer tests (queued ready dropped after skip / shown when
+    real, queued download dropped after failure + actionable toast). Suite 442/442 green.
 
 DESKTOP 1.0.40 — Auto-update prompt deep-review: 7 bugs fixed (1 High, 5 Medium/Low·Medium, 2 Low) (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 433/433 tests green (npm test) · released as desktop-v1.0.40

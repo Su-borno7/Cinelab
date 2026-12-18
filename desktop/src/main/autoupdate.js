@@ -166,10 +166,16 @@ function createAutoUpdater(deps = {}) {
     session.lastError = null;
   });
   autoUpdater.on('update-available', (info) => {
-    session.available = { version: (info && info.version) || '?' };
+    const version = (info && info.version) || '?';
+    if (session.skippedVersions.has(version) || readSkipped() === version) {
+      // Skipped mid-flight or earlier — never re-announce it.
+      log.log && log.log('[autoupdate] update available (skipped), not announcing:', version);
+      return;
+    }
+    session.available = { version };
     session.lastError = null;
-    log.log && log.log('[autoupdate] update available:', session.available.version);
-    try { if (typeof onUpdateAvailable === 'function') onUpdateAvailable(session.available.version); } catch { /* notify-only */ }
+    log.log && log.log('[autoupdate] update available:', version);
+    try { if (typeof onUpdateAvailable === 'function') onUpdateAvailable(version); } catch { /* notify-only */ }
   });
   autoUpdater.on('download-progress', (info) => {
     if (typeof onUpdateProgress !== 'function') return;
@@ -205,6 +211,9 @@ function createAutoUpdater(deps = {}) {
   });
   autoUpdater.on('error', (err) => {
     session.lastError = String((err && err.message) || err);
+    // The download (if any) is dead — the "downloading" state must not survive the error.
+    session.available = null;
+    session.cancellationToken = null;
     log.warn && log.warn('[autoupdate] error:', session.lastError);
     try { if (typeof onUpdateError === 'function') onUpdateError(session.lastError); } catch { /* notify-only */ }
   });
@@ -268,6 +277,18 @@ function createAutoUpdater(deps = {}) {
     session.cancellationToken = updaterResult && updaterResult.cancellationToken ? updaterResult.cancellationToken : null;
     if (session.downloaded) {
       return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto', url: tagUrl };
+    }
+    // Skipped while this check was in flight (the update-available event can land
+    // before the token does): cancel the download NOW instead of restoring the
+    // downloading state — skipping must mean stopped, not "cancel when convenient".
+    const skippedNow = session.skippedVersions.has(String(found.version)) || (readSkipped() === found.version);
+    if (skippedNow) {
+      const token = session.cancellationToken;
+      try { if (token && typeof token.cancel === 'function') token.cancel(); } catch (err) { log.warn && log.warn('[autoupdate] cancel failed:', (err && err.message) || err); }
+      session.cancellationToken = null;
+      session.available = null;
+      session.lastError = null;
+      return { status: 'skipped', version: found.version, current: currentVersion, via: 'auto', url: tagUrl };
     }
     // electron-updater can look at the tag's update metadata and decide there is
     // NO update after all (isUpdateAvailable === false). Reporting

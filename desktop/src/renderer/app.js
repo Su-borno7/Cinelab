@@ -132,7 +132,7 @@ function toastLoading(message) {
  * Undoable action toast (Section 8: auto jsDelivr switch). Stays up until the
  * user acts or dismisses; the message itself is the undo affordance.
  */
-function toastWithAction(message, actionLabel, onAction, timeout = 15000) {
+function toastWithAction(message, actionLabel, onAction, timeout = 15000, successMessage = 'Restoring direct downloads') {
   const root = $('#toast-root');
   const node = el('div', 'toast info toast-actionable');
   const text = el('span', 'toast-text', message);
@@ -141,7 +141,7 @@ function toastWithAction(message, actionLabel, onAction, timeout = 15000) {
   const dismiss = () => { node.style.opacity = '0'; node.style.transform = 'translateX(24px)'; setTimeout(() => node.remove(), 300); };
   btn.onclick = async () => {
     btn.disabled = true;
-    try { await onAction(); toast('Restoring direct downloads', 'success'); } catch (err) { toast(`Undo failed: ${(err && err.message) || err}`, 'error'); }
+    try { await onAction(); toast(successMessage, 'success'); } catch (err) { toast(`Action failed: ${(err && err.message) || err}`, 'error'); }
     dismiss();
   };
   const close = el('button', 'toast-dismiss', '×');
@@ -2083,6 +2083,7 @@ function buildPaletteCommands() {
           else if (r.status === 'update-available') toast(`Update available — v${r.version || ''}`.trim(), 'info');
           else if (r.status === 'update-ready') toast(`Update ready to install — v${r.version || ''}`.trim(), 'success');
           else if (r.status === 'not-available') toast('The update feed reports no update available for this build.', 'info');
+          else if (r.status === 'skipped') toast(`Skipped v${r.version || ''} — it won’t be announced automatically.`.trim(), 'info');
           else toast(`Update check: ${r.message || r.status || 'unknown result'}`, 'error');
         } catch (err) { toast(`Update check failed: ${(err && err.message) || err}`, 'error'); }
       } },
@@ -6011,7 +6012,7 @@ async function renderSettings() {
       try {
         const result = await api.checkForUpdates();
         wrap.querySelectorAll('.update-dl').forEach((n) => n.remove());
-        const AUTO_OWNED = result.via === 'auto' && ['current', 'update-available', 'update-ready', 'error', 'not-available'].includes(result.status);
+        const AUTO_OWNED = result.via === 'auto' && ['current', 'update-available', 'update-ready', 'error', 'not-available', 'skipped'].includes(result.status);
         if (AUTO_OWNED) {
           // electron-updater path (Windows NSIS / Linux AppImage): the update
           // downloads in the background; one click installs it.
@@ -6031,6 +6032,11 @@ async function renderSettings() {
             // The updater looked at the tag's metadata and decided nothing is coming —
             // say exactly that instead of "downloading in the background".
             status.textContent = 'The update feed reports no update available for this build.';
+            const dl = el('button', 'btn btn-small btn-ghost update-dl', 'Download installer');
+            dl.onclick = () => api.openExternal(result.url || RELEASES_PAGE);
+            wrap.insertBefore(dl, status);
+          } else if (result.status === 'skipped') {
+            status.textContent = `You skipped v${result.version} — it won’t be announced automatically.`;
             const dl = el('button', 'btn btn-small btn-ghost update-dl', 'Download installer');
             dl.onclick = () => api.openExternal(result.url || RELEASES_PAGE);
             wrap.insertBefore(dl, status);
@@ -6237,10 +6243,46 @@ function requestShowUpdateModal(kind, payload) {
   try { showUpdateModalNow(kind, payload); } catch (err) { console.error('[update] prompt failed:', err); }
 }
 
-function flushUpdatePromptQueue() {
-  if ($('#modal-root').hidden && updatePromptQueue.length) {
+/** Drop queued prompts matching `match(item)` — e.g. all 'available' prompts after a failure,
+ *  or the prompt for a version the user just skipped. */
+function purgeQueuedUpdatePrompts(match) {
+  for (let i = updatePromptQueue.length - 1; i >= 0; i -= 1) {
+    if (match(updatePromptQueue[i])) updatePromptQueue.splice(i, 1);
+  }
+}
+
+/**
+ * A queued prompt may be stale by the time its turn comes: the download may have
+ * finished (show the ready prompt instead), failed, or the version may have been
+ * skipped (say nothing). Re-read the live updater state before surfacing anything.
+ * Returns the (possibly rewritten) item to show, or null to drop it.
+ */
+async function recheckQueuedPrompt(item) {
+  if (typeof api.updatesGetState !== 'function') return item; // cannot verify — show as queued
+  const state = await api.updatesGetState().catch(() => null);
+  if (!state) return item; // updater unreachable — show as queued
+  const version = item.payload && item.payload.version;
+  if (item.kind === 'ready') {
+    return state.downloaded && state.downloaded.version === version ? item : null;
+  }
+  // 'available'
+  if (state.downloaded && state.downloaded.version === version) {
+    // Download completed while the prompt sat queued — surface the ready prompt instead.
+    return { kind: 'ready', payload: { ...item.payload, version, canSelfUpdate: state.canSelfUpdate !== false, current: state.current || item.payload.current, url: state.url || item.payload.url } };
+  }
+  return state.available && state.available.version === version ? item : null;
+}
+
+async function flushUpdatePromptQueue() {
+  if (!$('#modal-root').hidden) return; // something else is showing — try again on its close
+  while (updatePromptQueue.length) {
     const next = updatePromptQueue.shift();
-    try { showUpdateModalNow(next.kind, next.payload); } catch (err) { console.error('[update] queued prompt failed:', err); }
+    let fresh = null;
+    try { fresh = await recheckQueuedPrompt(next); } catch (err) { console.error('[update] queued prompt recheck failed:', err); fresh = next; }
+    if (!fresh) continue; // stale — dropped for good
+    if (!$('#modal-root').hidden) { updatePromptQueue.unshift(fresh); return; } // a modal raced in while we awaited — keep ours, try again on its close
+    try { showUpdateModalNow(fresh.kind, fresh.payload); } catch (err) { console.error('[update] queued prompt failed:', err); }
+    return;
   }
 }
 
@@ -6360,6 +6402,8 @@ function showUpdateAvailableModal(payload) {
     const skip = el('button', 'btn btn-ghost', 'Skip this version');
     skip.onclick = () => {
       try { api.updatesSkip?.(version); } catch { /* best effort */ }
+      // A ready prompt for this version may be sitting in the queue behind this modal — drop it.
+      purgeQueuedUpdatePrompts((item) => item && item.payload && item.payload.version === version);
       toast(`Download stopped — version ${version} won’t be announced again.`, 'info');
       close();
     };
@@ -6412,6 +6456,9 @@ function showUpdateReadyModal(payload) {
 
 /** Re-render the open download prompt as a failure with an installer link (bug 2). */
 function failOpenUpdatePrompt(message) {
+  // The download (if any) is dead — drop any queued "downloading" prompt for it,
+  // so it can't resurface when whatever dialog is open closes.
+  purgeQueuedUpdatePrompts((item) => item && item.kind === 'available');
   if (openUpdateModal && openUpdateModal.kind === 'available' && !$('#modal-root').hidden) {
     const { card, close, version } = openUpdateModal;
     card.innerHTML = '';
@@ -6427,7 +6474,10 @@ function failOpenUpdatePrompt(message) {
     card.appendChild(actions);
     return;
   }
-  toast(`Background update failed: ${message}`, 'error', 6000);
+  // No prompt open and none coming — keep the failure actionable instead of a bare error toast.
+  toastWithAction(`Background update failed: ${message}`, 'Download installer',
+    () => { try { api.openExternal('https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ } },
+    15000, 'Opening the releases page…');
 }
 
 function subscribeUpdateEvents() {

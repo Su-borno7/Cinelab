@@ -2692,3 +2692,83 @@ test('bug 7: closing the downloading prompt does not throw out of the modal clos
     console.error = originalError;
   }
 });
+
+/* ─────────── Follow-up review fixes: queued prompts vs skip / failure ─────────── */
+
+test('follow-up 1: a queued ready prompt does NOT surface after skipping the version', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  // Main-process state after the skip: nothing downloading, nothing downloaded
+  fake.api.updatesGetState = async () => ({ available: null, downloaded: null, current: '1.0.0-test', url: 'https://example.com/r', canSelfUpdate: true });
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false);
+  assert.match(root.textContent, /Update available/);
+  assert.equal(typeof fake.updateHandlers.ready, 'function');
+  // Download finishes while the prompt is open — ready prompt is queued behind it
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
+  await flush();
+  const skip = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip this version');
+  assert.ok(skip, 'skip action offered');
+  skip.click();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.skippedUpdate, '1.0.99');
+  assert.equal(root.hidden, true, 'the queued ready prompt is dropped — nothing skipped is shown');
+  assert.doesNotMatch(root.textContent, /Update ready to install/);
+});
+
+test('follow-up 1: a queued ready prompt DOES surface after closing the prompt when the download is real', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  // Main-process state: download actually finished and is waiting
+  fake.api.updatesGetState = async () => ({ available: null, downloaded: { version: '1.0.99' }, current: '1.0.0-test', url: 'https://example.com/r', canSelfUpdate: true });
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
+  await flush();
+  const got = [...doc.querySelector('#modal-root').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Got it');
+  got.click();
+  await flush();
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'queued ready prompt shown after closing the available prompt');
+  assert.match(root.textContent, /Update ready to install/);
+  assert.match(root.textContent, /1\.0\.99/);
+});
+
+test('follow-up 2: a queued download prompt is dropped when the download fails; failure stays actionable', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.updatesGetState = async () => ({ available: null, downloaded: null, current: '1.0.0-test', url: 'https://example.com/r', canSelfUpdate: true });
+  // Open a confirm dialog first so the available prompt gets queued behind it
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keepme2', url: 'https://example.com/keepme2', type: 'Movie', title: 'Keep Me', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  doc.querySelector('#library-clear').click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false, 'confirm dialog open');
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true }); // queued behind the dialog
+  await flush();
+  assert.equal(typeof fake.updateHandlers.error, 'function');
+  fake.updateHandlers.error({ message: 'net::ERR_CONNECTION_RESET' }); // download fails while dialog is open
+  await flush();
+  // The stale "downloading" prompt must not appear when the dialog closes
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, true, 'no stale download prompt after the failure');
+  assert.doesNotMatch(root.textContent, /Downloading in the background/);
+  // …and the failure is still actionable (installer link), not a bare dismiss
+  const toasts = doc.querySelector('#toast-root');
+  assert.match(toasts.textContent, /ERR_CONNECTION_RESET/);
+  assert.match(toasts.textContent, /Download installer/);
+});
