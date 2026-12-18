@@ -43,7 +43,10 @@ const REENCODE_VIDEO = new Set([
  * test on every platform we ship, so a playlist can never smuggle a file reference through.
  */
 function isLocalInput(target) {
-  return typeof target === 'string' && path.isAbsolute(target) && !/^[a-z][a-z0-9+.-]*:/i.test(target);
+  if (typeof target !== 'string' || !path.isAbsolute(target)) return false;
+  if (/^[a-zA-Z]:[\\/]/.test(target)) return true; // Windows drive-letter path (C:\… or C:/…)
+  if (/^\\\\/.test(target)) return true;        // Windows UNC path (\\server\share\…)
+  return !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target);  // POSIX absolute paths carry no scheme
 }
 
 /** ffprobe/ffmpeg input flags built from the same header dictionary the proxy uses. */

@@ -326,7 +326,8 @@ function registerIpc() {
   const LOCAL_MEDIA_EXT = new Set(['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.m2t', '.ogv', '.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav', '.mpg', '.mpeg', '.wmv', '.flv', '.asf', '.3gp', '.divx', '.ogm']);
   function resolveLocalMediaTarget(target) {
     if (typeof target !== 'string' || !target) return null;
-    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return null; // URLs have schemes; local paths must not
+    const looksLocal = /^[a-zA-Z]:[\\/]/.test(target) || /^\\\\/.test(target) || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target);
+    if (!looksLocal) return null; // scheme-bearing strings (http:, file:, …) are never local paths
     const resolved = path.resolve(target);
     let downloadRoot = null;
     try { downloadRoot = path.resolve(getDownloadDir()); } catch { downloadRoot = null; }

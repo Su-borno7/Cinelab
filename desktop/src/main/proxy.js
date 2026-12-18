@@ -197,6 +197,7 @@ class MediaProxy {
    */
   _resolveLocalMediaPath(target) {
     if (typeof target !== 'string' || !target) return null;
+    if (target.includes('://')) return null; // no scheme-bearing URLs, ever
     const resolved = path.resolve(target);
     const roots = this._localRoots();
     const inside = roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
