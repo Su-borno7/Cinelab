@@ -6263,6 +6263,11 @@ async function recheckQueuedPrompt(item) {
   if (!state) return item; // updater unreachable — show as queued
   const version = item.payload && item.payload.version;
   if (item.kind === 'ready') {
+    if (item.payload && item.payload.canSelfUpdate === false) {
+      // Manual platform (no self-update, nothing to download): the prompt is valid as
+      // long as the release is still known-available.
+      return state.available && state.available.version === version ? item : null;
+    }
     return state.downloaded && state.downloaded.version === version ? item : null;
   }
   // 'available'
@@ -6280,6 +6285,13 @@ async function flushUpdatePromptQueue() {
     let fresh = null;
     try { fresh = await recheckQueuedPrompt(next); } catch (err) { console.error('[update] queued prompt recheck failed:', err); fresh = next; }
     if (!fresh) continue; // stale — dropped for good
+    // This item makes any queued prompt for the same version redundant — drop them so
+    // one download can never produce two ready prompts.
+    const v = fresh.payload && fresh.payload.version;
+    purgeQueuedUpdatePrompts((item) => {
+      if (!item || !item.payload || item.payload.version !== v) return false;
+      return fresh.kind === 'ready' ? true : item.kind === 'available';
+    });
     if (!$('#modal-root').hidden) { updatePromptQueue.unshift(fresh); return; } // a modal raced in while we awaited — keep ours, try again on its close
     try { showUpdateModalNow(fresh.kind, fresh.payload); } catch (err) { console.error('[update] queued prompt failed:', err); }
     return;
@@ -6542,7 +6554,8 @@ async function pullUpdateState() {
         const key = `ready:${s.available.version}`;
         if (!updatePromptSeen.has(key)) {
           updatePromptSeen.add(key);
-          showUpdateReadyModal({ version: s.available.version, current, canSelfUpdate: false, url: s.url });
+          // Manual platforms never download anything — this IS the "update available" prompt.
+          requestShowUpdateModal('ready', { version: s.available.version, current, canSelfUpdate: false, url: s.url });
         }
       }
     }

@@ -120,6 +120,10 @@ function createAutoUpdater(deps = {}) {
   };
 
   // Session state shared with the manual Settings flow.
+  const isSkippedMarked = (version) => {
+    const bare = String(version || '');
+    return session.skippedVersions.has(bare) || readSkipped() === bare;
+  };
   const session = {
     downloaded: null,      // { version } once an update sits ready to install
     available: null,       // { version } once an update is known (downloading)
@@ -166,12 +170,10 @@ function createAutoUpdater(deps = {}) {
     session.lastError = null;
   });
   autoUpdater.on('update-available', (info) => {
+    // Note: a manual re-check of a previously skipped version reaches this handler —
+    // the user explicitly asked, so announcing is correct here. Automatic checks never
+    // get this far for skipped versions (skip is filtered at discovery time).
     const version = (info && info.version) || '?';
-    if (session.skippedVersions.has(version) || readSkipped() === version) {
-      // Skipped mid-flight or earlier — never re-announce it.
-      log.log && log.log('[autoupdate] update available (skipped), not announcing:', version);
-      return;
-    }
     session.available = { version };
     session.lastError = null;
     log.log && log.log('[autoupdate] update available:', version);
@@ -248,6 +250,11 @@ function createAutoUpdater(deps = {}) {
       }
       found = { status: 'update-available', version: last.version, url: last.url, current: currentVersion, latest: last.version, skipped: false };
     }
+    // Remember whether THIS version was already skipped when this check began. A skip
+    // recorded DURING the check binds even a manual check (the user just said no); a
+    // pre-existing skip only binds automatic checks — a manual check of a skipped
+    // version is the user explicitly asking, and it must be allowed to download.
+    const preSkipped = isSkippedMarked(String(found.version));
     // 2) Self-update from the exact tag's asset directory.
     const tag = `${TAG_PREFIX}${found.version}`;
     const tagUrl = `${RELEASES_URL}/tag/${tag}`;
@@ -278,11 +285,11 @@ function createAutoUpdater(deps = {}) {
     if (session.downloaded) {
       return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto', url: tagUrl };
     }
-    // Skipped while this check was in flight (the update-available event can land
-    // before the token does): cancel the download NOW instead of restoring the
-    // downloading state — skipping must mean stopped, not "cancel when convenient".
-    const skippedNow = session.skippedVersions.has(String(found.version)) || (readSkipped() === found.version);
-    if (skippedNow) {
+    // Skipped while this check was in flight (binds both manual and automatic), or a
+    // pre-existing skip on an automatic check (belt and braces) — cancel the download
+    // NOW instead of restoring the downloading state.
+    const skippedDuringCheck = !preSkipped && isSkippedMarked(String(found.version));
+    if (skippedDuringCheck || (preSkipped && auto)) {
       const token = session.cancellationToken;
       try { if (token && typeof token.cancel === 'function') token.cancel(); } catch (err) { log.warn && log.warn('[autoupdate] cancel failed:', (err && err.message) || err); }
       session.cancellationToken = null;

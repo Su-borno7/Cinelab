@@ -2772,3 +2772,58 @@ test('follow-up 2: a queued download prompt is dropped when the download fails; 
   assert.match(toasts.textContent, /ERR_CONNECTION_RESET/);
   assert.match(toasts.textContent, /Download installer/);
 });
+
+/* ─────── Follow-up review round 2: manual prompts + prompt dedupe ─────── */
+
+test('follow-up r2 issue 1: a queued manual (non-self-update) prompt shows after the dialog closes', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  // Platform without self-update: nothing is ever downloaded, the release page is the install path
+  fake.api.updatesGetState = async () => ({ available: { version: '1.0.99' }, downloaded: null, current: '1.0.0-test', url: 'https://example.com/release', canSelfUpdate: false });
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keepme3', url: 'https://example.com/keepme3', type: 'Movie', title: 'Keep Me', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  doc.querySelector('#library-clear').click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false, 'confirm dialog open');
+  for (let i = 0; i < 6 && !fake.updateHandlers.ready; i += 1) await flush();
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: false, current: '1.0.0-test', url: 'https://example.com/release' }); // queued behind the dialog
+  await flush();
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'manual-update prompt is shown once the dialog closes');
+  assert.match(root.textContent, /Update available/);
+  assert.match(root.textContent, /1\.0\.99/);
+  assert.match(root.textContent, /Download/);
+});
+
+test('follow-up r2 issue 2: one download behind another dialog produces exactly one ready prompt', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.updatesGetState = async () => ({ available: null, downloaded: { version: '1.0.99' }, current: '1.0.0-test', url: 'https://example.com/r', canSelfUpdate: true });
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keepme4', url: 'https://example.com/keepme4', type: 'Movie', title: 'Keep Me', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  doc.querySelector('#library-clear').click();
+  await flush();
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true }); // queued #1
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' }); // queued #2
+  await flush();
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'exactly one prompt shows');
+  assert.match(root.textContent, /Update ready to install/);
+  // Dismiss it — the duplicate must NOT appear behind it
+  const later = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Later');
+  later.click();
+  await flush();
+  await flush();
+  assert.equal(root.hidden, true, 'no second ready prompt after dismissing the first');
+});

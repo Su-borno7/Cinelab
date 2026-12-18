@@ -382,14 +382,14 @@ test('bug 4 (follow-up): skip recorded before the token arrives still cancels an
   assert.equal(fake.autoInstallOnAppQuit, true, 'untouched — nothing was ever downloaded');
 });
 
-test('bug 4 (follow-up): update-available event for a skipped version is never re-announced', async () => {
+test('bug 4 (follow-up): after a skip, the update-available announce still reaches the renderer (manual re-check is not muted)', async () => {
   const dir = mkdtemp();
   const available = [];
   const { updater, fake } = makeUpdater({ userDataDir: dir, onUpdateAvailable: (v) => available.push(v) });
   await updater.skipVersion('1.1.0');
   fake.emit('update-available', { version: '1.1.0' });
-  assert.deepEqual(available, [], 'the skipped version does not reach the renderer');
-  assert.equal(updater.getState().available, null);
+  // The manual re-check path reaches the updater on purpose — the announce must flow.
+  assert.deepEqual(available, ['1.1.0']);
 });
 
 test('bug 2 (follow-up): updater error clears the downloading state so getState reports cleanly', async () => {
@@ -399,4 +399,61 @@ test('bug 2 (follow-up): updater error clears the downloading state so getState 
   fake.emit('error', new Error('net::ERR_CONNECTION_RESET'));
   assert.equal(updater.getState().available, null, 'error clears the phantom download');
   assert.equal(updater.getState().lastError, 'net::ERR_CONNECTION_RESET');
+});
+
+/* ─────── Regression coverage: pre-existing vs in-flight skip ─────── */
+
+test('bug 3 (follow-up): manual check of a previously skipped version downloads it (not muted)', async () => {
+  const dir = mkdtemp();
+  const available = [];
+  const { updater, fake } = makeUpdater({
+    userDataDir: dir,
+    updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: Promise.resolve([]) },
+    onUpdateAvailable: (v) => available.push(v),
+  });
+  await updater.skipVersion('1.1.0'); // skipped EARLIER (persisted on disk)
+  // The fake updater emits the announce mid-check, like electron-updater does
+  const origCheck = fake.checkForUpdates.bind(fake);
+  fake.checkForUpdates = async () => { fake.emit('update-available', { version: '1.1.0' }); return origCheck(); };
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'update-available', 'manual check is allowed to proceed with a skipped version');
+  assert.equal(fake.setFeedURLCalls.length, 1);
+  assert.deepEqual(available, ['1.1.0'], 'the manual re-check is announced');
+});
+
+test('bug 3 (follow-up): auto check of a previously skipped version is still cancelled on sight', async () => {
+  const dir = mkdtemp();
+  let cancelled = false;
+  const token = { cancel() { cancelled = true; } };
+  const pending = new Promise(() => {});
+  const { updater, fake } = makeUpdater({ userDataDir: dir, updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pending, cancellationToken: token } });
+  await updater.skipVersion('1.1.0');
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'skipped');
+  assert.equal(cancelled, true, 'belt-and-braces cancel on an automatic pass');
+  assert.equal(updater.getState().available, null);
+});
+
+test('bug 3 (follow-up): a skip recorded DURING a manual check still cancels (in-flight skip binds both)', async () => {
+  const dir = mkdtemp();
+  const { updater, fake } = makeUpdater({ userDataDir: dir, dialogResponse: 0 });
+  let releaseCheck;
+  const gate = new Promise((resolve) => { releaseCheck = resolve; });
+  let cancelled = false;
+  const token = { cancel() { cancelled = true; } };
+  const pendingDownload = new Promise(() => {});
+  fake.checkForUpdates = async function gatedCheckForUpdates() {
+    this.checkForUpdatesCalls += 1;
+    this.emit('update-available', { version: '1.1.0' });
+    await gate;
+    return { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pendingDownload, cancellationToken: token };
+  };
+  const run = updater.checkManual(); // the user explicitly asked — but then said "skip" mid-download
+  await flush();
+  await updater.skipVersion('1.1.0'); // lands while the check is in flight
+  releaseCheck();
+  const res = await run;
+  assert.equal(res.status, 'skipped');
+  assert.equal(cancelled, true, 'in-flight manual skip still cancels the download');
+  assert.equal(updater.getState().available, null);
 });

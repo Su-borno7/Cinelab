@@ -1,7 +1,42 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.41)
-  Branch history desktop-only, from the JVM bridge to the 1.0.41 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.42)
+  Branch history desktop-only, from the JVM bridge to the 1.0.42 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.42 — Auto-update deep-review round 2: 3 issues from the review of 58ec255 (1.0.41) fixed (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 447/447 tests green (npm test) · released as desktop-v1.0.42
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Post-release review of 58ec255 (the shipped 1.0.41) reported 3 issues, all confirmed against
+    the code and covered by new regression tests; packaged-app behavior remains unverified.
+    Shipped from this branch; the tag desktop-v1.0.42 triggers release-desktop.yml.
+
+[!] Issue 1 (Medium) — A queued manual-update prompt could be discarded: on platforms without
+    self-update an update-available notice is represented as a "ready" prompt that never
+    downloads anything, but the queued-prompt recheck required a download — so the prompt was
+    dropped and the user never saw the release-page notice. Manual prompts (payload
+    canSelfUpdate === false) are now validated against state.available instead of state.downloaded,
+    and the boot-pull path for manual releases queues its prompt (requestShowUpdateModal) like
+    every other update prompt instead of clobbering any open dialog.
+[!] Issue 2 (Medium) — One download could produce two ready prompts when both the
+    "available" and "ready" events were queued behind another dialog: recheck converted the
+    available item into a ready prompt but left the original ready item queued behind it.
+    flushUpdatePromptQueue() now deduplicates queued prompts by version before showing —
+    showing a ready prompt drops every queued prompt for that version; showing an available
+    prompt drops same-version available duplicates.
+[!] Issue 3 (Low) — A manual check could not download a previously skipped version: the
+    skippedNow guard cancelled regardless of who asked, contradicting the discovery
+    semantics that manual checks re-report skipped versions. A skip recorded BEFORE this
+    check now binds only automatic checks; a skip recorded DURING this check binds both.
+    Automatic checks of previously skipped versions still cancel on sight (belt and braces).
+    The update-available announce is no longer suppressed at the handler — a manual re-check
+    of a skipped version reaches the user (automatic checks never reach the updater for
+    skipped versions; discovery filters them).
+[i] Test evidence: 3 autoupdate tests (manual re-check downloads a skipped version incl. the
+    mid-check announce, automatic pass still cancels, in-flight skip cancels a manual check),
+    2 renderer tests (queued manual prompt survives behind a dialog and shows with the release
+    page link; one download queued behind a dialog yields exactly one ready prompt, dismissing
+    it shows nothing further), 1 existing test re-scoped to the new announce semantics.
+    Suite 447/447 green.
 
 DESKTOP 1.0.41 — Auto-update deep-review follow-ups: 4 issues from the review of 6f1a0ec (1.0.40) fixed (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 442/442 tests green (npm test) · released as desktop-v1.0.41
