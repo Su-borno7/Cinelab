@@ -143,19 +143,33 @@ async function freshAccessToken(state) {
   if (!tokens?.access_token) return null;
   if (!isExpired(tokens)) return tokens.access_token;
   if (!tokens.refresh_token) return null;
+  let refreshResp = null;
   try {
-    const { status: httpStatus, data } = await postJson(`${BASE}/oauth/token`, {
+    refreshResp = await postJson(`${BASE}/oauth/token`, {
       refresh_token: tokens.refresh_token,
       client_id: clientId,
       client_secret: clientSecret,
       grant_type: 'refresh_token',
       redirect_uri: 'urn:ietf:wg:oauth:2.0:oob', // ignored by Trakt for device tokens; required-shaped
     });
-    if (httpStatus === 200 && data?.access_token) {
-      return saveTokens(state, data).access_token;
+  } catch (err) {
+    // Only a definitive auth rejection means the refresh token is dead — drop it
+    // so the UI flips to signed-out instead of retry-looping on a dead credential.
+    // Anything else (offline, DNS, 5xx, timeout, unparsable body) is transient:
+    // KEEP the refresh token so the app can retry on the next call instead of
+    // forcing a full device-code re-login.
+    const status = err && typeof err.status === 'number' ? err.status : 0;
+    if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+      state.deleteSecret(TOKEN_KEY);
     }
-  } catch { /* fall through */ }
-  state.deleteSecret(TOKEN_KEY);
+    return null;
+  }
+  const { status: httpStatus, data } = refreshResp;
+  if (httpStatus === 200 && data?.access_token) {
+    return saveTokens(state, data).access_token;
+  }
+  // 2xx without a usable token body is not an auth rejection — keep the refresh
+  // token; a later call may succeed.
   return null;
 }
 

@@ -176,7 +176,7 @@ class MediaProxy {
     // committed by then, so no 502/diagnostic can reach it otherwise).
     this.onTranscodeFail = typeof options.onTranscodeFail === 'function' ? options.onTranscodeFail : null;
     // Restriction roots for /local — directories whose media files may be served
-    // (the downloads folder). A function is called lazily so construction order
+    // (known download folders). A function is called lazily so construction order
     // does not matter; anything outside the roots is 403.
     this.localRootsOption = options.localRoots || [];
   }
@@ -190,7 +190,7 @@ class MediaProxy {
   }
 
   /**
-   * Absolute media path inside the downloads folder, or null. Shared by /local and
+   * Absolute media path inside a known download folder, or null. Shared by /local and
    * /transcode-local so the two can never drift apart: same token gate (callers do it),
    * same roots, same media-extension allowlist. A staging .part inherits the extension
    * of the real name before it.
@@ -479,7 +479,7 @@ class MediaProxy {
       const resolved = target ? path.resolve(target) : null;
       const roots = this._localRoots();
       const inside = resolved && roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
-      if (resolved && !inside) { res.writeHead(403); return res.end('path outside the downloads folder'); }
+      if (resolved && !inside) { res.writeHead(403); return res.end('path outside known download folders'); }
       if (resolved && inside) {
         let ext = path.extname(resolved).toLowerCase();
         if (ext === '.part') ext = path.extname(resolved.slice(0, -'.part'.length)).toLowerCase();

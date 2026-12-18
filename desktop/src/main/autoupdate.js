@@ -131,6 +131,8 @@ function createAutoUpdater(deps = {}) {
     interval: null,
     cancellationToken: null, // from the in-flight check — electron-updater has no cancelDownload()
     skippedVersions: new Set(), // this session's skips; belt & braces next to the on-disk mark
+    skipGeneration: 0,       // bumped on EVERY skipVersion() — distinguishes a pre-existing skip from one made during a check
+    manualRecheckVersion: null, // set only when a MANUAL check is allowed to download a pre-skipped build; consumed at update-downloaded, revoked on error/new skip
   };
 
   let promptOpen = false;
@@ -168,6 +170,7 @@ function createAutoUpdater(deps = {}) {
     session.available = null;
     session.cancellationToken = null;
     session.lastError = null;
+    if (session.manualRecheckVersion === ((info && info.version) || null)) session.manualRecheckVersion = null;
   });
   autoUpdater.on('update-available', (info) => {
     // Note: a manual re-check of a previously skipped version reaches this handler —
@@ -195,8 +198,14 @@ function createAutoUpdater(deps = {}) {
   });
   autoUpdater.on('update-downloaded', (info) => {
     const version = (info && info.version) || (session.available && session.available.version) || '?';
+    // A manual re-check of a previously skipped version is authorized for exactly this
+    // attempt: the download becomes ready like any other. The authorization is consumed
+    // here, and a NEW skip recorded during the attempt revokes it in skipVersion().
+    const authorized = session.manualRecheckVersion === version;
+    if (authorized) session.manualRecheckVersion = null;
     const skippedMark = readSkipped();
-    if ((skippedMark && version === skippedMark) || session.skippedVersions.has(version)) {
+    const skipped = (skippedMark && version === skippedMark) || session.skippedVersions.has(version);
+    if (skipped && !authorized) {
       // The user skipped exactly this version — never prompt, never install on quit.
       log.log && log.log('[autoupdate] downloaded skipped version', version, '- ignoring');
       session.available = null;
@@ -216,6 +225,7 @@ function createAutoUpdater(deps = {}) {
     // The download (if any) is dead — the "downloading" state must not survive the error.
     session.available = null;
     session.cancellationToken = null;
+    session.manualRecheckVersion = null;
     log.warn && log.warn('[autoupdate] error:', session.lastError);
     try { if (typeof onUpdateError === 'function') onUpdateError(session.lastError); } catch { /* notify-only */ }
   });
@@ -255,6 +265,7 @@ function createAutoUpdater(deps = {}) {
     // pre-existing skip only binds automatic checks — a manual check of a skipped
     // version is the user explicitly asking, and it must be allowed to download.
     const preSkipped = isSkippedMarked(String(found.version));
+    const skipGenerationAtStart = session.skipGeneration;
     // 2) Self-update from the exact tag's asset directory.
     const tag = `${TAG_PREFIX}${found.version}`;
     const tagUrl = `${RELEASES_URL}/tag/${tag}`;
@@ -285,10 +296,10 @@ function createAutoUpdater(deps = {}) {
     if (session.downloaded) {
       return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto', url: tagUrl };
     }
-    // Skipped while this check was in flight (binds both manual and automatic), or a
-    // pre-existing skip on an automatic check (belt and braces) — cancel the download
-    // NOW instead of restoring the downloading state.
-    const skippedDuringCheck = !preSkipped && isSkippedMarked(String(found.version));
+    // A NEW skip recorded during this attempt (generation moved) binds even a manual
+    // check — preSkipped cannot tell an old skip from a new one, the generation can.
+    // A pre-existing skip on an automatic check still cancels (belt and braces).
+    const skippedDuringCheck = session.skipGeneration !== skipGenerationAtStart && isSkippedMarked(String(found.version));
     if (skippedDuringCheck || (preSkipped && auto)) {
       const token = session.cancellationToken;
       try { if (token && typeof token.cancel === 'function') token.cancel(); } catch (err) { log.warn && log.warn('[autoupdate] cancel failed:', (err && err.message) || err); }
@@ -311,6 +322,12 @@ function createAutoUpdater(deps = {}) {
         url: tagUrl,
       };
     }
+    if (preSkipped && !auto) {
+      // Manual re-check of a pre-skipped build: authorize THIS attempt to download it
+      // through update-downloaded. Consumed there; a new skip recorded during the
+      // attempt revokes the authorization in skipVersion().
+      session.manualRecheckVersion = found.version;
+    }
     session.available = { version: found.version };
     return { status: 'update-available', version: found.version, current: currentVersion, via: 'auto', url: tagUrl };
   }
@@ -328,6 +345,8 @@ function createAutoUpdater(deps = {}) {
   async function skipVersion(version) {
     const bare = String(version || '').replace(/^desktop-v/i, '');
     session.skippedVersions.add(bare);
+    session.skipGeneration += 1; // every skip counts — even re-skipping a known version
+    if (session.manualRecheckVersion === bare) session.manualRecheckVersion = null; // a new skip revokes the manual authorization
     try { updateCheck.setSkipped(userDataDir, bare); } catch { /* best effort */ }
     if (session.available && session.available.version === bare) {
       // electron-updater has no cancelDownload() — cancel through the token the

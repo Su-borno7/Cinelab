@@ -311,6 +311,182 @@ test('retry resumes a validator-matched partial file with HTTP Range', async () 
   } finally { restore(); }
 });
 
+test('a validator-less job re-downloads from scratch instead of resuming (same-size replacement)', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume-noval.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-no-validator-id';
+  // The job holds no etag/last-modified (origin never sent one), and the partial
+  // bytes on disk may belong to a superseded file of the same total size.
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume-noval', url: 'https://cdn.example.com/resume-noval.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: null, lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const original = Buffer.from('hello world');
+  const replacement = Buffer.from('HELLO WORLD'); // same size, different bytes
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    if (range) {
+      return new Response(replacement.subarray(6), { status: 206, headers: {
+        'content-length': '5', 'content-range': 'bytes 6-10/11', // same size, no validators anywhere
+      } });
+    }
+    return new Response(original, { status: 200, headers: { 'content-length': '11' } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `expected done, got: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath).equals(original), true, 'mismatched bytes must never be spliced into the .part file');
+    assert.deepEqual(ranges.filter((r) => r !== 'bytes=0-0'), [null], 'a validator-less job must not even attempt a byte-range resume');
+  } finally { restore(); }
+});
+
+test('resume is refused when the job pins a validator but the origin stops echoing one', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume-silent.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-silent-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume-silent', url: 'https://cdn.example.com/resume-silent.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: '"v1"', lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const original = Buffer.from('hello world');
+  const replacement = Buffer.from('HELLO WORLD');
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    if (range) {
+      // If-Range honored poorly: 206 with NO validator re-presented — identity unverifiable.
+      return new Response(replacement.subarray(6), { status: 206, headers: {
+        'content-length': '5', 'content-range': 'bytes 6-10/11',
+      } });
+    }
+    return new Response(original, { status: 200, headers: { 'content-length': '11' } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `expected done, got: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath).equals(original), true, 'unverifiable bytes must never be appended');
+    assert.deepEqual(ranges.filter((r) => r !== 'bytes=0-0'), ['bytes=6-', null]);
+  } finally { restore(); }
+});
+
+test('resume is refused when the server ignores If-Range and re-presents a different etag', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume-etag.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-etag-mismatch-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume-etag', url: 'https://cdn.example.com/resume-etag.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: '"v1"', lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const replacement = Buffer.from('HELLO WORLD');
+  const ranges = [];
+  let sawIfRange = null;
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    if (range) {
+      sawIfRange = opts.headers['If-Range'] || null;
+      return new Response(replacement.subarray(6), { status: 206, headers: {
+        'content-length': '5', 'content-range': 'bytes 6-10/11', etag: '"v2"', // If-Range ignored, file changed
+      } });
+    }
+    return new Response(replacement, { status: 200, headers: { 'content-length': '11', etag: '"v2"' } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `expected done, got: ${dm.list()[0].error}`);
+    assert.equal(sawIfRange, '"v1"', 'the resume attempt must still carry If-Range');
+    assert.equal(fs.readFileSync(filePath).equals(replacement), true, 'the changed representation must be downloaded fresh');
+    assert.deepEqual(ranges.filter((r) => r !== 'bytes=0-0'), ['bytes=6-', null]);
+  } finally { restore(); }
+});
+
+test('resume proceeds on a Last-Modified-only match (no etag anywhere)', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume-lm.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-lastmod-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume-lm', url: 'https://cdn.example.com/resume-lm.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: null, lastModified: 'Wed, 01 Jan 2025 00:00:00 GMT', status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    return new Response('world', { status: 206, headers: {
+      'content-length': '5', 'content-range': 'bytes 6-10/11',
+      'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT', // matches the job — same representation
+    } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `resume failed: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath, 'utf8'), 'hello world');
+    assert.deepEqual(ranges.filter((r) => r !== 'bytes=0-0'), ['bytes=6-'], 'matching Last-Modified must be enough for a single resume fetch');
+  } finally { restore(); }
+});
+
+test('resume proceeds on a weak-etag match (W/ prefix is ignored)', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const filePath = path.join(downloadsDir, 'resume-weak.mp4');
+  fs.writeFileSync(`${filePath}.part`, 'hello ');
+  const id = 'resume-weak-etag-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'resume-weak', url: 'https://cdn.example.com/resume-weak.mp4', headers: {},
+    filePath, progress: 0.5, receivedBytes: 6, totalBytes: 11,
+    etag: '"v1"', lastModified: null, status: 'interrupted', createdAt: Date.now(),
+  }]));
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    return new Response('world', { status: 206, headers: {
+      'content-length': '5', 'content-range': 'bytes 6-10/11', etag: 'W/"v1"', // same representation, weak spelling
+    } });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status));
+    assert.equal(dm.list()[0].status, 'done', `resume failed: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath, 'utf8'), 'hello world');
+    assert.deepEqual(ranges.filter((r) => r !== 'bytes=0-0'), ['bytes=6-'], 'a weak-etag match must be accepted as the same representation');
+  } finally { restore(); }
+});
+
 test('a full-length .part staging file (crash-before-rename or segmented holes) is dropped and re-downloaded', async () => {
   const dir = tmp();
   const downloadsDir = path.join(dir, 'd');
@@ -360,6 +536,32 @@ function segmentProbeResponse(payload, etag) {
       'content-length': '1',
       etag,
       'last-modified': 'Wed, 01 Jan 2025 00:00:00 GMT',
+    },
+  });
+}
+
+/** Probe/slice helpers with NO validators at all (validator-less origin). */
+function segmentProbeNoValidator(payload) {
+  return new Response(payload.subarray(0, 1), {
+    status: 206,
+    headers: {
+      'content-range': `bytes 0-0/${payload.length}`,
+      'content-length': '1',
+    },
+  });
+}
+
+function segmentSliceNoValidator(payload, range) {
+  const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+  if (!m) return new Response('bad range', { status: 400 });
+  const start = Number(m[1]);
+  const end = Math.min(m[2] === '' ? payload.length - 1 : Number(m[2]), payload.length - 1);
+  const slice = payload.subarray(start, end + 1);
+  return new Response(slice, {
+    status: 206,
+    headers: {
+      'content-range': `bytes ${start}-${end}/${payload.length}`,
+      'content-length': String(slice.length),
     },
   });
 }
@@ -558,6 +760,118 @@ test('a segmented download interrupted before quit resumes from its saved per-se
   } finally {
     restore();
   }
+});
+
+test('a validator-less segmented resume is refused — staging is dropped and the file re-downloaded', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const payload = makePattern(SEG_SIZE);
+  const per = Math.ceil(SEG_SIZE / 8);
+  const filePath = path.join(downloadsDir, 'big-noval.bin');
+  // Crash-shaped state from a validator-less origin: staged bytes may be a
+  // superseded same-size file. They must NOT be adopted.
+  fs.writeFileSync(`${filePath}.part`, Buffer.alloc(SEG_SIZE)); // zeros ≠ payload
+  const resume = {
+    version: 1,
+    etag: null,
+    lastModified: null,
+    totalBytes: SEG_SIZE,
+    segments: Array.from({ length: 8 }, (_, i) => {
+      const start = i * per;
+      const end = Math.min(SEG_SIZE - 1, start + per - 1);
+      const len = end - start + 1;
+      const done = i < 7;
+      return { start, end, received: done ? len : 0, done };
+    }),
+  };
+  const id = 'seg-resume-noval-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'big-noval', url: 'https://cdn.example.com/big-noval.bin', headers: {},
+    filePath, progress: 0.875, receivedBytes: 7 * per, totalBytes: SEG_SIZE,
+    etag: null, lastModified: null,
+    status: 'interrupted', createdAt: Date.now(), resume,
+  }]));
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    if (range === 'bytes=0-0') return segmentProbeNoValidator(payload);
+    return segmentSliceNoValidator(payload, range);
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status), 30000);
+    assert.equal(dm.list()[0].status, 'done', `resume failed: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath).equals(payload), true, 'unverifiable staging bytes must never be adopted');
+    const refetched = ranges.filter((r) => r !== 'bytes=0-0').reduce((n, r) => n + rangeLength(r, SEG_SIZE), 0);
+    assert.equal(refetched, SEG_SIZE, 'the whole file must be re-drawn when identity cannot be verified');
+  } finally { restore(); }
+});
+
+test('a segmented resume whose Last-Modified no longer matches discards staging and restarts cleanly', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'd');
+  const stateFile = path.join(dir, 'downloads.json');
+  fs.mkdirSync(downloadsDir, { recursive: true });
+  const payload = makePattern(SEG_SIZE);
+  const per = Math.ceil(SEG_SIZE / 8);
+  const filePath = path.join(downloadsDir, 'big-lm.bin');
+  fs.writeFileSync(`${filePath}.part`, Buffer.alloc(SEG_SIZE)); // zeros ≠ payload
+  const savedLastModified = 'Wed, 01 Jan 2025 00:00:00 GMT';
+  const resume = {
+    version: 1,
+    etag: null,
+    lastModified: savedLastModified,
+    totalBytes: SEG_SIZE,
+    segments: Array.from({ length: 8 }, (_, i) => {
+      const start = i * per;
+      const end = Math.min(SEG_SIZE - 1, start + per - 1);
+      const len = end - start + 1;
+      const done = i < 7;
+      return { start, end, received: done ? len : 0, done };
+    }),
+  };
+  const id = 'seg-resume-lm-id';
+  fs.writeFileSync(stateFile, JSON.stringify([{
+    id, name: 'big-lm', url: 'https://cdn.example.com/big-lm.bin', headers: {},
+    filePath, progress: 0.875, receivedBytes: 7 * per, totalBytes: SEG_SIZE,
+    etag: null, lastModified: savedLastModified,
+    status: 'interrupted', createdAt: Date.now(), resume,
+  }]));
+  const currentLastModified = 'Thu, 02 Jan 2025 00:00:00 GMT';
+  const ranges = [];
+  const restore = stubFetch(async (_url, opts = {}) => {
+    const range = opts.headers && opts.headers.Range;
+    ranges.push(range || null);
+    if (range === 'bytes=0-0') {
+      return new Response(payload.subarray(0, 1), {
+        status: 206,
+        headers: { 'content-range': `bytes 0-0/${payload.length}`, 'content-length': '1', 'last-modified': currentLastModified },
+      });
+    }
+    // Same URL, different content (validator-less slices): identity cannot be re-verified per segment.
+    const m = /^bytes=(\d+)-(\d*)$/.exec(range || '');
+    if (!m) return new Response('bad range', { status: 400 });
+    const start = Number(m[1]);
+    const end = Math.min(m[2] === '' ? payload.length - 1 : Number(m[2]), payload.length - 1);
+    const slice = payload.subarray(start, end + 1);
+    return new Response(slice, {
+      status: 206,
+      headers: { 'content-range': `bytes ${start}-${end}/${payload.length}`, 'content-length': String(slice.length), 'last-modified': currentLastModified },
+    });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, stateFile });
+    assert.equal(dm.retry(id).ok, true);
+    await waitFor(() => ['done', 'error'].includes(dm.list()[0].status), 30000);
+    assert.equal(dm.list()[0].status, 'done', `restart failed: ${dm.list()[0].error}`);
+    assert.equal(fs.readFileSync(filePath).equals(payload), true, 'a changed representation must never splice into staging');
+    const refetched = ranges.filter((r) => r !== 'bytes=0-0').reduce((n, r) => n + rangeLength(r, SEG_SIZE), 0);
+    assert.equal(refetched, SEG_SIZE, 'the whole file must be re-drawn after a validator disagreement');
+  } finally { restore(); }
 });
 
 /* ───────────────────────── HLS/DASH remux (ffmpeg) ───────────────────────── */

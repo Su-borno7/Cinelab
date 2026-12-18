@@ -16,6 +16,7 @@ const { spawn } = require('child_process');
 const { once } = require('events');
 const { buildRemuxArgs, parseFfmpegDuration } = require('./transcode');
 const { runSegmented } = require('./segmented');
+const { etagsMatch, lastModifiedMatches } = require('./validators');
 
 const MAX_CONCURRENT = 2;
 const DISPLAY_NAME_MAX = 120;
@@ -36,6 +37,25 @@ function parseMpdDuration(text) {
   if (!m) return null;
   const total = (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
   return total > 0 ? total : null;
+}
+
+/**
+ * Verify the origin re-presented a validator matching the job's — i.e. the staged
+ * bytes we already hold are from the SAME representation the server is now serving.
+ * This is the only append-resume gate besides offset/total bookkeeping: byte offsets
+ * and total size are never proof of identity. False when the job carries no usable
+ * validator to begin with, or the origin stopped echoing one.
+ */
+function responseMatchesJob(job, res) {
+  const resEtag = res.headers.get('etag');
+  const resLastModified = res.headers.get('last-modified');
+  if (job.etag) {
+    if (resEtag) return etagsMatch(job.etag, resEtag);
+    if (job.lastModified && resLastModified) return lastModifiedMatches(job.lastModified, resLastModified);
+    return false; // the job pinned an etag but the origin stopped echoing one — unverifiable
+  }
+  if (job.lastModified) return lastModifiedMatches(job.lastModified, resLastModified);
+  return false; // nothing on the job side to verify against — never append
 }
 
 /** Close a WriteStream and wait until the fd is really gone; safe on a stream whose open is still pending. */
@@ -657,12 +677,13 @@ class DownloadManager {
         existing = 0;
       }
       const validator = job.etag || job.lastModified || null;
-      // Resume is attempted whenever partial bytes exist. A validator makes it airtight;
-      // WITHOUT one, correctness is enforced by the Content-Range checks below (start
-      // must equal the on-disk offset, total size must match the job). Refusing to
-      // resume on validator-less origins used to silently restart multi-gigabyte
-      // downloads from zero on every retry.
-      const canResume = existing > 0;
+      // Resume is attempted only when partial bytes exist AND the job pins a validator.
+      // A 206 + matching offset and total is never enough to splice: bytes are appended
+      // ONLY when responseMatchesJob() verifies the origin re-presented a validator from
+      // the same representation we hold (etag, weak-tolerant; or Last-Modified). A job
+      // with no validator at all has nothing to check a resume against — don't even ask;
+      // outcomes identical to a rejected attempt, minus the wasted request.
+      const canResume = existing > 0 && !!validator;
       const headers = Object.assign({ 'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity' }, h);
       // undici decompresses gzip transparently but keeps the original Content-Length;
       // with identity we get exact bytes (and range accounting stays truthful).
@@ -678,12 +699,13 @@ class DownloadManager {
         const startOk = range && Number(range[1]) === existing;
         const totalFromRange = range && range[3] !== '*' ? Number(range[3]) : null;
         const totalOk = !totalFromRange || !job.totalBytes || totalFromRange === job.totalBytes;
-        if (startOk && totalOk) {
-          // Byte offsets provably line up — weak or missing ETags are tolerated.
+        const identityOk = responseMatchesJob(job, res);
+        if (startOk && totalOk && identityOk) {
+          // Identity verified by a matching validator — append is safe.
           append = true;
         } else {
-          // Representation changed under us — never splice mismatched bytes into
-          // the .part file. Restart this attempt cleanly instead of erroring out.
+          // Representation changed or identity cannot be verified — never splice
+          // mismatched bytes into the .part file. Restart this attempt cleanly.
           await res.body?.cancel().catch(() => {});
           try { fs.unlinkSync(partPath); } catch { /* ignore */ }
           existing = 0;

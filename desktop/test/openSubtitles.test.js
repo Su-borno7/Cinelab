@@ -123,3 +123,73 @@ test('download: rejects invalid file ids before any network call', async () => {
   await assert.rejects(() => download({ apiKey: 'k', fileId: 'nope', fetchImpl }), /Invalid subtitle file id/);
   assert.equal(called, 0);
 });
+
+/* ── multi-file pack selection (review finding: wrong episode picked) ── */
+const pack = (id, fileName) => ({ file_id: id, file_name: fileName });
+
+test('search: a multi-file pack picks the file matching the requested episode, not files[0]', async () => {
+  const row = subRow(1, {
+    release: 'Show.Complete.Season.1',
+    files: [pack(11, 'Show.S01E01.WEB.srt'), pack(13, 'Show.S01E03.WEB.srt'), pack(12, 'Show.S01E02.WEB.srt')],
+  });
+  const fetchImpl = async () => okJson({ total_count: 1, data: [row] });
+  const res = await search({ apiKey: 'k', query: 'Show', season: '1', episode: '3', fetchImpl });
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].fileId, 13, 'the S01E03 file is picked');
+  assert.equal(res.results[0].fileName, 'Show.S01E03.WEB.srt');
+});
+
+test('search: a pack with no identifiable match for the requested episode is skipped, never guessed', async () => {
+  const row = subRow(1, {
+    release: 'Show.Season.1.Pack',
+    files: [pack(21, 'sub1.srt'), pack(22, 'sub2.srt')],
+  });
+  const fetchImpl = async () => okJson({ total_count: 1, data: [row] });
+  const res = await search({ apiKey: 'k', query: 'Show', season: '1', episode: '3', fetchImpl });
+  assert.equal(res.results.length, 0, 'an unidentifiable pack must not be offered for the episode');
+});
+
+test('search: a pack covering only other episodes is not offered for the episode', async () => {
+  const row = subRow(1, {
+    release: 'Show.Season.1',
+    files: [pack(41, 'Show.S01E01.srt'), pack(42, 'Show.S01E02.srt')],
+  });
+  const fetchImpl = async () => okJson({ total_count: 1, data: [row] });
+  const res = await search({ apiKey: 'k', query: 'Show', season: '1', episode: '3', fetchImpl });
+  assert.equal(res.results.length, 0);
+});
+
+test('search: a lone unverifiable file in an episode search is kept (server already scoped it)', async () => {
+  const row = subRow(1, { release: 'Show.Unknown.Release', files: [pack(31, 'sub.srt')] });
+  const fetchImpl = async () => okJson({ total_count: 1, data: [row] });
+  const res = await search({ apiKey: 'k', query: 'Show', season: '1', episode: '3', fetchImpl });
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].fileId, 31);
+});
+
+test('search: unscoped (movie) search keeps the first downloadable file', async () => {
+  const row = subRow(1, { files: [pack(51, 'movie.en.srt'), pack(52, 'movie.fr.srt')] });
+  const fetchImpl = async () => okJson({ total_count: 1, data: [row] });
+  const res = await search({ apiKey: 'k', query: 'Show', fetchImpl });
+  assert.equal(res.results.length, 1);
+  assert.equal(res.results[0].fileId, 51);
+});
+
+test('scoreEpisodeFileName: SxxEyy, s1e3, 1x03, “season … episode …” score 2; weak markers score 1; unrelated score 0', () => {
+  const { scoreEpisodeFileName } = require('../src/main/openSubtitles');
+  assert.equal(scoreEpisodeFileName('Show.S01E03.WEB.srt', 1, 3), 2);
+  assert.equal(scoreEpisodeFileName('show s1e3 hdtv.srt', 1, 3), 2);
+  assert.equal(scoreEpisodeFileName('Show.1x03.WEB.srt', 1, 3), 2);
+  assert.equal(scoreEpisodeFileName('Season 1 Episode 3 - Title.srt', 1, 3), 2);
+  assert.equal(scoreEpisodeFileName('Show.S01E03.WEB.srt', 1, 4), 0, 'a different episode scores zero');
+  assert.equal(scoreEpisodeFileName('ep03.srt', 1, 3), 1);
+  assert.equal(scoreEpisodeFileName('episode-3.srt', 1, 3), 1);
+  assert.equal(scoreEpisodeFileName('show.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('show.2024.1080p.srt', 1, 3), 0, 'years and resolutions are never evidence of an episode');
+});
+
+test('scoreEpisodeFileName: bare number is not enough evidence, but weak markers rank below S/E', () => {
+  const { scoreEpisodeFileName } = require('../src/main/openSubtitles');
+  assert.equal(scoreEpisodeFileName('3.srt', 1, 3), 0);
+  assert.ok(scoreEpisodeFileName('S01E03.srt', 1, 3) > scoreEpisodeFileName('ep03.srt', 1, 3));
+});

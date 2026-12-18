@@ -2563,6 +2563,7 @@ const player = {
   hls: null,
   dash: null,
   activeSubtitle: null, // { url, headers, lang } — re-attached after every stream rebuild
+  subtitleOffsetSec: 0, // user delay/advance nudge (+ = later); reset per playback session
   sources: [],
   provider: null,
   detailUrl: null,
@@ -2797,7 +2798,7 @@ async function restartTranscodeAt(absSec, opts = {}) {
   const wasPaused = video.paused;
   if (player.hls) { player.hls.destroy(); player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
-  $$('track', video).forEach((t) => t.remove());
+  removeSubtitleTracks();
   const probed = player.lastProbe && Number.isFinite(player.lastProbe.durationSec) ? player.lastProbe.durationSec : null;
   const keep = player.transcode && Number.isFinite(player.transcode.durationSec) ? player.transcode.durationSec : null;
   player.transcode = { offsetSec: offset, durationSec: probed || keep || null, url };
@@ -3060,7 +3061,9 @@ async function openLocalMedia(url, { title, subtitle } = {}) {
   if (!$('#player-overlay').hidden || pipActiveNow()) await closePlayer();
   if (player.hls) { try { player.hls.destroy(); } catch { /* ignore */ } player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
-  $$('track', video).forEach((t) => t.remove());
+  removeSubtitleTracks();
+  player.activeSubtitle = null;
+  player.subtitleOffsetSec = 0;
   player.provider = 'local';
   player.detailUrl = null;
   player.data = null;
@@ -3106,6 +3109,10 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   player.data = data;
   player.episode = episode || null;
   player.episodeList = episodeList || [];
+  // A new playback session starts without the previous session's subtitle selection
+  // or timing nudge — the next episode must never inherit them.
+  player.activeSubtitle = null;
+  player.subtitleOffsetSec = 0;
   player.skipSegments = [];
   player.skippedSkipSegments = new Set();
   player.activeSkipSegment = null;
@@ -3398,6 +3405,52 @@ function renderPlayerSources() {
   fromOs.innerHTML = '<span class="link-kind ext">OS</span><span style="min-width:0"><strong>Search OpenSubtitles…</strong><small>Download matching subtitles for this title</small></span>';
   fromOs.onclick = () => openSubtitleSearchModal();
   subList.append(fromFile, fromUrl, fromOs);
+  renderSubtitleTiming();
+}
+
+/** Subtitle timing nudge — persistent only for the playback session. Shows/hides
+ *  itself based on whether a subtitle is active; applies by re-attaching with a
+ *  shifted VTT (never mutates the user's file). */
+function fmtSubtitleOffset(sec) {
+  const v = Math.round((Number(sec) || 0) * 10) / 10;
+  return `${v > 0 ? '+' : ''}${v.toFixed(1)}s`;
+}
+function syncSubtitleTimingLabel() {
+  const label = $('#player-sub-timing-value');
+  if (label) label.textContent = fmtSubtitleOffset(player.subtitleOffsetSec);
+}
+function adjustSubtitleOffset(deltaSec) {
+  const next = Math.max(-30, Math.min(30, (Number(player.subtitleOffsetSec) || 0) + deltaSec));
+  player.subtitleOffsetSec = Math.round(next * 10) / 10;
+  syncSubtitleTimingLabel();
+  syncSubtitleTracks(); // re-attach with the new shift — cheap, track rebuilt from memoized VTT
+}
+function renderSubtitleTiming() {
+  let row = $('#player-sub-timing');
+  if (!player.activeSubtitle) { if (row) row.hidden = true; return; }
+  if (!row) {
+    const subList = $('#player-subs-list');
+    row = el('div', 'sub-timing');
+    row.id = 'player-sub-timing';
+    row.innerHTML = '<span class="sub-timing-label">Subtitle timing</span>'
+      + '<div class="sub-timing-btns">'
+      + '<button type="button" class="sub-timing-btn" data-delta="-1">−1s</button>'
+      + '<button type="button" class="sub-timing-btn" data-delta="-0.1">−0.1</button>'
+      + '<span class="sub-timing-value" id="player-sub-timing-value">0.0s</span>'
+      + '<button type="button" class="sub-timing-btn" data-delta="0.1">+0.1</button>'
+      + '<button type="button" class="sub-timing-btn" data-delta="1">+1s</button>'
+      + '</div>'
+      + '<button type="button" class="sub-timing-reset">Reset</button>';
+    row.title = 'Delay (+) or advance (−) the subtitle cues relative to the video';
+    subList.appendChild(row);
+    row.querySelectorAll('.sub-timing-btn').forEach((btn) => {
+      btn.addEventListener('click', () => adjustSubtitleOffset(Number(btn.dataset.delta) || 0));
+    });
+    const reset = row.querySelector('.sub-timing-reset');
+    if (reset) reset.addEventListener('click', () => { player.subtitleOffsetSec = 0; syncSubtitleTimingLabel(); syncSubtitleTracks(); });
+  }
+  row.hidden = false;
+  syncSubtitleTimingLabel();
 }
 
 /**
@@ -3566,16 +3619,80 @@ function toWebVtt(text) {
   if (/^\[Script Info\]/im.test(t) || /^Dialogue:/im.test(t)) return assToVtt(t);
   return srtToVtt(t);
 }
-window.CinelabSubtitle = { toWebVtt, srtToVtt, assToVtt };
+
+/* ── WebVTT cue shifting — ffmpeg-path playback restarts the stream at -ss <offset>,
+   so video.currentTime 0 ≡ absolute offsetSec. Cues are absolute file times and must
+   move EARLIER by that offset; the user's own timing nudge adds on top. */
+function parseVttTimestampMs(h, m, s, frac) {
+  const ms = Number(String(frac || '0').padEnd(3, '0').slice(0, 3));
+  return ((((Number(h) || 0) * 60 + (Number(m) || 0)) * 60 + (Number(s) || 0)) * 1000) + (Number.isFinite(ms) ? ms : 0);
+}
+function formatVttTimestampMs(ms) {
+  let rest = Math.max(0, Math.round(ms));
+  const h = Math.floor(rest / 3600000); rest -= h * 3600000;
+  const m = Math.floor(rest / 60000); rest -= m * 60000;
+  const s = Math.floor(rest / 1000); const msPart = rest - s * 1000;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(msPart).padStart(3, '0')}`;
+}
+const VTT_CUE_LINE_RE = /^(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})\s+-->\s+(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})(.*)$/;
+/** Shift every cue by `shiftMs` (positive = cues later). Cues ending at or before
+ *  zero are dropped with their whole block; partially overlapping cues clamp at 0. */
+function shiftVttCues(text, shiftMs) {
+  const ms = Math.round(Number(shiftMs) || 0);
+  if (!ms) return String(text || '');
+  const blocks = String(text || '').split(/\n{2,}/);
+  const out = [];
+  for (const block of blocks) {
+    if (/^WEBVTT\b/i.test(block.trimStart())) { out.push(block); continue; } // header (incl. NOTE blocks before cues are kept as-is)
+    const lines = block.split('\n');
+    const ti = lines.findIndex((l) => l.includes('-->'));
+    if (ti === -1) { out.push(block); continue; } // cue identifiers/text with no timeline line stay untouched
+    const m = VTT_CUE_LINE_RE.exec(lines[ti].trim());
+    if (!m) { out.push(block); continue; } // unparsable timeline stays as-is rather than dropping content
+    const start = parseVttTimestampMs(m[1], m[2], m[3], m[4]) + ms;
+    const end = parseVttTimestampMs(m[5], m[6], m[7], m[8]) + ms;
+    if (!(end > 0)) continue; // cue fell wholly before the restart offset — drop it
+    const clampedStart = Math.max(0, start);
+    lines[ti] = `${formatVttTimestampMs(clampedStart)} --> ${formatVttTimestampMs(end)}${m[9] || ''}`;
+    out.push(lines.join('\n'));
+  }
+  return out.join('\n\n');
+}
+window.CinelabSubtitle = { toWebVtt, srtToVtt, assToVtt, shiftVttCues };
 
 let externalSubId = 0;
 
 /** Resolve a subtitle's WebVTT text — either it was created from text (local file /
- *  OpenSubtitles download) or it needs fetching+converting from a URL. */
+ *  OpenSubtitles download) or it needs fetching+converting from a URL. Memoized on the
+ *  sub object: every transcode restart (seek) re-runs the subtitle attach, and a
+ *  multi-MB remote file must not re-download per seek. Cache the bytes, not the shifts —
+ *  cue shifting is applied per attach. */
 async function vttTextFor(sub) {
-  if (typeof sub.text === 'string' && sub.text.trim()) return toWebVtt(sub.text);
-  const raw = await fetchSubtitleText(sub.url, sub.headers);
-  return toWebVtt(raw);
+  if (sub._vttMemo) return sub._vttMemo;
+  let vtt = null;
+  if (typeof sub.text === 'string' && sub.text.trim()) vtt = toWebVtt(sub.text);
+  else {
+    const raw = await fetchSubtitleText(sub.url, sub.headers);
+    vtt = toWebVtt(raw);
+  }
+  if (vtt) sub._vttMemo = vtt;
+  return vtt;
+}
+
+/** Net subtitle cue shift in seconds for the current playback position: the user's
+ *  delay nudge minus the ffmpeg restart offset (stream time 0 ≡ absolute offsetSec). */
+function subtitleShiftSec() {
+  const user = Number(player.subtitleOffsetSec) || 0;
+  const transcode = player.transcode && Number.isFinite(player.transcode.offsetSec) ? player.transcode.offsetSec : 0;
+  return user - transcode;
+}
+
+/** Remove every subtitle <track>, revoking blob: URLs so re-attaches don't leak them. */
+function removeSubtitleTracks() {
+  $$('track', video).forEach((t) => {
+    if (t.src && t.src.startsWith('blob:')) { try { URL.revokeObjectURL(t.src); } catch { /* ignore */ } }
+    t.remove();
+  });
 }
 
 const MAX_SUBTITLE_BYTES = 10 * 1024 * 1024; // real .srt/.vtt files are << 1 MB
@@ -3616,10 +3733,23 @@ function appendSubtitleTrack(src, sub, { silent = false } = {}) {
   track.srclang = String(sub.lang || 'und').split(',')[0].slice(0, 5);
   track.src = src;
   track.default = true;
+  if (!silent) {
+    // The success toast fires only once the browser has actually loaded the track —
+    // creating the <track> is not evidence it parsed. On failure the selection does
+    // NOT silently stay "active": it is cleared and a real error is surfaced.
+    track.addEventListener('load', () => {
+      if (sub && player.activeSubtitle && player.activeSubtitle !== sub) return; // user moved on first
+      toast('Subtitle track added', 'success');
+    }, { once: true });
+    track.addEventListener('error', () => {
+      if (player.activeSubtitle === sub) player.activeSubtitle = null;
+      toast('Couldn’t load that subtitle — the browser refused the track.', 'error');
+      renderSubtitleTiming();
+    }, { once: true });
+  }
   video.appendChild(track);
   const textTrack = video.textTracks[video.textTracks.length - 1];
   if (textTrack) textTrack.mode = 'showing';
-  if (!silent) toast('Subtitle track added', 'success');
 }
 
 /** Re-attach the user's chosen subtitle after attachSource/restartTranscodeAt wiped the
@@ -3627,10 +3757,13 @@ function appendSubtitleTrack(src, sub, { silent = false } = {}) {
 async function syncSubtitleTracks() {
   const sub = player.activeSubtitle;
   if (!sub || $('#player-overlay').hidden) return;
-  $$('track', video).forEach((t) => t.remove()); // idempotent: dropping replaced tracks is safe
+  removeSubtitleTracks(); // idempotent: dropping replaced tracks is safe
   const url = sub.url || '';
+  const shiftMs = Math.round(subtitleShiftSec() * 1000);
   try {
-    if (!sub.text && /\.vtt(\?|$)/i.test(url)) {
+    // The direct-URL fast path is only valid with zero cue shift — a shifted
+    // <track> cannot express it, so route through VTT fetch+convert+shift.
+    if (!sub.text && shiftMs === 0 && /\.vtt(\?|$)/i.test(url)) {
       const src = await mediaUrl(url, sub.headers || undefined);
       if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
       appendSubtitleTrack(src, sub, { silent: true });
@@ -3638,7 +3771,8 @@ async function syncSubtitleTracks() {
     }
     const vtt = await vttTextFor(sub);
     if (!vtt) return; // conversion failed — nothing to render, nothing to announce
-    const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+    const shifted = shiftVttCues(vtt, shiftMs);
+    const blobUrl = URL.createObjectURL(new Blob([shifted], { type: 'text/vtt' }));
     if (player.activeSubtitle !== sub || $('#player-overlay').hidden) { URL.revokeObjectURL(blobUrl); return; } // stale
     appendSubtitleTrack(blobUrl, sub, { silent: true });
   } catch { /* subtitle host unreachable — video still works, cues absent */ }
@@ -3648,24 +3782,35 @@ async function attachSubtitle(sub) {
   const url = sub.url || '';
   // Remember the choice FIRST so a mid-attach track wipe still ends with the subtitle on.
   player.activeSubtitle = sub;
-  if (!sub.text && /\.vtt(\?|$)/i.test(url)) {
+  const shiftMs = Math.round(subtitleShiftSec() * 1000);
+  // The direct-URL fast path is only valid with zero cue shift.
+  if (!sub.text && shiftMs === 0 && /\.vtt(\?|$)/i.test(url)) {
     // Trust the extension: straight into a <track> (no conversion round-trip).
     const src = await mediaUrl(url, sub.headers || undefined);
-    $$('track', video).forEach((t) => t.remove());
+    if (player.activeSubtitle !== sub) return; // a newer selection owns the stage — don't clobber it
+    removeSubtitleTracks();
     appendSubtitleTrack(src, sub);
+    renderSubtitleTiming();
     return;
   }
-  // Anything else (SRT, ASS, mislabelled VTT, local files, OpenSubtitles text): convert → track.
+  // Anything else (SRT, ASS, mislabelled VTT, shifted cues, local files, OpenSubtitles text):
+  // convert → shift → track.
   try {
     const vtt = await vttTextFor(sub);
+    if (player.activeSubtitle !== sub) return; // stale — the newer selection stays
     if (!vtt) throw new Error('unsupported subtitle format');
-    const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
-    $$('track', video).forEach((t) => t.remove());
+    const shifted = shiftVttCues(vtt, shiftMs);
+    const blobUrl = URL.createObjectURL(new Blob([shifted], { type: 'text/vtt' }));
+    if (player.activeSubtitle !== sub) { URL.revokeObjectURL(blobUrl); return; } // stale — the newer selection stays
+    removeSubtitleTracks();
     appendSubtitleTrack(blobUrl, sub);
   } catch {
+    if (player.activeSubtitle !== sub) return; // stale failure — leave the newer selection alone
     player.activeSubtitle = null; // don't resurrect a subtitle the user couldn't get
     toast(sub.text ? 'Could not read that subtitle — expected SRT, WebVTT or ASS.' : 'No in-app renderer for this subtitle — opening externally.', 'info');
     if (url) api.openExternal(url);
+  } finally {
+    renderSubtitleTiming();
   }
 }
 
@@ -3851,7 +3996,7 @@ async function attachSource(link) {
   const v = video;
   if (player.hls) { player.hls.destroy(); player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
-  $$('track', v).forEach((t) => t.remove());
+  removeSubtitleTracks();
   v.removeAttribute('src');
   v.load();
   player.transcode = null;
@@ -3940,6 +4085,7 @@ async function teardownPlayerMedia() {
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
   video.removeAttribute('src');
   video.load();
+  removeSubtitleTracks();
   $('#player-overlay').hidden = true;
   player.transcode = null;
   player.lastProbe = null;
@@ -3949,6 +4095,7 @@ async function teardownPlayerMedia() {
   hideAudioMenu();
   renderAudioTrackButton();
   player.activeSubtitle = null;
+  player.subtitleOffsetSec = 0;
   player.transcodeAutoTried = false;
   player.seekRecoveryUsed = false;
   player.transcodeAvailable = false;
@@ -5079,7 +5226,9 @@ async function openLocalTranscoded(job, target, probe) {
   if (!$('#player-overlay').hidden || pipActiveNow()) await closePlayer();
   if (player.hls) { try { player.hls.destroy(); } catch { /* ignore */ } player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
-  $$('track', video).forEach((t) => t.remove());
+  removeSubtitleTracks();
+  player.activeSubtitle = null;
+  player.subtitleOffsetSec = 0;
   player.provider = 'local';
   player.detailUrl = null;
   player.data = null;

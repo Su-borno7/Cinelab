@@ -42,6 +42,55 @@ function friendlyHttpError(status, apiMessage) {
   return msg ? `OpenSubtitles: ${msg} (HTTP ${status})` : `OpenSubtitles returned HTTP ${status}`;
 }
 
+/**
+ * Score a subtitle file_name against a requested season/episode.
+ * 2 = season+episode match (S01E03, s1e3, 1x03, "season 1 episode 3"), 1 = weak
+ * episode-marker match (E03 / Ep 03 / ep03), 0 = no evidence. Never a guess from
+ * bare numbers — a bare "3.srt" proves nothing.
+ */
+function scoreEpisodeFileName(name, season, episode) {
+  const n = String(name || '').toLowerCase();
+  const s = asPositiveInt(season);
+  const e = asPositiveInt(episode);
+  if (!e) return 0;
+  const eRe = `0*${e}(?!\\d)`;
+  if (s) {
+    const sePatterns = [
+      new RegExp(`s0*${s}[ ._-]*e${eRe}`),         // S01E03, s1e3, S1 E03
+      new RegExp(`${s}x${eRe}`),                  // 1x03
+      new RegExp(`season[ ._-]*0*${s}[^\\d]{0,12}0*${e}(?!\\d)`), // season 1 ep 3 / season 01 episode 03
+    ];
+    if (sePatterns.some((re) => re.test(n))) return 2;
+  }
+  // Weak evidence requires an explicit episode marker — a bare number proves nothing.
+  const weak = new RegExp(`(?:^|[^\\d])e(?:p(?:isode)?)?[ ._-]*0*${e}(?!\\d)`);
+  return weak.test(n) ? 1 : 0;
+}
+
+/**
+ * Pick the right file inside a multi-file subtitle result. The search already
+ * filtered by season/episode server-side, but a PACK upload carries files for
+ * many episodes — blindly taking files[0] shipped the wrong episode. Returns
+ * null when nothing in the pack can be matched (except a lone unverifiable
+ * file, which the server already scoped) — callers skip the row rather than
+ * offer a wrong-episode subtitle.
+ */
+function pickSubtitleFile(files, { season, episode } = {}) {
+  const list = Array.isArray(files) ? files : [];
+  const withId = list.filter((f) => f && f.file_id);
+  if (!withId.length) return list[0] || null; // nothing downloadable — caller skips
+  const e = asPositiveInt(episode);
+  if (!e) return withId[0]; // unscoped search (movie) — first downloadable file
+  let best = null;
+  let bestScore = 0;
+  for (const f of withId) {
+    const score = scoreEpisodeFileName(f && f.file_name, season, e);
+    if (score > bestScore) { bestScore = score; best = f; }
+  }
+  if (bestScore > 0) return best;
+  return withId.length === 1 ? withId[0] : null;
+}
+
 async function apiFetch(url, { fetchImpl, timeoutMs, ...init } = {}) {
   const f = fetchImpl || globalThis.fetch;
   const res = await f(url, {
@@ -123,8 +172,9 @@ async function search({ apiKey, query, season, episode, year, languages, fetchIm
   for (const row of rows) {
     const a = (row && row.attributes) || {};
     const files = Array.isArray(a.files) ? a.files : [];
-    const file = files.find((f) => f && f.file_id) || files[0];
-    if (!file) continue; // nothing to download
+    const file = pickSubtitleFile(files, { season: s, episode: e });
+    if (!file) continue; // no pack file matches the requested episode — never offer the wrong one
+    if (!file.file_id) continue; // unverifiable path only yields files with ids
     results.push({
       id: file.file_id,
       lang: String(a.language || '').toLowerCase(),
@@ -182,4 +232,4 @@ async function download({ apiKey, fileId, fetchImpl, userAgent } = {}) {
   return { status: 'ok', fileName, text };
 }
 
-module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES };
+module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES, pickSubtitleFile, scoreEpisodeFileName };

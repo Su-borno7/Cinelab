@@ -830,6 +830,14 @@ input, select, textarea { font-family: inherit; }
 .sub-external-row .source-item { flex: 1; min-width: 0; }
 .sub-remove { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; color: rgba(255, 255, 255, .45); flex-shrink: 0; }
 .sub-remove:hover { background: rgba(229, 9, 20, .18); color: var(--accent); }
+.sub-timing { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; margin-top: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); background: var(--surface-2); }
+.sub-timing-label { font-size: 10px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text-faint); }
+.sub-timing-btns { display: flex; align-items: center; gap: 6px; }
+.sub-timing-btn { padding: 5px 9px; font-size: 11px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); color: var(--text); cursor: pointer; }
+.sub-timing-btn:hover { border-color: var(--accent); color: var(--accent); }
+.sub-timing-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--text); }
+.sub-timing-reset { align-self: flex-end; font-size: 10px; color: var(--text-muted); text-decoration: underline; padding: 2px 4px; }
+.sub-timing-reset:hover { color: var(--text); }
 .os-form { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 10px; }
 .os-field { display: flex; flex-direction: column; gap: 4px; }
 .os-field.os-wide { width: 100%; }

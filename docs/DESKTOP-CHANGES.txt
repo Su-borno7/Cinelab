@@ -1,7 +1,140 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.42)
-  Branch history desktop-only, from the JVM bridge to the 1.0.42 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.43)
+  Branch history desktop-only, from the JVM bridge to the 1.0.43 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.43 — Deep-review rounds 3–5 from the review of f048a10 (1.0.42) fixed (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 485/485 tests green at release (npm test) · released as desktop-v1.0.43
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Three review rounds landed after 1.0.42 shipped, all against f048a10, all confirmed against
+    the code and covered by regression tests; packaged-app behavior remains unverified. Rounds are
+    kept separate below for review traceability. Shipped from this branch; the tag desktop-v1.0.43
+    triggers release-desktop.yml.
+
+ROUND 5 (folds into desktop-v1.0.43) — Subtitle deep-review: 6 issues from the review of f048a10 (1.0.42) fixed
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Post-release review of f048a10 (the shipped 1.0.42) reported 6 subtitle issues — consistent with
+    the reported "subtitles become unmatched and sometimes not loading" symptoms. Reviewer/level
+    reproduction only: no packaged-app or real-playback verification exists for any of these. All
+    confirmed against the code and covered by new regression tests.
+
+[!] Issue 1 (High) — The previous episode's subtitle carried into the next episode: openPlayer()
+    overwrote player.subtitles but never cleared player.activeSubtitle, so attachSource's
+    re-attach silently resurrected the old selection on the new episode. openPlayer() now clears
+    the session subtitle selection AND the user timing nudge; openLocalMedia() and
+    openLocalTranscoded() do the same; teardownPlayerMedia() revokes blob tracks and resets the
+    nudge. The next episode starts subtitle-free (or with the user re-selecting), never with the
+    old episode's cues.
+[!] Issue 2 (High) — Subtitles drifted out of sync across seeking/resuming on the ffmpeg sidecar
+    path: restartTranscodeAt() restarts the stream at -ss <offset> (stream time 0 ≡ absolute
+    offset), but the re-attached <track> still carried absolute cue times — every restart shifted
+    cues by +offset. Cues are now always rebuilt with a net shift of (userTimingNudge − transcode
+    offset): new shiftVttCues() drops cues that end before the window, clamps straddling cues at
+    00:00:00.000, and preserves cue settings; a non-zero shift bypasses the direct-.vtt <track>
+    fast path through fetch→convert→shift→blob. URL subtitles are memoized per sub so every seek
+    no longer re-downloads the file. A dedicated blob-URL revoke pass (removeSubtitleTracks)
+    eliminates the per-restart object-URL leak.
+[!] Issue 3 (Medium) — A slow subtitle selection could overwrite a newer one: the direct-.vtt
+    attach path had no staleness check after mediaUrl() resolved, and the error path nulled
+    player.activeSubtitle even when the failure belonged to a superseded selection. attachSubtitle
+    now checks staleness after EVERY async boundary (mediaUrl, VTT fetch, blob creation) and a
+    stale failure clears nothing, toasts nothing, and never opens the external viewer.
+[!] Issue 4 (Medium) — “Subtitle track added” fired synchronously after creating the <track>,
+    before the browser attempted to load it. The success toast now fires on the track's load
+    event; the error event surfaces “Couldn't load that subtitle…”, clears the selection (when it
+    is still current) and hides the timing control — never a false success.
+[!] Issue 5 (Medium) — OpenSubtitles multi-file results silently took the first file with an id,
+    shipping the wrong episode's subtitle. Search now scores each file_name against the requested
+    season/episode (S01E03 / s1e3 / 1x03 / “season 1 episode 3” = strong, E03 / episode-3 = weak;
+    bare numbers prove nothing): a multi-file pack yields its matching file, a pack with no
+    matching file is skipped rather than guessed, and a lone unverifiable file stays (the server
+    already scoped it). An escaping regex-escape bug in the initial implementation was caught by
+    the regression tests and fixed (\d inside template literals).
+[!] Issue 6 (Low) — No subtitle timing adjustment existed. The subtitles panel now shows a
+    “Subtitle timing” row whenever a subtitle is active: ±0.1s / ±1s nudge buttons, a live offset
+    readout and Reset (±30s clamp, 0.1s steps). Applied by re-attaching with the shifted VTT;
+    reset returns to unshifted file times.
+[i] Test evidence: 8 renderer tests (VTT shift math incl. clamp/drop/settings-preserve; next
+    episode drops prior subtitle; transcode restart re-attaches shifted cues via the blob path;
+    stale slow attach cannot clobber a newer selection; stale failure notifies nobody and clears
+    nothing; success toast waits for the browser load event; browser failure raises an error, not
+    a success; timing row delays/advances/resets) and 7 OpenSubtitles pack-selection tests
+    (multi-file pack picks the requested episode; unidentifiable pack skipped; other-episode pack
+    skipped; lone unverifiable file kept; movie search keeps first file; scoring-table cases).
+    Suite 485/485 green.
+
+ROUND 4 (folds into desktop-v1.0.43) — Download/Trakt/local-playback deep-review: 3 issues from the review of f048a10 (1.0.42) fixed
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Post-release review of f048a10 (the shipped 1.0.42) reported 3 further issues — different
+    areas than the auto-updater. Reviewer/level reproduction only: no packaged-app, real-download
+    or real-account verification exists for any of these. All confirmed against the code and
+    covered by new regression tests.
+
+[!] Issue 1 (High) — Resume without a server-side validator could splice bytes from two different
+    files into the staging .part: an interrupted direct download whose origin sent no ETag/Last-Modified
+    was resumed on a matching Content-Range offset and total size alone. A same-size replacement
+    file at the same URL (origin re-serves, CDN purge, mirror swap) passed those checks, so the
+    tail of the NEW file was appended to the OLD prefix — and the mixed file was marked complete.
+    Fixed everywhere staged bytes are adopted: (a) single-stream resume now requires the origin to
+    re-present a validator matching the job's (weak-tolerant ETag comparison, else Last-Modified
+    equality) before appending; offset+size alone restart the download cleanly. A job with no
+    validator at all doesn't even ask to resume (same outcome, minus the wasted Range request);
+    a job whose origin stops echoing any validator is rejected on the 206 and re-fetched whole.
+    (b) segmented resume (resumePlan) now requires the same verifiable identity — ETag pair match
+    (weak-tolerant), or Last-Modified pair match — and also discards staging on a Last-Modified
+    disagreement (previously only an ETag disagreement was caught). Note the deliberate trade-off:
+    origins that send no validator at all no longer get any byte-level resume (a multi-GB partial
+    restarts from zero); correctness wins over bandwidth, matching the reviewer's expectation that
+    bytes are never combined unless identity is verified.
+[!] Issue 2 (Medium) — A temporary network failure during Trakt token refresh signed the user out:
+    any exception from the refresh request (offline, DNS, 5xx, timeout) fell through to
+    deleteSecret(TOKEN_KEY), destroying the refresh token and forcing a full device-code re-login.
+    Only a definitive auth rejection now deletes the stored token: an HTTP 4xx from the token
+    endpoint, excluding 408 Request Timeout and 429 Too Many Requests (transient). Network errors,
+    5xx, and unusable 2xx bodies keep the refresh token so a later call can retry; a 4xx still
+    flips the UI to signed-out as it should.
+[!] Issue 3 (Medium) — Changing the download folder broke playback AND reveal/open of older
+    downloads: local-media serving was gated to the CURRENT download directory only, so files
+    downloaded into folder A became unplayable after switching to folder B ("This file is no longer
+    on disk." / 403 from the loopback proxy). The sandbox is now the current folder plus every
+    folder a known download was written to: directories recorded in the downloads.json registry
+    (per persisted filePath), plus folders remembered in a bounded internal downloadDirHistory flag
+    noted when the user switches folders. resolveLocalMediaTarget, proxy:localFile, the media
+    proxy's /local roots, and openPath/showItemInFolder (allowedOpenRoots) all use the shared roots.
+    Renderer never supplies roots; all are main-process-derived. Note: the history flag remembers
+    switches made via Settings in-app; if settings.json was hand-edited to point at a new folder
+    without going through pickDownloadDir, coverage falls back to the registry (150-job cap) —
+    downloads recorded under since-pruned registry entries are no longer covered.
+[i] Test evidence: 7 download/resume tests (validator-less job re-downloads from scratch;
+    origin stops echoing a validator → rejected 206 re-fetched whole; If-Range-ignoring origin
+    re-presenting a changed ETag restarts; Last-Modified-only match resumes; weak-ETag match
+    resumes; validator-less segmented resume discards staging; segmented Last-Modified
+    disagreement restarts), 6 Trakt refresh tests (network failure keeps, 5xx keeps,
+    400 drops, 429 keeps, unusable 2xx keeps, successful refresh rotates tokens), 7 localMedia
+    roots tests (registry-recorded folder stays playable after switch; history flag; prefix-sibling
+    rejected; dedupe; a real MediaProxy with lazy function-valued localRoots serves the old folder
+    and 403s everywhere else). Suite 470/470 green.
+
+ROUND 3 (folds into desktop-v1.0.43) — Auto-update deep-review: 2 issues from the review of f048a10 (1.0.42) fixed
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Post-release review of f048a10 (the shipped 1.0.42) reported 2 issues, both confirmed against
+    the code and covered by new regression tests.
+
+[!] Issue 1 (Medium) — A manually re-downloaded skipped version never became ready: the download
+    started (manual re-check is allowed for them) but the update-downloaded handler still rejected
+    any skipped version — no prompt, no install, autoInstallOnAppQuit disarmed. A manual attempt
+    on a pre-skipped build now carries a scoped authorization (session.manualRecheckVersion) set
+    only when its check begins at the update-available transition; update-downloaded consumes it
+    (the download becomes ready like any other), and a NEW skip recorded during the attempt revokes
+    it in skipVersion(). A new skip during the attempt always wins over the manual authorization.
+[!] Issue 2 (Low) — Skipping the same version again before the cancellation token arrived was
+    indistinguishable from the pre-existing skip (preSkipped stayed true), so the check never
+    cancelled the download. skipVersion() now bumps a monotonic skipGeneration on every skip —
+    the check snapshots it at the start of the updater-level attempt and treats a moved generation
+    plus a skipped version as "skipped during this attempt" for both manual and automatic checks.
+[i] Test evidence: 3 autoupdate tests (authorized manual re-download reaches ready + install;
+    a new skip mid-attempt revokes the authorization and cancels; a second skip before the token
+    arrives cancels even a manual re-check). Suite 450/450 green.
 
 DESKTOP 1.0.42 — Auto-update deep-review round 2: 3 issues from the review of 58ec255 (1.0.41) fixed (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 447/447 tests green (npm test) · released as desktop-v1.0.42

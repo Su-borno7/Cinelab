@@ -457,3 +457,72 @@ test('bug 3 (follow-up): a skip recorded DURING a manual check still cancels (in
   assert.equal(cancelled, true, 'in-flight manual skip still cancels the download');
   assert.equal(updater.getState().available, null);
 });
+
+/* ─────── Regression coverage: manual authorization through download completion ─────── */
+
+test('issue 1 (round 3): manual re-check of a skipped version — completion becomes ready and installs', async () => {
+  const dir = mkdtemp();
+  const ready = [];
+  const token = { cancel() {} };
+  const { updater, fake } = makeUpdater({
+    userDataDir: dir,
+    updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: Promise.resolve([]), cancellationToken: token },
+    onUpdateReady: async (info) => { ready.push(info.version); return true; },
+  });
+  await updater.skipVersion('1.1.0'); // skipped earlier
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'update-available');
+  fake.simulateDownloaded('1.1.0'); // download completes
+  await flush();
+  assert.deepEqual(ready, ['1.1.0'], 'the authorized download reaches the ready prompt');
+  assert.equal(updater.getState().downloaded.version, '1.1.0');
+  assert.equal(updater.install(), true, 'install works for the manually re-downloaded skipped build');
+  assert.equal(fake.quitCalls, 1);
+});
+
+test('issue 1 (round 3): a NEW skip during the manual attempt revokes the authorization', async () => {
+  const dir = mkdtemp();
+  const ready = [];
+  let cancelled = false;
+  const token = { cancel() { cancelled = true; } };
+  const pendingDownload = new Promise(() => {}); // download still in flight
+  const { updater, fake } = makeUpdater({
+    userDataDir: dir,
+    updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pendingDownload, cancellationToken: token },
+    onUpdateReady: async (info) => { ready.push(info.version); return true; },
+  });
+  await updater.skipVersion('1.1.0'); // skipped earlier
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'update-available');
+  await updater.skipVersion('1.1.0'); // user skips it AGAIN mid-download — revokes the authorization
+  fake.simulateDownloaded('1.1.0'); // even if the download nevertheless completes, the skip wins
+  assert.deepEqual(ready, [], 'no ready prompt after a new skip');
+  assert.equal(updater.getState().downloaded, null);
+  assert.equal(updater.install(), false);
+  assert.equal(cancelled, true, 'the in-flight download was cancelled at the second skip');
+});
+
+test('issue 2 (round 3): a second skip before the token arrives still cancels the download', async () => {
+  const dir = mkdtemp();
+  const { updater, fake } = makeUpdater({ userDataDir: dir, dialogResponse: 0 });
+  await updater.skipVersion('1.1.0'); // skipped EARLIER (preSkipped would be true)
+  let releaseCheck;
+  const gate = new Promise((resolve) => { releaseCheck = resolve; });
+  let cancelled = false;
+  const token = { cancel() { cancelled = true; } };
+  const pendingDownload = new Promise(() => {});
+  fake.checkForUpdates = async function gatedCheckForUpdates() {
+    this.checkForUpdatesCalls += 1;
+    this.emit('update-available', { version: '1.1.0' });
+    await gate;
+    return { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pendingDownload, cancellationToken: token };
+  };
+  const run = updater.checkManual(); // re-check — allowed to proceed
+  await flush();
+  await updater.skipVersion('1.1.0'); // the user skips it AGAIN before the token arrives — generation moves
+  releaseCheck();
+  const res = await run;
+  assert.equal(res.status, 'skipped', 'a new skip during the attempt binds even a manual check');
+  assert.equal(cancelled, true, 'the download is cancelled as soon as the token exists');
+  assert.equal(updater.getState().available, null);
+});

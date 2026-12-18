@@ -25,6 +25,7 @@ const backupImport = require('./backupImport');
 const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
+const { mediaRoots, isInsideRoots } = require('./localMedia');
 
 const ACCENT = '#E50914';
 
@@ -55,20 +56,54 @@ function getDownloadDir() {
   return configured || path.join(app.getPath('downloads'), 'Cinelab');
 }
 
-/** openPath/showItemInFolder may only ever touch the download folder and app data. */
+/** Download folders previously configured (flag-kept) — recorded when the user switches. */
+function notedDownloadDirs() {
+  try {
+    const raw = state && state.getFlag('downloadDirHistory', []);
+    return (Array.isArray(raw) ? raw : []).map((d) => {
+      try { return path.resolve(String(d)); } catch { return null; }
+    }).filter(Boolean);
+  } catch { return []; }
+}
+
+/** Remember `dir` as a past download folder (bounded, deduped). */
+function noteDownloadDir(dir) {
+  try {
+    if (!dir) return;
+    const resolved = path.resolve(String(dir));
+    const history = notedDownloadDirs();
+    const merged = history.includes(resolved) ? history : [...history, resolved];
+    state.setFlag('downloadDirHistory', merged.slice(-20));
+  } catch { /* best effort — losing history only narrows the sandbox back */ }
+}
+
+/**
+ * Roots local media may be served/probed/revealed from: the CURRENT download
+ * folder, every folder the registry says a download was written to, and folders
+ * remembered from previous settings. Switching the download folder no longer
+ * orphans older downloads. Renderer never supplies roots — all are main-derived.
+ */
+function localMediaRoots() {
+  const filePaths = [];
+  try {
+    if (downloads) {
+      for (const job of downloads.list()) if (job && job.filePath) filePaths.push(job.filePath);
+    }
+  } catch { /* registry unreadable — fall back to current + history */ }
+  let current = null;
+  try { current = getDownloadDir(); } catch { current = null; }
+  return mediaRoots({ current, history: notedDownloadDirs(), filePaths });
+}
+
+/** openPath/showItemInFolder may only ever touch a known download folder and app data. */
 function allowedOpenRoots() {
-  const roots = [];
-  try { roots.push(path.resolve(getDownloadDir())); } catch { /* ignore */ }
-  try { roots.push(path.resolve(getUserData())); } catch { /* ignore */ }
-  return roots;
+  const roots = new Set(localMediaRoots());
+  try { roots.add(path.resolve(getUserData())); } catch { /* ignore */ }
+  return [...roots];
 }
 
 function pathWithinRoots(resolved, roots) {
-  const target = path.resolve(resolved);
-  return roots.some((root) => {
-    const rel = path.relative(root, target);
-    return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
-  });
+  return isInsideRoots(resolved, roots);
 }
 
 /** Refuse to launch anything that could carry executable code — reveal, never run. */
@@ -324,7 +359,7 @@ function registerIpc() {
 
   ipcMain.handle('transcode:available', () => transcodeAvailable());
 
-  // Local media inputs are only ever absolute paths inside the downloads folder —
+  // Local media inputs are only ever absolute paths inside a known download folder —
   // the same sandbox as /local and /transcode. Never file:// URLs, never other roots.
   const LOCAL_MEDIA_EXT = new Set(['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.m2t', '.ogv', '.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav', '.mpg', '.mpeg', '.wmv', '.flv', '.asf', '.3gp', '.divx', '.ogm']);
   function resolveLocalMediaTarget(target) {
@@ -332,9 +367,7 @@ function registerIpc() {
     const looksLocal = /^[a-zA-Z]:[\\/]/.test(target) || /^\\\\/.test(target) || !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(target);
     if (!looksLocal) return null; // scheme-bearing strings (http:, file:, …) are never local paths
     const resolved = path.resolve(target);
-    let downloadRoot = null;
-    try { downloadRoot = path.resolve(getDownloadDir()); } catch { downloadRoot = null; }
-    if (!downloadRoot || (resolved !== downloadRoot && !resolved.startsWith(downloadRoot + path.sep))) return null;
+    if (!pathWithinRoots(resolved, localMediaRoots())) return null;
     const ext = path.extname(resolved).toLowerCase();
     if (!LOCAL_MEDIA_EXT.has(ext)) return null;
     let st = null;
@@ -345,7 +378,7 @@ function registerIpc() {
   ipcMain.handle('transcode:probe', async (_event, target, headers) => {
     const localPath = typeof target === 'string' && !/^https?:\/\//i.test(target) ? resolveLocalMediaTarget(target) : null;
     if (typeof target !== 'string' || (!/^https?:\/\//i.test(target) && !localPath)) {
-      return { error: 'Only http(s) URLs or files inside the downloads folder can be probed' };
+      return { error: 'Only http(s) URLs or files inside a downloads folder can be probed' };
     }
     const input = localPath || target;
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
@@ -360,15 +393,13 @@ function registerIpc() {
 
   // Play a downloaded (or still-downloading) file inside the app: the loopback proxy
   // serves it to the player with Range support, so a growing fMP4 .part is playable
-  // while the remux is still writing it. Restricted to the downloads folder.
+  // while the remux is still writing it. Restricted to known download folders.
   ipcMain.handle('proxy:localFile', (_event, target) => {
     if (typeof target !== 'string' || !target) return null;
     if (!proxy) return null;
     const resolved = path.resolve(target);
-    let downloadRoot = null;
-    try { downloadRoot = path.resolve(getDownloadDir()); } catch { downloadRoot = null; }
-    if (!downloadRoot || (resolved !== downloadRoot && !resolved.startsWith(downloadRoot + path.sep))) {
-      return null; // never serve outside the downloads folder
+    if (!pathWithinRoots(resolved, localMediaRoots())) {
+      return null; // never serve outside known download folders
     }
     let st;
     try { st = fs.statSync(resolved); } catch { return null; }
@@ -379,7 +410,7 @@ function registerIpc() {
   ipcMain.handle('transcode:url', (_event, target, headers, ssSec, opts) => {
     const localPath = typeof target === 'string' && !/^https?:\/\//i.test(target) ? resolveLocalMediaTarget(target) : null;
     if (typeof target !== 'string' || (!/^https?:\/\//i.test(target) && !localPath)) {
-      throw new Error('Only http(s) URLs or files inside the downloads folder can be transcoded');
+      throw new Error('Only http(s) URLs or files inside a downloads folder can be transcoded');
     }
     if (!proxy || !proxy.transcode) throw new Error('Transcode sidecar is not available in this build');
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
@@ -540,6 +571,8 @@ function registerIpc() {
       properties: ['openDirectory', 'createDirectory'],
     });
     if (result.canceled || !result.filePaths[0]) return null;
+    // Keep the abandoned folder playable/revealable — older downloads still live there.
+    noteDownloadDir(getDownloadDir());
     state.setSettings({ downloadDir: result.filePaths[0] });
     return result.filePaths[0];
   });
@@ -803,7 +836,7 @@ app.whenReady().then(async () => {
   };
 
   resolveTranscode();
-  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration, onTranscodeFail: broadcastTranscodeFail, localRoots: () => [getDownloadDir()] });
+  proxy = new MediaProxy({ transcode: { ffmpegPath: transcodeState.paths.ffmpeg }, onDuration: broadcastTranscodeDuration, onTranscodeFail: broadcastTranscodeFail, localRoots: () => localMediaRoots() });
   await proxy.start();
   transcodeAvailable().catch(() => {}); // log-and-cache in the background
 

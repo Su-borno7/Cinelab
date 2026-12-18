@@ -1931,6 +1931,233 @@ test('OpenSubtitles: search results download and attach the subtitle', async () 
   assert.match(extRow.textContent, /test/);
 });
 
+test('subtitle shift: VTT cues move with the -ss offset, straddlers clamp, pre-offset cues drop', async () => {
+  const { window } = await boot();
+  const shift = window.CinelabSubtitle.shiftVttCues;
+  assert.equal(typeof shift, 'function', 'shiftVttCues is exposed for the pipeline');
+  const vtt = [
+    'WEBVTT',
+    '',
+    '00:00:10.000 --> 00:00:12.000',
+    'Entirely before the offset — must be dropped',
+    '',
+    '00:59:59.500 --> 01:00:03.000',
+    'Straddles the offset — start clamps to zero',
+    '',
+    '01:02:00.000 --> 01:02:05.000 align:start position:0%',
+    'After the offset',
+  ].join('\n');
+  const shifted = shift(vtt, -3600000);
+  assert.ok(shifted.startsWith('WEBVTT'), 'header block is preserved');
+  assert.equal(shifted.includes('Entirely before'), false, 'cue wholly before the offset is dropped with its block');
+  assert.match(shifted, /00:00:00\.000 --> 00:00:03\.000/, 'straddling cue clamps its start to zero and keeps its end');
+  assert.match(shifted, /00:02:00\.000 --> 00:02:05\.000 align:start position:0%/, 'cue times shift and cue settings are preserved');
+  const later = shift(vtt, 500);
+  assert.match(later, /00:00:10\.500 --> 00:00:12\.500/, 'positive shift delays cues');
+  assert.equal(shift(vtt, 0), vtt, 'zero shift returns the input untouched');
+});
+
+test('subtitles: switching episodes drops the previous episode’s subtitle', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.subtitlePickFile = async () => ({ name: 'Pilot.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHello\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  const epButtons = doc.querySelectorAll('.episode-btn');
+  epButtons[0].click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'subtitle attached on episode 1');
+  // Start episode 2 from the detail screen behind the overlay — same entry point as the next-episode shortcut.
+  [...doc.querySelectorAll('.episode-btn')][1].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(fake.calls.lastEpisode, '2', 'episode 2 resolution requested');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'episode 2 must not inherit episode 1’s subtitle');
+});
+
+test('subtitles: a transcode restart re-attaches the selection shifted by −ss (ffmpeg path)', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv' });
+  const doc = window.document;
+  const vtt = 'WEBVTT\n\n00:00:05.000 --> 00:00:08.000\nLine\n';
+  const fetchCalls = [];
+  window.fetch = async (u) => { fetchCalls.push(String(u)); return { ok: true, body: null, text: async () => vtt }; };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const enBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === 'en';
+  });
+  assert.ok(enBtn, 'provider subtitle listed');
+  enBtn.click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(doc.querySelectorAll('#player-video track').length, 1, 'subtitle attached at offset 0');
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.equal(fake.calls.transcodeUrlCalls[1].ss, 3600, 'click issued the ffmpeg restart');
+  const tracks = [...doc.querySelectorAll('#player-video track')];
+  assert.equal(tracks.length, 1, 'the subtitle is re-attached after the restart');
+  assert.ok(tracks[0].src.startsWith('blob:'), 'shifted cues must go through the blob path, not the raw .vtt fast path');
+  assert.ok(fetchCalls.some((u) => u.includes('subs.vtt')), 'the .vtt is fetched to shift its cues');
+});
+
+test('subtitles: a slow stale URL attach cannot clobber a newer selection', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.bridge.loadLinks = async () => ({
+    provider: 'fakeprovider',
+    links: [{ source: 'TestHost', name: 'Test 720p', url: 'https://cdn.example.com/video.m3u8', referer: null, quality: 720, headers: {}, type: 'M3U8', isM3u8: true, isDash: false, audioTracks: [] }],
+    subtitles: [
+      { lang: 'slow', url: 'https://cdn.example.com/slow.srt', headers: {} }, // conversion path — parked on a deferred fetch
+      { lang: 'fast', url: 'https://cdn.example.com/fast.vtt', headers: {} }, // fast path
+    ],
+  });
+  let resolveSlow;
+  window.fetch = () => new Promise((resolve) => { resolveSlow = resolve; });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const btnFor = (lang) => [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === lang;
+  });
+  btnFor('slow').click(); // starts the conversion, parks on the deferred fetch
+  btnFor('fast').click(); // a newer selection lands while slow is in flight
+  await flush(); await flush();
+  assert.equal(doc.querySelectorAll('#player-video track').length, 1, 'the fast subtitle attached');
+  resolveSlow({ ok: true, body: null, text: async () => '1\n00:00:01,000 --> 00:00:02,000\nlate\n' });
+  for (let i = 0; i < 8; i += 1) await flush();
+  const tracks = [...doc.querySelectorAll('#player-video track')];
+  assert.equal(tracks.length, 1, 'the stale attach must not add a track');
+  assert.match(tracks[0].src, /fast\.vtt/, 'the newer selection remains attached');
+});
+
+test('subtitles: a stale failure after a newer selection clears nothing and notifies nobody', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.bridge.loadLinks = async () => ({
+    provider: 'fakeprovider',
+    links: [{ source: 'TestHost', name: 'Test 720p', url: 'https://cdn.example.com/video.m3u8', referer: null, quality: 720, headers: {}, type: 'M3U8', isM3u8: true, isDash: false, audioTracks: [] }],
+    subtitles: [
+      { lang: 'slow', url: 'https://cdn.example.com/slow.srt', headers: {} },
+      { lang: 'fast', url: 'https://cdn.example.com/fast.vtt', headers: {} },
+    ],
+  });
+  let rejectSlow;
+  window.fetch = () => new Promise((_resolve, reject) => { rejectSlow = reject; });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const btnFor = (lang) => [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === lang;
+  });
+  btnFor('slow').click();
+  btnFor('fast').click();
+  await flush(); await flush();
+  rejectSlow(new Error('network reset'));
+  for (let i = 0; i < 8; i += 1) await flush();
+  const tracks = [...doc.querySelectorAll('#player-video track')];
+  assert.equal(tracks.length, 1, 'the newer selection must survive the stale failure');
+  assert.match(tracks[0].src, /fast\.vtt/);
+  assert.equal(fake.calls.openExternalUrls.length, 0, 'a stale failure must not kick the user to an external viewer');
+  assert.doesNotMatch($toastRootText(doc), /No in-app renderer/, 'a stale failure shows no error toast');
+});
+
+test('subtitles: success toast waits for the browser load event; failure toasts an error', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.subtitlePickFile = async () => ({ name: 'Sub.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHi\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.doesNotMatch($toastRootText(doc), /Subtitle track added/, 'no success claim before the browser loads the track');
+  const track = doc.querySelector('#player-video track');
+  assert.ok(track, 'track attached');
+  track.dispatchEvent(new window.Event('load'));
+  assert.match($toastRootText(doc), /Subtitle track added/, 'success lands when the browser reports the track loaded');
+});
+
+test('subtitles: a track the browser cannot load raises an error, never a false success', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.subtitlePickFile = async () => ({ name: 'Sub.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHi\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  const track = doc.querySelector('#player-video track');
+  assert.ok(track, 'track attached');
+  track.dispatchEvent(new window.Event('error'));
+  const text = $toastRootText(doc);
+  assert.match(text, /Couldn’t load that subtitle/, 'a browser-side track failure is surfaced');
+  assert.doesNotMatch(text, /Subtitle track added/, 'a failed track never claims success');
+  assert.equal(doc.querySelector('#player-sub-timing').hidden, true, 'the failed selection clears the timing control');
+});
+
+test('subtitles: timing nudge delays and advances cues with reset', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.subtitlePickFile = async () => ({ name: 'Sub.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHi\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  const row = doc.querySelector('#player-sub-timing');
+  assert.ok(row, 'timing row appears once a subtitle is attached');
+  assert.equal(row.hidden, false, 'timing row visible while the subtitle is active');
+  const value = doc.querySelector('#player-sub-timing-value');
+  const btn = (delta) => [...row.querySelectorAll('.sub-timing-btn')].find((b) => b.dataset.delta === String(delta));
+  btn('0.1').click(); await flush();
+  btn('0.1').click(); await flush();
+  btn('1').click(); await flush();
+  assert.equal(value.textContent, '+1.2s');
+  btn('-1').click(); await flush();
+  assert.equal(value.textContent, '+0.2s');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 1, 're-attachment keeps exactly one track');
+  row.querySelector('.sub-timing-reset').click(); await flush();
+  assert.equal(value.textContent, '0.0s', 'reset returns to the unshifted file times');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 1);
+});
+
 test('launch auto-update: extensions that updated raise a modal naming them', async () => {
   const { window } = await boot({
     checkUpdatesOnLaunch: true,

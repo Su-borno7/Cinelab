@@ -31,6 +31,8 @@ const MAX_CONNECTIONS = 8;                       // per file — matches the usu
 const SEGMENT_RETRIES = 3;
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
+const { etagsMatch, lastModifiedMatches } = require('./validators');
+
 function defaultHeaders(headers) {
   const h = Object.assign({ 'User-Agent': USER_AGENT, 'Accept-Encoding': 'identity' }, headers || {});
   // Drop any stale Range/If-Range from caller headers — segments set their own.
@@ -96,9 +98,19 @@ function resumePlan(saved, probe) {
   if (!Number.isFinite(saved.totalBytes) || saved.totalBytes !== probe.total) return null;
   const savedEtag = saved.etag || null;
   const probeEtag = probe.etag || null;
-  // If both sides carry an explicit validator and they disagree, the origin is
-  // serving a different file — start over rather than splicing bytes.
-  if (savedEtag && probeEtag && savedEtag !== probeEtag) return null;
+  const savedLastModified = saved.lastModified || null;
+  const probeLastModified = probe.lastModified || null;
+  // A disagreement between two declared validators is proof of a different
+  // representation — start over rather than splicing bytes.
+  if (savedEtag && probeEtag && !etagsMatch(savedEtag, probeEtag)) return null;
+  if (savedLastModified && probeLastModified && !lastModifiedMatches(savedLastModified, probeLastModified)) return null;
+  // Staged bytes may only be adopted when identity is verifiable from at least
+  // one matching validator. Same size + same offsets is never proof: a same-size
+  // replacement at the same URL would splice. No validator on either side ⇒
+  // start over.
+  const verified = (savedEtag && probeEtag && etagsMatch(savedEtag, probeEtag))
+    || (savedLastModified && probeLastModified && lastModifiedMatches(savedLastModified, probeLastModified));
+  if (!verified) return null;
   const segments = Array.isArray(saved.segments) ? saved.segments : [];
   if (!segments.length) return null;
   const sane = segments.every((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.start >= 0 && s.end >= s.start && s.end < probe.total && Number.isFinite(s.received) && s.received >= 0 && s.received <= (s.end - s.start + 1));
