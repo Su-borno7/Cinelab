@@ -1,7 +1,101 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.38)
-  Branch history desktop-only, from the JVM bridge to the 1.0.38 release prep (2026-12-17)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.39)
+  Branch history desktop-only, from the JVM bridge to the 1.0.39 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.39 — Fetch & redirect hardening, dialog keyboard a11y, downloads UX, local-MKV sidecar playback (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 416/416 tests green (npm test)
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] All changes below are the 2026-12-18 unreleased batch, consolidated for the 1.0.39 release.
+
+■ A — Finished downloads play through the ffmpeg sidecar (owner-reported .mkv Play)
+───────────────────────────────────────────────────────────────────────────────────────────
+[+] Owner-reported from a real screenshot: a finished dual-audio .mkv in Downloads had a Play
+    button (done files always did) but clicking it fed the file straight to <video> — MKV
+    containers, and AC3/DTS audio inside any container, do not decode in Chromium. Local files
+    can now use the SAME ffmpeg HLS/MP4 sidecar the streaming player uses:
+    transcode:probe/transcode:url accept absolute local paths, resolved + verified inside the
+    downloads folder (same sandbox as /local: resolved path, isFile stat, media-extension
+    allowlist — never file:// URLs, never other roots); the proxy's /transcode route accepts the
+    same local targets, always keeps ffmpeg input seeking for files (-ss is native and exact,
+    no Range probe) and resolves the ffmpeg input to the RESOLVED path, never the raw query.
+    inputArgs() gains a strict file-only branch for local inputs (-protocol_whitelist file —
+    no http/concat/subfile, no reconnect/headers/user-agent), so the remote-URL protocol
+    whitelist is never loosened. The renderer probes finished downloads and routes
+    pickPlaybackMode=transcode files through the sidecar (engine badge "Local file · ffmpeg",
+    seek bar gets the probed duration, ffmpeg re-encodes on seek restarts as usual);
+    h264/aac MP4s stay native; no sidecar in the build → native fallback as before.
+    In-flight direct downloads remain unplayable by design (pre-sized .part / tail moov).
+[i] Tests: local-input inputArgs (file whitelist, no HTTP flags), local buildFfmpegArgs,
+    /transcode serves a local file with the resolved path (200) and refuses outside-root
+    paths, non-media extensions, file:// URLs and relative paths (400, no spawn); renderer —
+    finished AC3 .mkv routes to /transcode (not <video src=mkv>), clean h264/aac MP4 stays
+    /local, finished .mkv without the sidecar falls back to /local. Suite 416/416 green.
+
+■ B — Player volume, downloads & progress (UX bugs 1–4)
+─────────────────────────────────────────────────────────────────────────────────────────
+[!] Bug 1 — With the volume slider at 0 the mute button showed "Unmute" but only flipped the
+    mute flag — playback stayed silent. toggleMute() now tracks the last audible level and
+    restores it (unmuting at volume 0 raises the slider back; 0 is never mistaken for audible).
+[!] Bug 2 — "Remove from list" on an active download cancelled it but left the cancelled
+    entry in the registry; a second removal was needed. DownloadManager.remove() now cancels
+    queued/downloading jobs AND deletes them (persisted), one call.
+[!] Bug 3 — Continue Watching's remove button swallowed progress.clear() failures and dropped
+    the card anyway, leaving the record to resurrect the title later. Failures are now collected
+    and re-thrown: an error toast is shown and the card stays put for a retry.
+[!] Bug 4 — Closing the player at/below 3s saved nothing, so an older stale record kept its
+    resume point. saveProgressNow() now CLEARS the record at near-zero positions — closing
+    right after seeking to the start means "start over".
+[i] 4 new regression tests (1 downloads, 3 renderer/jsdom); suite 409/409 green.
+
+■ C — Player keyboard & dialog accessibility (UX bugs 1–4)
+──────────────────────────────────────────────────────────────────────────────────────────
+[!] Bug 1 — Spacebar was always stolen by the global play/pause shortcut; a focused player
+    button (Mute, Fullscreen…) could never be Space-activated. The shortcut now yields to
+    any focused interactive control (button / link / role=button / slider / tab / menuitem)
+    and ignores every key while a modal owns the keyboard.
+[!] Bug 2 — Confirmation modals never moved keyboard focus; focus was neither trapped nor
+    restored, so Tab wandered behind an open dialog. The shared openModal/closeModal now:
+    remembers the trigger, moves focus to the first control on open, traps Tab/Shift+Tab
+    (wrap-around, pull-back if focus escaped), and restores focus to the trigger on close.
+[+] Bug 3 — The seek slider advertised role=slider but no values, so screen readers
+    announced nothing. It now carries aria-valuemin/valuemax/valuenow/valuetext from the
+    markup and updateTimeHud() keeps them in sync (mm:ss of H:MM:SS, "Duration unknown"
+    for live/unparsed streams); arrow-key seeks refresh the announcement immediately.
+[!] Bug 4 — Dismissing a confirmation with Escape or the backdrop closed the dialog but
+    never resolved its promise — the waiting caller stayed pending forever. confirmModal
+    now settles exactly once via a settled flag and registers an onClose fallback, so all
+    dismiss paths (Confirm / Cancel / Escape / backdrop) resolve false (or true).
+[i] 5 new renderer (jsdom) regression tests; suite 405/405 green.
+
+■ D — HTTP/repository fetch hardening (bugs 1–3)
+─────────────────────────────────────────────────────────────────────────────────────
+[!] Bug 1 — A repository URL answering with a plain-text (non-JSON) HTTP error was
+    thrown as "Invalid JSON from …" with no .status; the jsDelivr reachability gate
+    then counted the host as NETWORK-DOWN instead of alive. HTTP errors are now
+    raised before any JSON parsing and ALWAYS carry .status (body = parsed JSON
+    when possible, else a 500-char raw text snippet), in fetchJson, fetchBuffer
+    and postJson alike — the gate sees "HTTP 404", records the host as reachable,
+    and the user sees the real status. Verified end-to-end (raw.githubusercontent
+    plain-text 404 → noteFetchSuccess, never noteFetchNetworkFailure).
+[!] Bug 2 — The 32 MB JSON cap was enforced AFTER res.text() had already buffered
+    the entire response. fetchJson/postJson now read the body through a bounded
+    reader that cancels the moment the cap is exceeded (fetchBuffer already did
+    this); a multi-GB error or manifest body can no longer exhaust memory.
+[+] Bug 3 — HTTPS repositories could silently downgrade to plain HTTP: the entry
+    URL was validated but redirects were followed blindly. All helpers now follow
+    redirects manually, re-validating every hop against the repo policy (HTTPS
+    everywhere, or loopback HTTP for local development); a Location that points at
+    plain HTTP, or a non-http(s) scheme, is refused BEFORE the disallowed URL is
+    requested. Initial targets are gated the same way; redirect loops abort after
+    10 hops; POST→GET without a body is applied on 301/302/303 like browsers;
+    repoInput.js now shares the single isLoopbackHost implementation from http.js.
+[i] New test file test/http.test.js (14 cases): status-carrying errors for plain-
+    text 404/500/500, reachability-gate integration (404 = reachable), early-abort
+    read (reader cancelled past the cap; under-cap bodies still parse), redirect
+    matrix (HTTPS→HTTP refused without requesting the target, scheme-inheritance
+    and relative Locations, loopback allowed, javascript: refused, initial plain
+    HTTP refused, redirect loop capped). Suite: 400/400 green.
 
 DESKTOP 1.0.38 — Downloads resume & play-while-downloading; Live-TV seek storm; security & bridge hardening (Dec 17, 2026)
 ─────────────────────────────────────────────────────────────────────────────────────

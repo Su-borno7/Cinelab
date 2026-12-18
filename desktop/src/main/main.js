@@ -321,17 +321,36 @@ function registerIpc() {
 
   ipcMain.handle('transcode:available', () => transcodeAvailable());
 
+  // Local media inputs are only ever absolute paths inside the downloads folder —
+  // the same sandbox as /local and /transcode. Never file:// URLs, never other roots.
+  const LOCAL_MEDIA_EXT = new Set(['.mp4', '.m4v', '.mkv', '.webm', '.mov', '.avi', '.ts', '.m2ts', '.mts', '.m2t', '.ogv', '.mp3', '.m4a', '.aac', '.ogg', '.opus', '.flac', '.wav', '.mpg', '.mpeg', '.wmv', '.flv', '.asf', '.3gp', '.divx', '.ogm']);
+  function resolveLocalMediaTarget(target) {
+    if (typeof target !== 'string' || !target) return null;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return null; // URLs have schemes; local paths must not
+    const resolved = path.resolve(target);
+    let downloadRoot = null;
+    try { downloadRoot = path.resolve(getDownloadDir()); } catch { downloadRoot = null; }
+    if (!downloadRoot || (resolved !== downloadRoot && !resolved.startsWith(downloadRoot + path.sep))) return null;
+    const ext = path.extname(resolved).toLowerCase();
+    if (!LOCAL_MEDIA_EXT.has(ext)) return null;
+    let st = null;
+    try { st = fs.statSync(resolved); } catch { return null; }
+    return st.isFile() ? resolved : null;
+  }
+
   ipcMain.handle('transcode:probe', async (_event, target, headers) => {
-    if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
-      return { error: 'Only http(s) URLs can be probed' };
+    const localPath = typeof target === 'string' && !/^https?:\/\//i.test(target) ? resolveLocalMediaTarget(target) : null;
+    if (typeof target !== 'string' || (!/^https?:\/\//i.test(target) && !localPath)) {
+      return { error: 'Only http(s) URLs or files inside the downloads folder can be probed' };
     }
+    const input = localPath || target;
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
-    const cached = transcodeState.probeCache.get(target);
+    const cached = transcodeState.probeCache.get(input);
     if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.result;
     const paths = resolveTranscode();
     // 8 s, not the 20 s default: the player only waits a few seconds for this anyway
-    const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: target, headers: safeHeaders, timeoutMs: 8000 });
-    transcodeState.probeCache.set(target, { at: Date.now(), result });
+    const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: input, headers: localPath ? {} : safeHeaders, timeoutMs: 8000 });
+    transcodeState.probeCache.set(input, { at: Date.now(), result });
     return result;
   });
 
@@ -354,14 +373,15 @@ function registerIpc() {
   });
 
   ipcMain.handle('transcode:url', (_event, target, headers, ssSec, opts) => {
-    if (typeof target !== 'string' || !/^https?:\/\//i.test(target)) {
-      throw new Error('Only http(s) URLs can be transcoded');
+    const localPath = typeof target === 'string' && !/^https?:\/\//i.test(target) ? resolveLocalMediaTarget(target) : null;
+    if (typeof target !== 'string' || (!/^https?:\/\//i.test(target) && !localPath)) {
+      throw new Error('Only http(s) URLs or files inside the downloads folder can be transcoded');
     }
     if (!proxy || !proxy.transcode) throw new Error('Transcode sidecar is not available in this build');
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
     const audioIndex = opts && Number.isInteger(opts.audioIndex) ? opts.audioIndex : 0;
     const reEncodeVideo = !!(opts && opts.reEncodeVideo);
-    return proxy.transcodeUrlFor(target, safeHeaders, ssSec, { audioIndex, reEncodeVideo });
+    return proxy.transcodeUrlFor(localPath || target, localPath ? {} : safeHeaders, ssSec, { audioIndex, reEncodeVideo });
   });
 
   ipcMain.handle('updates:get-state', () => {

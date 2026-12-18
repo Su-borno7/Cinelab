@@ -699,3 +699,23 @@ test('parseMpdDuration reads mediaPresentationDuration, needs an MPD', () => {
   assert.equal(parseMpdDuration('<MPD type="dynamic">'), null);
   assert.equal(parseMpdDuration('#EXTM3U'), null);
 });
+
+test('remove(id) cancels an active download and drops it from the registry in one call', async () => {
+  const dir = tmp();
+  const stateFile = path.join(dir, 'downloads.json');
+  const restore = stubFetch((url, opts = {}) => new Promise((_, reject) => {
+    opts.signal?.addEventListener('abort', () => reject(new Error('cancelled')));
+  }));
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => path.join(dir, 'd'), stateFile });
+    const job = dm.enqueue({ name: 'active', url: 'https://cdn.example.com/active.mp4' });
+    await waitFor(() => dm.list()[0] && ['queued', 'downloading'].includes(dm.list()[0].status));
+    assert.equal(dm.remove(job.id, { deleteFile: false }).ok, true);
+    assert.equal(dm.list().length, 0, 'the active download is gone from the list, not merely cancelled');
+    dm.flush();
+    const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    assert.equal(persisted.length, 0, 'the removal is persisted');
+  } finally {
+    restore();
+  }
+});

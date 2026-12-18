@@ -36,8 +36,24 @@ const REENCODE_VIDEO = new Set([
   'hevc', 'h265', 'mpeg4', 'vc1', 'wmv3', 'msmpeg4v3', 'msvideo1', 'h263', 'ffv1', 'prores',
 ]);
 
+/**
+ * A "local input" is an absolute filesystem path (never a URL) — the only local form the
+ * IPC/proxy layers will hand ffmpeg, and they only do so after rooting it inside the
+ * downloads folder. Deliberately NOT matching "file://…" URLs: those fail the absolute-path
+ * test on every platform we ship, so a playlist can never smuggle a file reference through.
+ */
+function isLocalInput(target) {
+  return typeof target === 'string' && path.isAbsolute(target) && !/^[a-z][a-z0-9+.-]*:/i.test(target);
+}
+
 /** ffprobe/ffmpeg input flags built from the same header dictionary the proxy uses. */
 function inputArgs(url, headers = {}) {
+  if (isLocalInput(url)) {
+    // Local files: file protocol ONLY — no http(s)/concat/subfile, so a local transcode
+    // can never be turned into a read of arbitrary URLs either. HTTP-only flags (reconnect,
+    // headers, user agent) don't apply to a plain file and are simply not emitted.
+    return ['-protocol_whitelist', 'file'];
+  }
   // Only network protocols: a hostile HLS/DASH playlist could otherwise point ffmpeg at
   // file:, concat: or subfile: URLs and have it read local files into the stream.
   const args = ['-protocol_whitelist', 'http,https,tcp,tls,crypto,data'];
@@ -286,6 +302,7 @@ module.exports = {
   REENCODE_VIDEO,
   isUnsupportedVideo,
   inputArgs,
+  isLocalInput,
   buildRemuxArgs,
   buildFfmpegArgs,
   parseFfmpegDuration,

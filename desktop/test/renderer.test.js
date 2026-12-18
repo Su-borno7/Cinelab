@@ -2358,3 +2358,254 @@ test('seek failure chain: one recovery re-attach, one "Seek failed" toast, no st
   assert.equal(seekFailed, 1, `the seek-failure toast must fire once per seek, got ${seekFailed}`);
   assert.ok(fake.calls.transcodeUrlCalls.length <= 3, `bounded re-attach budget, got ${fake.calls.transcodeUrlCalls.length} ffmpeg restarts`);
 });
+
+/* ── Keyboard & focus-management regressions (UX bugs 1–4) ───────────────── */
+
+test('player: Space on a focused player button does not toggle playback', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player is open');
+
+  let mediaCalls = 0;
+  window.HTMLMediaElement.prototype.play = function play() { mediaCalls += 1; return Promise.resolve(); };
+  window.HTMLMediaElement.prototype.pause = function pause() { mediaCalls += 1; };
+
+  const mute = doc.querySelector('#pc-mute');
+  mute.focus();
+  const evt = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  mute.dispatchEvent(evt);
+  assert.equal(evt.defaultPrevented, false, 'Space must stay available for the focused button activation');
+  assert.equal(mediaCalls, 0, 'the global Space shortcut must not hijack a focused player button');
+
+  // control: Space on the non-interactive overlay still toggles playback
+  const overlay = doc.querySelector('#player-overlay');
+  const evt2 = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  overlay.dispatchEvent(evt2);
+  assert.equal(evt2.defaultPrevented, true);
+  assert.equal(mediaCalls, 1, 'Space anywhere else in the player toggles playback');
+});
+
+test('modal: focus moves in on open, Tab is trapped, Escape closes and focus returns to the trigger', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/m', url: 'https://example.com/m', type: 'Movie', title: 'Focus Probe', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  const clear = doc.querySelector('#library-clear');
+  clear.focus();
+  assert.equal(doc.activeElement, clear, 'trigger focused before the dialog opens');
+
+  clear.click();
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 50)); // rAF focus move
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'confirm dialog is open');
+  const card = doc.querySelector('#modal-card');
+  assert.ok(card.contains(doc.activeElement), 'focus moved into the dialog');
+
+  // Tab on the last focusable wraps to the first; Shift+Tab on the first wraps to the last.
+  const items = [...card.querySelectorAll('button')].filter((b) => !b.disabled);
+  const first = items[0];
+  const last = items[items.length - 1];
+  last.focus();
+  const tab = new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+  last.dispatchEvent(tab);
+  assert.equal(doc.activeElement, first, 'Tab wraps from the last control to the first');
+  assert.equal(tab.defaultPrevented, true);
+  const shiftTab = new window.KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true });
+  first.dispatchEvent(shiftTab);
+  assert.equal(doc.activeElement, last, 'Shift+Tab wraps from the first control to the last');
+  assert.equal(shiftTab.defaultPrevented, true);
+
+  // Escape closes and hands focus back to the trigger.
+  const esc = new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  doc.dispatchEvent(esc);
+  await flush();
+  assert.equal(root.hidden, true, 'Escape closed the dialog');
+  assert.equal(doc.activeElement, clear, 'focus returned to the triggering control');
+});
+
+test('modal: Escape on a confirm dialog resolves the action as cancelled', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keep', url: 'https://example.com/keep', type: 'Movie', title: 'Keep Me', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  const before = (await fake.api.library.list()).length;
+  doc.querySelector('#library-clear').click();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false, 'confirm dialog is open');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'dialog closed on Escape');
+  assert.equal(await fake.api.library.list().then((l) => l.length), before, 'library was NOT cleared — the confirm promise resolved as cancelled, not left pending');
+});
+
+test('modal: backdrop click resolves the confirm as cancelled (no pending action)', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keep2', url: 'https://example.com/keep2', type: 'Movie', title: 'Keep Me Too', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  const before = (await fake.api.library.list()).length;
+  doc.querySelector('#library-clear').click();
+  await flush();
+  doc.querySelector('#modal-backdrop').dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'backdrop click closed the dialog');
+  assert.equal(await fake.api.library.list().then((l) => l.length), before, 'library was NOT cleared');
+});
+
+test('seek slider: exposes value/min/max to assistive tech and updates on timeupdate', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  const seek = doc.querySelector('#seek');
+  assert.equal(seek.getAttribute('role'), 'slider');
+  // give the jsdom media element a concrete timeline
+  const video = doc.querySelector('#player-video');
+  Object.defineProperty(video, 'duration', { value: 7200, configurable: true });
+  Object.defineProperty(video, 'currentTime', { value: 125, configurable: true, writable: true });
+  video.dispatchEvent(new window.Event('timeupdate'));
+  await flush();
+  assert.equal(seek.getAttribute('aria-valuemin'), '0');
+  assert.equal(seek.getAttribute('aria-valuemax'), '7200');
+  assert.equal(seek.getAttribute('aria-valuenow'), '125');
+  assert.match(seek.getAttribute('aria-valuetext') || '', /of/);
+});
+
+test('continue watching: a failing progress clear keeps the card and shows an error', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/movie', provider: 'fakeprovider', url: 'https://example.com/movie', name: 'Test Movie', posterUrl: null, type: 'Movie', hidden: true });
+  await fake.api.progress.set('fakeprovider:https://example.com/movie', 300000, 3600000);
+  // Simulate a storage write failure on clear.
+  const originalClear = fake.api.progress.clear;
+  fake.api.progress.clear = async () => { throw new Error('disk full'); };
+  window.location.hash = '#/library';
+  await flush();
+  await flush();
+  const cards = doc.querySelectorAll('#library-continue .continue-grid .poster-card');
+  assert.equal(cards.length, 1, 'seeded title appears in Continue Watching');
+  cards[0].querySelector('.continue-remove').click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelectorAll('#library-continue .poster-card').length, 1, 'card stays visible so the user can retry');
+  assert.match(doc.querySelector('#toast-root').textContent, /Couldn’t remove/, 'an error toast is shown');
+  fake.api.progress.clear = originalClear;
+});
+
+test('player: unmute at volume 0 restores sound instead of just clearing the mute flag', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  const slider = doc.querySelector('#pc-volume');
+  // Drive the slider to zero through the real input handler.
+  slider.value = '0';
+  slider.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await flush();
+  assert.equal(video.volume, 0, 'slider is at zero');
+  const muteBtn = doc.querySelector('#pc-mute');
+  assert.match(muteBtn.title, /Unmute/, 'button offers Unmute at volume 0');
+  muteBtn.click();
+  await flush();
+  assert.ok(video.volume > 0, `sound is restored (volume ${video.volume}), not stuck at zero`);
+  assert.equal(video.muted, false, 'the mute flag is cleared');
+});
+
+test('player: closing at a sub-3s position clears a stale resume record', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const key = 'fakeprovider:https://example.com/movie';
+  await fake.api.progress.set(key, 45 * 60 * 1000, 3600 * 1000); // 45 minutes in
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  Object.defineProperty(video, 'duration', { value: 3600, configurable: true });
+  Object.defineProperty(video, 'currentTime', { value: 1, configurable: true, writable: true }); // seeked to the start
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player closed');
+  assert.equal(await fake.api.progress.get(key), null, 'stale 45-minute record cleared — reopening starts from the beginning');
+});
+
+test('downloads: a finished .mkv with AC3 plays through the ffmpeg sidecar, not raw <video>', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 5400, audioCodec: 'ac3', videoCodec: 'h264' } });
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ url: 'https://cdn.example.com/movie.mkv', name: 'Black Phone 2 (2025).mkv' });
+  const jobs = fake.api.downloads.__getJobs;
+  jobs[0].status = 'done';
+  jobs[0].filePath = '/tmp/cinelab-downloads/Black Phone 2 (2025).mkv';
+  jobs[0].receivedBytes = 12345;
+  window.location.hash = '#/downloads';
+  await flush();
+  await flush();
+  const playBtn = doc.querySelector('.download-row button[title="Play"]');
+  assert.ok(playBtn, 'finished MKV row carries a Play button');
+  playBtn.click();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeProbeCalls >= 1, true, 'the local file was probed');
+  assert.equal(fake.calls.transcodeUrlCalls.length, 1, 'the sidecar was asked for the stream');
+  assert.equal(fake.calls.transcodeUrlCalls[0].url, '/tmp/cinelab-downloads/Black Phone 2 (2025).mkv', 'the ffmpeg input is the local path, not an http URL');
+  assert.equal(fake.calls.transcodeUrlCalls[0].ss, 0);
+  assert.match(doc.querySelector('#pc-engine').textContent, /ffmpeg/i);
+  assert.match(doc.querySelector('#player-video').src, /transcode\?u=/, 'video element sources the sidecar stream');
+});
+
+test('downloads: a finished h264/aac .mp4 stays native (/local), no sidecar spawn', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 5400, audioCodec: 'aac', videoCodec: 'h264' } });
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ url: 'https://cdn.example.com/clean.mp4', name: 'clean.mp4' });
+  const jobs = fake.api.downloads.__getJobs;
+  jobs[0].status = 'done';
+  jobs[0].filePath = '/tmp/cinelab-downloads/clean.mp4';
+  jobs[0].receivedBytes = 12345;
+  window.location.hash = '#/downloads';
+  await flush();
+  await flush();
+  doc.querySelector('.download-row button[title="Play"]').click();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, 0, 'clean MP4 plays natively — no sidecar');
+  assert.match(doc.querySelector('#player-video').src, /^http:\/\/127\.0\.0\.1:1\/local\?/);
+});
+
+test('downloads: a finished .mkv without the sidecar still falls back to native playback', async () => {
+  const { window, fake } = await boot({ ffmpeg: false });
+  const doc = window.document;
+  await fake.api.downloads.enqueue({ url: 'https://cdn.example.com/movie.mkv', name: 'movie.mkv' });
+  const jobs = fake.api.downloads.__getJobs;
+  jobs[0].status = 'done';
+  jobs[0].filePath = '/tmp/cinelab-downloads/movie.mkv';
+  jobs[0].receivedBytes = 12345;
+  window.location.hash = '#/downloads';
+  await flush();
+  await flush();
+  doc.querySelector('.download-row button[title="Play"]').click();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls.length, 0, 'no sidecar available — native path');
+  assert.match(doc.querySelector('#player-video').src, /^http:\/\/127\.0\.0\.1:1\/local\?/);
+});

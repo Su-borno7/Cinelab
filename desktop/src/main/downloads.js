@@ -273,7 +273,10 @@ class DownloadManager {
   remove(id, { deleteFile = false } = {}) {
     const job = this.jobs.get(id);
     if (!job) return { ok: true };
-    if (job.status === 'downloading') return this.cancel(id);
+    // An active/queued job has to be cancelled first — then it is removed from
+    // the list like any other entry. (Previously this returned after cancel(),
+    // leaving a cancelled entry behind that needed a second removal.)
+    if (job.status === 'downloading' || job.status === 'queued') this.cancel(id);
     this.jobs.delete(id);
     this.reservedPaths.delete(path.resolve(job.filePath));
     if (deleteFile && job.filePath) {

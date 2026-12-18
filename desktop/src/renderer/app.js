@@ -153,22 +153,67 @@ function toastWithAction(message, actionLabel, onAction, timeout = 15000) {
   setTimeout(dismiss, timeout);
 }
 
+const FOCUSABLE_SELECTOR = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function isModalVisibleDeep(n, card) {
+  for (let node = n; node && node !== card.parentElement; node = node.parentElement) {
+    if (node.hidden) return false;
+    if (typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(node);
+      if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    }
+  }
+  return true;
+}
+
+function modalFocusableItems(card) {
+  return [...card.querySelectorAll(FOCUSABLE_SELECTOR)].filter((n) => isModalVisibleDeep(n, card));
+}
+
 function openModal(buildContent, onClose) {
   const root = $('#modal-root');
   const card = $('#modal-card');
   card.innerHTML = '';
+  // Remember what had focus so it can be restored when the dialog closes.
+  const restoreFocusTo = document.activeElement && document.activeElement.isConnected ? document.activeElement : null;
   buildContent(card, closeModal);
   card._onclose = typeof onClose === 'function' ? onClose : null;
+  card._restoreFocus = () => {
+    try { if (restoreFocusTo && restoreFocusTo.isConnected) restoreFocusTo.focus({ preventScroll: true }); } catch { /* focus unavailable */ }
+  };
   root.hidden = false;
-  function onKey(e) { if (e.key === 'Escape') closeModal(); }
+  function onKey(e) {
+    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key !== 'Tab') return;
+    // Keep keyboard focus inside the dialog until it closes.
+    const items = modalFocusableItems(card);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    const inside = card.contains(active);
+    if (e.shiftKey) {
+      if (!inside || active === first) { e.preventDefault(); try { last.focus(); } catch { /* ignore */ } }
+    } else if (!inside || active === last) {
+      e.preventDefault(); try { first.focus(); } catch { /* ignore */ }
+    }
+  }
   document.addEventListener('keydown', onKey);
   $('#modal-backdrop', root).onclick = closeModal;
   card._cleanup = () => document.removeEventListener('keydown', onKey);
+  // Move focus into the dialog — unless buildContent already did (e.g. the name input).
+  requestAnimationFrame(() => {
+    if (document.activeElement && card.contains(document.activeElement)) return;
+    const items = modalFocusableItems(card);
+    const target = items[0] || card;
+    try { target.focus({ preventScroll: true }); } catch { /* focus unavailable */ }
+  });
 }
 function closeModal() {
   const root = $('#modal-root');
   const card = $('#modal-card');
   if (card._cleanup) card._cleanup();
+  card._cleanup = null;
   const onclose = card._onclose;
   card._onclose = null;
   if (onclose) {
@@ -177,9 +222,18 @@ function closeModal() {
   }
   card.classList.remove('palette');
   root.hidden = true;
+  // Hand focus back to whatever opened the dialog.
+  const restore = card._restoreFocus;
+  card._restoreFocus = null;
+  if (restore) restore();
 }
 function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
   return new Promise((resolve) => {
+    // Every close path — Confirm, Cancel, Escape, backdrop — must settle this
+    // promise exactly once. Previously only the buttons did; Escape/backdrop
+    // left callers awaiting forever.
+    let settled = false;
+    const settle = (value) => { if (settled) return; settled = true; resolve(value); };
     openModal((card, close) => {
       card.appendChild(el('h2', null, title));
       const p = el('p', null, body);
@@ -188,11 +242,12 @@ function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
       const cancel = el('button', 'btn btn-ghost', 'Cancel');
       const confirm = el('button', danger ? 'btn btn-danger' : 'btn btn-accent', confirmLabel);
       cancel.type = 'button';
-      cancel.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); close(); resolve(false); };
-      confirm.onclick = () => { close(); resolve(true); };
+      confirm.type = 'button';
+      cancel.onclick = (ev) => { ev.preventDefault(); ev.stopPropagation(); settle(false); close(); };
+      confirm.onclick = () => { settle(true); close(); };
       actions.append(cancel, confirm);
       card.appendChild(actions);
-    });
+    }, () => settle(false));
   });
 }
 
@@ -598,8 +653,14 @@ async function removeFromContinueWatching(key) {
   for (const p of all) {
     if (p && typeof p.key === 'string' && p.key.startsWith(`${key}::`)) keys.add(p.key);
   }
+  const failed = [];
   for (const k of keys) {
-    try { await api.progress.clear(k); } catch { /* keep removing the rest */ }
+    try { await api.progress.clear(k); } catch { failed.push(k); }
+  }
+  if (failed.length) {
+    // The card stays visible so the user can retry — pretending the removal
+    // succeeded would let the title resurface later via the stale record.
+    throw new Error(`couldn’t clear ${failed.length} progress record${failed.length === 1 ? '' : 's'}`);
   }
 }
 
@@ -3917,7 +3978,13 @@ function saveProgressNow() {
   if (!Number.isFinite(dur) || dur <= 0) return;
   const positionMs = Math.floor(absoluteCurrentSec() * 1000);
   const durationMs = Math.floor(dur * 1000);
-  if (positionMs > 3000) api.progress.set(player.progressKey, positionMs, durationMs).catch((err) => console.warn('[progress] save failed', err));
+  if (positionMs > 3000) {
+    api.progress.set(player.progressKey, positionMs, durationMs).catch((err) => console.warn('[progress] save failed', err));
+  } else {
+    // Seeking back to (near) zero and closing means "start over" — clear any stale
+    // record, otherwise the next open resumes from an abandoned position.
+    api.progress.clear(player.progressKey).catch((err) => console.warn('[progress] clear failed', err));
+  }
 }
 
 function setPlayIcon(isPlaying) {
@@ -4196,7 +4263,23 @@ function paintVolume() {
   if (Number(volumeInput.value) !== video.volume) volumeInput.value = String(video.volume);
   volumeInput.setAttribute('aria-label', `Volume ${Math.round(video.volume * 100)}%`);
 }
-function toggleMute() { video.muted = !video.muted; persistVolumeState(); paintVolume(); }
+/* Last-audible level so the Unmute button can restore sound even when the slider sits at 0. */
+let lastAudibleVolume = video.volume > 0 ? video.volume : 1;
+video.addEventListener('volumechange', () => { if (video.volume > 0) lastAudibleVolume = video.volume; });
+function toggleMute() {
+  if (video.muted) {
+    video.muted = false;
+    if (video.volume === 0) video.volume = lastAudibleVolume;
+  } else if (video.volume === 0) {
+    // Slider at zero with the "Unmute" affordance up: restore sound instead of
+    // merely flipping the mute flag (which changes nothing audible at volume 0).
+    video.volume = lastAudibleVolume;
+    video.muted = false;
+  } else {
+    video.muted = true;
+  }
+  persistVolumeState(); paintVolume();
+}
 muteBtn.addEventListener('click', toggleMute);
 volumeInput.addEventListener('input', () => {
   const v = clamp01(parseFloat(volumeInput.value));
@@ -4332,6 +4415,13 @@ function updateTimeHud() {
   const cur = absoluteCurrentSec();
   $('#pc-time').textContent = `${fmtTime(cur)} / ${fmtTime(dur)}`;
   const seek = $('#seek');
+  if (seek) {
+    // Screen readers need live position + range; the fill width is invisible to them.
+    const max = dur > 0 ? Math.floor(dur) : 0;
+    seek.setAttribute('aria-valuemax', String(max));
+    seek.setAttribute('aria-valuenow', String(dur > 0 ? Math.min(max, Math.max(0, Math.floor(cur))) : 0));
+    seek.setAttribute('aria-valuetext', dur > 0 ? `${fmtTime(cur)} of ${fmtTime(dur)}` : 'Duration unknown');
+  }
   if (dur > 0) {
     const frac = Math.min(1, cur / dur);
     $('#seek-fill').style.width = `${frac * 100}%`;
@@ -4383,8 +4473,8 @@ seekEl.addEventListener('pointercancel', () => { seeking = false; });
 seekEl.addEventListener('lostpointercapture', () => { seeking = false; });
 seekEl.addEventListener('keydown', (e) => {
   const step = e.shiftKey ? 30 : 5;
-  if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); e.preventDefault(); e.stopPropagation(); }
-  else if (e.key === 'ArrowRight') { seekToAbsolute(absoluteCurrentSec() + step); e.preventDefault(); e.stopPropagation(); }
+  if (e.key === 'ArrowLeft') { seekToAbsolute(absoluteCurrentSec() - step); updateTimeHud(); e.preventDefault(); e.stopPropagation(); }
+  else if (e.key === 'ArrowRight') { seekToAbsolute(absoluteCurrentSec() + step); updateTimeHud(); e.preventDefault(); e.stopPropagation(); }
 });
 
 /* next episode helper (keyboard shortcut + autoplay on ended) */
@@ -4401,11 +4491,16 @@ async function playNextEpisode(fromAuto = false) {
 /* playback keyboard shortcuts */
 document.addEventListener('keydown', (e) => {
   if ($('#player-overlay').hidden) return;
+  // A modal dialog owns the keyboard until it closes — never hijack keys behind it.
+  if (!$('#modal-root').hidden) return;
   const tag = (e.target && e.target.tagName) || '';
   if (/INPUT|SELECT|TEXTAREA/.test(tag)) return;
+  // Space activates the focused control natively (Mute, Fullscreen, …); don't steal it.
+  const interactive = e.target && typeof e.target.closest === 'function'
+    && e.target.closest('button, a[href], [role="button"], [role="slider"], [role="checkbox"], [role="switch"], [role="tab"], [role="menuitem"]');
   const k = e.key.toLowerCase();
   if (k === 'escape') { e.preventDefault(); closePlayer(); }
-  else if (k === ' ' || k === 'k') { e.preventDefault(); togglePlay(); }
+  else if (k === ' ' || k === 'k') { if (k === ' ' && interactive) return; e.preventDefault(); togglePlay(); }
   else if (k === 'f') { e.preventDefault(); $('#pc-fullscreen').click(); }
   else if (k === 'm') { e.preventDefault(); toggleMute(); }
   else if (k === 's') { e.preventDefault(); $('#player-panel').hidden = !$('#player-panel').hidden; }
@@ -4945,17 +5040,91 @@ function isDownloadJobPlayable(job) {
     && (job.receivedBytes || 0) > 256 * 1024;
 }
 
+/**
+ * Play a finished download, routing through the ffmpeg sidecar when the file needs it.
+ * Chromium cannot demux MKV-class containers or decode AC3/DTS/HEVC-class media — before
+ * handing a local file to <video>, probe it (the sidecar IPC now accepts absolute paths
+ * inside the downloads folder) and let pickPlaybackMode decide. The sidecar input seeking
+ * on local files is fast and exact, so the seek bar and the ffmpeg re-encode-on-seek
+ * pipeline work unchanged.
+ */
+async function playLocalDownload(job) {
+  const target = job.filePath;
+  let probe = null;
+  let mode = 'legacy';
+  try {
+    const res = await api.transcodeProbe(target, {});
+    probe = res && !res.error ? res : null;
+  } catch { probe = null; }
+  try {
+    const available = api.transcodeAvailable ? await api.transcodeAvailable() : false;
+    mode = available ? pickPlaybackMode(target, probe) : 'legacy';
+  } catch { mode = 'legacy'; }
+  if (mode === 'transcode') {
+    openLocalTranscoded(job, target, probe);
+    return;
+  }
+  let url = null;
+  try { url = await api.localMediaUrl(target); } catch { url = null; }
+  if (!url) { toast('This file is no longer on disk.', 'error'); return; }
+  openLocalMedia(url, { title: job.name || 'Download', subtitle: 'Downloaded file' });
+}
+
+/** Local-file flavour of the streaming transcode path — same sidecar, same seek/offset model. */
+async function openLocalTranscoded(job, target, probe) {
+  if (!$('#player-overlay').hidden || pipActiveNow()) await closePlayer();
+  if (player.hls) { try { player.hls.destroy(); } catch { /* ignore */ } player.hls = null; }
+  if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+  $$('track', video).forEach((t) => t.remove());
+  player.provider = 'local';
+  player.detailUrl = null;
+  player.data = null;
+  player.episode = null;
+  player.episodeList = [];
+  player.skipSegments = [];
+  player.skippedSkipSegments = new Set();
+  player.activeSkipSegment = null;
+  player.failureHandled = true; // never source-hop a local file
+  player.links = [];
+  player.subtitles = [];
+  player.title = job.name || 'Download';
+  player.subtitle = 'Local file · on-the-fly transcode (ffmpeg)';
+  player.entry = null;
+  player.progressKey = null;
+  player.current = { url: target, headers: {} }; // local input — the sidecar drops HTTP headers for local files
+  player.transcode = null;
+  player.transcodeAvailable = true;
+  player.reEncodeVideo = !!(probe && probe.videoCodec && REENCODE_VIDEO_RE.test(String(probe.videoCodec)));
+  player.audioIndex = 0;
+  player.sources = [];
+  player.lastSeekAt = 0;
+  player.seekRecoveryUsed = false;
+  player.seekErrorToastShown = false;
+  player.lastProbe = probe || null;
+  $('#pc-skip').hidden = true;
+  $('#player-title').textContent = player.title;
+  $('#player-subtitle').textContent = player.subtitle;
+  $('#pc-engine').textContent = 'Local file · ffmpeg';
+  $('#player-source-count').textContent = '';
+  $('#player-panel-toggle').hidden = true;
+  $('#player-panel').hidden = true;
+  $('#pc-download').title = 'Download this stream';
+  $('#player-overlay').hidden = false;
+  setPlayIcon(true);
+  pokeHud();
+  await restartTranscodeAt(0);
+}
+
 async function playDownloadJob(job) {
-  const target = job.status === 'done' ? job.filePath : `${job.filePath}.part`;
+  if (job.status === 'done') return playLocalDownload(job);
+  const target = `${job.filePath}.part`;
   let url = null;
   try { url = await api.localMediaUrl(target); } catch { url = null; }
   if (!url) {
-    toast(job.status === 'done'
-      ? 'This file is no longer on disk.'
-      : 'Not enough of the file yet — try again in a moment.', 'error');
+    toast('Not enough of the file yet — try again in a moment.', 'error');
     return;
   }
-  openLocalMedia(url, { title: job.name || 'Download', subtitle: job.status === 'done' ? 'Downloaded file' : 'Playing what’s downloaded so far' });
+  openLocalMedia(url, { title: job.name || 'Download', subtitle: 'Playing what’s downloaded so far' });
 }
 
 function downloadsSignature(job) { return `${job.status}|${job.filePath ? 'f' : ''}|${isDownloadJobPlayable(job) ? 'p' : ''}`; }

@@ -189,6 +189,27 @@ class MediaProxy {
       .filter(Boolean);
   }
 
+  /**
+   * Absolute media path inside the downloads folder, or null. Shared by /local and
+   * /transcode-local so the two can never drift apart: same token gate (callers do it),
+   * same roots, same media-extension allowlist. A staging .part inherits the extension
+   * of the real name before it.
+   */
+  _resolveLocalMediaPath(target) {
+    if (typeof target !== 'string' || !target) return null;
+    const resolved = path.resolve(target);
+    const roots = this._localRoots();
+    const inside = roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
+    if (!inside) return null;
+    let ext = path.extname(resolved).toLowerCase();
+    if (ext === '.part') ext = path.extname(resolved.slice(0, -'.part'.length)).toLowerCase();
+    if (!LOCAL_CONTENT_TYPES[ext]) return null;
+    let st = null;
+    try { st = fs.statSync(resolved); } catch { return null; }
+    if (!st.isFile()) return null;
+    return { resolved, size: st.size, ext };
+  }
+
   /** /local URL for an absolute file path (same token gate as /media). */
   localUrlFor(target) {
     return `http://127.0.0.1:${this.port}/local?p=${Buffer.from(String(target)).toString('base64url')}&t=${this.token}`;
@@ -316,9 +337,12 @@ class MediaProxy {
       return res.end('forbidden');
     }
     const target = url.searchParams.get('u');
-    if (!target || !/^https?:\/\//i.test(target)) {
-      res.writeHead(400); return res.end('invalid url');
+    const localMedia = target && !/^https?:\/\//i.test(target) ? this._resolveLocalMediaPath(target) : null;
+    if (!target || (!/^https?:\/\//i.test(target) && !localMedia)) {
+      res.writeHead(400); return res.end('invalid url or path');
     }
+    // A local ffmpeg input is the RESOLVED path, never the raw query value.
+    const input = localMedia ? localMedia.resolved : target;
     if (!this.transcode) {
       res.writeHead(503, { 'Content-Type': 'text/plain' });
       return res.end('transcode unavailable');
@@ -328,7 +352,7 @@ class MediaProxy {
     if (headersB64) {
       try { headers = JSON.parse(Buffer.from(headersB64, 'base64url').toString('utf8')); } catch { headers = {}; }
     }
-    this.retireAbandonedTranscodes(target);
+    this.retireAbandonedTranscodes(input);
     if (this.activeTranscodes >= MAX_TRANSCODES) {
       res.writeHead(429, { 'Content-Type': 'text/plain' });
       return res.end('too many transcodes running');
@@ -339,11 +363,12 @@ class MediaProxy {
     const audioIndex = Number.isInteger(audioRaw) && audioRaw >= 0 && audioRaw <= 15 ? audioRaw : 0;
     const reEncodeVideo = url.searchParams.get('venc') === '1';
     // Seek restarts: decide between fast input seeking and always-correct output seeking.
+    // Local files always keep input seeking — the file protocol seeks natively.
     let outputSeek = false;
-    if (offset > 0) {
-      outputSeek = !(await rangeSupportCached(target, headers));
+    if (offset > 0 && !localMedia) {
+      outputSeek = !(await rangeSupportCached(input, headers));
     }
-    const args = buildFfmpegArgs({ url: target, headers, ss: offset, audioIndex, reEncodeVideo, outputSeek });
+    const args = buildFfmpegArgs({ url: input, headers, ss: offset, audioIndex, reEncodeVideo, outputSeek });
     const spawnImpl = this.transcode.spawnImpl || spawn;
     let child;
     try {
@@ -359,18 +384,18 @@ class MediaProxy {
       if (!counted) return;
       counted = false;
       this.activeTranscodes = Math.max(0, this.activeTranscodes - 1);
-      this.unregisterTranscodeChild(target, child);
+      this.unregisterTranscodeChild(input, child);
     };
     child.on('close', release);
     child.on('error', release);
-    this.registerTranscodeChild(target, child, release);
+    this.registerTranscodeChild(input, child, release);
     let stderrTail = '';
     let durationReported = false;
     let firstByte = false;
     const reportFail = () => {
       if (firstByte) return; // ffmpeg got far enough to produce bytes — nothing to report
       firstByte = true;      // report once per transcode
-      try { if (this.onTranscodeFail) this.onTranscodeFail({ target, offset, tail: stderrTail }); } catch { /* diagnostics must never break the response */ }
+      try { if (this.onTranscodeFail) this.onTranscodeFail({ target: input, offset, tail: stderrTail }); } catch { /* diagnostics must never break the response */ }
     };
     child.stderr && child.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d).slice(-4000);
@@ -379,7 +404,7 @@ class MediaProxy {
         const durationSec = parseFfmpegDuration(stderrTail);
         if (durationSec !== null && durationSec > 0) {
           durationReported = true;
-          try { this.onDuration(target, durationSec); } catch { /* telemetry must never kill playback */ }
+          try { this.onDuration(input, durationSec); } catch { /* telemetry must never kill playback */ }
         }
       }
     });
@@ -447,20 +472,25 @@ class MediaProxy {
     }
     let target = null;
     try { target = Buffer.from(url.searchParams.get('p') || '', 'base64url').toString('utf8'); } catch { target = null; }
-    if (!target) { res.writeHead(400); return res.end('invalid path'); }
-    const resolved = path.resolve(target);
-    const roots = this._localRoots();
-    const inside = roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
-    if (!inside) { res.writeHead(403); return res.end('path outside the downloads folder'); }
-    // A staging `.part` file inherits the media type from the real name before it.
-    let ext = path.extname(resolved).toLowerCase();
-    if (ext === '.part') ext = path.extname(resolved.slice(0, -'.part'.length)).toLowerCase();
+    const media = this._resolveLocalMediaPath(target);
+    if (!media) {
+      // Distinguish "outside the sandbox" from "inside but unusable" for the error body.
+      const resolved = target ? path.resolve(target) : null;
+      const roots = this._localRoots();
+      const inside = resolved && roots.some((root) => resolved === root || resolved.startsWith(root + path.sep));
+      if (resolved && !inside) { res.writeHead(403); return res.end('path outside the downloads folder'); }
+      if (resolved && inside) {
+        let ext = path.extname(resolved).toLowerCase();
+        if (ext === '.part') ext = path.extname(resolved.slice(0, -'.part'.length)).toLowerCase();
+        if (!LOCAL_CONTENT_TYPES[ext]) { res.writeHead(415); return res.end('unsupported media type'); }
+        res.writeHead(404); return res.end('not found');
+      }
+      res.writeHead(400); return res.end('invalid path');
+    }
+    const resolved = media.resolved;
+    const ext = media.ext;
     const type = LOCAL_CONTENT_TYPES[ext];
-    if (!type) { res.writeHead(415); return res.end('unsupported media type'); }
-    let st;
-    try { st = fs.statSync(resolved); } catch { res.writeHead(404); return res.end('not found'); }
-    if (!st.isFile()) { res.writeHead(404); return res.end('not found'); }
-    const size = st.size;
+    const size = media.size;
     const rangeHeader = req.headers.range;
     const range = rangeHeader ? parseRangeHeader(rangeHeader, size) : null;
     if (rangeHeader && !range) {

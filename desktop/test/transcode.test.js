@@ -383,3 +383,75 @@ test('/transcode: 503 when the sidecar is missing', async (t) => {
   const res = await requestRaw(proxy.port, { path: `/transcode?u=${encodeURIComponent('https://ex.com/a.mkv')}&t=${proxy.token}` });
   assert.equal(res.status, 503);
 });
+
+/* ── Local (downloads-folder) transcode inputs ──────────────────────────── */
+
+test('inputArgs: local absolute path uses the file-only whitelist — no HTTP flags or headers', () => {
+  const fsPath = require('path').join(require('os').tmpdir(), 'movie.mkv');
+  const args = transcode.inputArgs(fsPath, { Referer: 'https://ex.com/', 'User-Agent': 'UA' });
+  const wi = args.indexOf('-protocol_whitelist');
+  assert.equal(args[wi + 1], 'file', 'file protocol only — never concat/subfile/http');
+  assert.ok(!args.includes('-reconnect'), 'no network reconnect flags for a plain file');
+  assert.ok(!args.includes('-user_agent'), 'no user-agent for a plain file');
+  assert.ok(!args.includes('-headers'), 'no headers for a plain file');
+});
+
+test('buildFfmpegArgs: local file input passes the raw path under the file whitelist, input seek kept', () => {
+  const args = transcode.buildFfmpegArgs({ url: '/data/dl/movie.mkv', ss: 30 });
+  assert.equal(args[args.indexOf('-i') + 1], '/data/dl/movie.mkv');
+  assert.equal(args[args.indexOf('-protocol_whitelist') + 1], 'file');
+  assert.ok(args.indexOf('-ss') < args.indexOf('-i'), 'local files keep input seeking');
+});
+
+test('/transcode: serves a local file inside the downloads root — ffmpeg gets the resolved path and file whitelist', async (t) => {
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-local-'));
+  const file = path.join(dir, 'movie.mkv');
+  fs.writeFileSync(file, Buffer.alloc(64, 3));
+  const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  const url = proxy.transcodeUrlFor(file, null, 12);
+  const parsed = new URL(url);
+  const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['content-type'], 'video/mp4');
+  assert.equal(res.body.toString(), 'FRAG');
+  const args = calls[0].args;
+  assert.equal(args[args.indexOf('-protocol_whitelist') + 1], 'file');
+  assert.equal(args[args.indexOf('-i') + 1], path.resolve(file));
+  const ss = args.indexOf('-ss');
+  const i = args.indexOf('-i');
+  assert.ok(ss !== -1 && i !== -1 && ss < i, 'local files keep fast input seeking — no Range probe needed');
+  assert.equal(args[ss + 1], '12');
+});
+
+test('/transcode: refuses paths outside the root, non-media extensions, file:// URLs and relative paths', async (t) => {
+  const os = require('os');
+  const fs = require('fs');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-local-'));
+  const inside = path.join(dir, 'ok.mkv');
+  fs.writeFileSync(inside, Buffer.alloc(8, 1));
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-outside-'));
+  const outsideFile = path.join(outsideDir, 'secret.mkv');
+  fs.writeFileSync(outsideFile, Buffer.alloc(8, 1));
+  t.after(() => { try { fs.rmSync(outsideDir, { recursive: true, force: true }); } catch { /* ignore */ } });
+  const txt = path.join(dir, 'notes.txt');
+  fs.writeFileSync(txt, 'not media');
+  const spawnImpl = () => { throw new Error('ffmpeg must not spawn for refused targets'); };
+  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
+  await proxy.start();
+  t.after(() => proxy.stop());
+
+  for (const bad of [outsideFile, txt, 'file:///etc/passwd', 'relative/path.mkv']) {
+    const url = proxy.transcodeUrlFor(bad, null, 0);
+    const parsed = new URL(url);
+    const res = await requestRaw(proxy.port, { path: parsed.pathname + parsed.search });
+    assert.equal(res.status, 400, `refused: ${bad}`);
+  }
+});

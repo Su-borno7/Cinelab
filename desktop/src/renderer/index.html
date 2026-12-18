@@ -363,7 +363,7 @@
   <button class="pbtn-skip" id="pc-skip" title="Skip segment" hidden>Skip intro</button>
 
   <div class="player-bottom" id="player-bottom">
-    <div class="seek" id="seek" role="slider" aria-label="Seek" tabindex="0">
+    <div class="seek" id="seek" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00" tabindex="0">
       <div class="seek-track"></div>
       <div class="seek-buffer" id="seek-buffer"></div>
       <div class="seek-fill" id="seek-fill"></div>
@@ -413,7 +413,7 @@
 <div class="toast-root" id="toast-root"></div>
 <div class="modal-root" id="modal-root" hidden>
   <div class="modal-backdrop" id="modal-backdrop"></div>
-  <div class="modal" role="dialog" aria-modal="true" id="modal-card"></div>
+  <div class="modal" role="dialog" aria-modal="true" id="modal-card" tabindex="-1"></div>
 </div>
 
 </body>

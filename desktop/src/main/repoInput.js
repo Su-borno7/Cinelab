@@ -13,7 +13,7 @@
  * Shortcode services answer with an HTTP redirect; the redirect is NOT followed,
  * its Location header is the repository URL.
  */
-const { normalizeRepoUrl, DESKTOP_UA } = require('./http');
+const { normalizeRepoUrl, DESKTOP_UA, isLoopbackHost } = require('./http');
 const SHORTCODE_RE = /^[a-zA-Z0-9!_-]+$/;
 const PREFIX_RE = /^(?:cloudstreamrepo:\/\/|https:\/\/cs\.repo\/\??)/i;
 const SHORTCODE_TIMEOUT_MS = 10000;
@@ -24,10 +24,6 @@ const SHORTCODE_TIMEOUT_MS = 10000;
  * manifest itself is authentic). Loopback HTTP stays allowed for local
  * development and tests. Everything else is rejected.
  */
-function isLoopbackHost(host) {
-  const h = String(host || '').toLowerCase();
-  return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.localhost');
-}
 function isAllowedRepoUrl(value) {
   try {
     const u = new URL(value);
