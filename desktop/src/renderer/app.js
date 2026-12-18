@@ -226,6 +226,8 @@ function closeModal() {
   const restore = card._restoreFocus;
   card._restoreFocus = null;
   if (restore) restore();
+  // Any update prompt queued behind this dialog can show now.
+  try { flushUpdatePromptQueue(); } catch (err) { console.error('[update] queue flush failed:', err); }
 }
 function confirmModal(title, body, confirmLabel = 'Confirm', danger = false) {
   return new Promise((resolve) => {
@@ -2080,6 +2082,7 @@ function buildPaletteCommands() {
           if (r.status === 'current') toast('You are on the latest version.', 'success');
           else if (r.status === 'update-available') toast(`Update available — v${r.version || ''}`.trim(), 'info');
           else if (r.status === 'update-ready') toast(`Update ready to install — v${r.version || ''}`.trim(), 'success');
+          else if (r.status === 'not-available') toast('The update feed reports no update available for this build.', 'info');
           else toast(`Update check: ${r.message || r.status || 'unknown result'}`, 'error');
         } catch (err) { toast(`Update check failed: ${(err && err.message) || err}`, 'error'); }
       } },
@@ -6008,7 +6011,7 @@ async function renderSettings() {
       try {
         const result = await api.checkForUpdates();
         wrap.querySelectorAll('.update-dl').forEach((n) => n.remove());
-        const AUTO_OWNED = result.via === 'auto' && ['current', 'update-available', 'update-ready', 'error'].includes(result.status);
+        const AUTO_OWNED = result.via === 'auto' && ['current', 'update-available', 'update-ready', 'error', 'not-available'].includes(result.status);
         if (AUTO_OWNED) {
           // electron-updater path (Windows NSIS / Linux AppImage): the update
           // downloads in the background; one click installs it.
@@ -6024,6 +6027,13 @@ async function renderSettings() {
             const install = el('button', 'btn btn-small btn-accent update-dl', 'Restart to install');
             install.onclick = () => api.updatesInstall();
             wrap.insertBefore(install, status);
+          } else if (result.status === 'not-available') {
+            // The updater looked at the tag's metadata and decided nothing is coming —
+            // say exactly that instead of "downloading in the background".
+            status.textContent = 'The update feed reports no update available for this build.';
+            const dl = el('button', 'btn btn-small btn-ghost update-dl', 'Download installer');
+            dl.onclick = () => api.openExternal(result.url || RELEASES_PAGE);
+            wrap.insertBefore(dl, status);
           } else {
             status.textContent = `Couldn't update automatically: ${result.message || 'unknown error'}`;
             const dl = el('button', 'btn btn-small btn-ghost update-dl', 'Download installer');
@@ -6209,6 +6219,32 @@ api.onExtensionsChanged((eventName) => {
  * instead of relying on a native OS dialog the app does not control. */
 const updatePromptSeen = new Set();
 
+/* Update prompts must never clobber an open dialog (closing it here would discard a
+   pending confirmation/name prompt and leave its promise unsettled). Queue them and
+   show after the open dialog closes — closeModal() calls flushUpdatePromptQueue(). */
+const updatePromptQueue = [];
+
+/** The update prompt currently on screen (so update:error can re-render it), or null. */
+let openUpdateModal = null;
+
+function showUpdateModalNow(kind, payload) {
+  if (kind === 'available') showUpdateAvailableModal(payload);
+  else showUpdateReadyModal(payload);
+}
+
+function requestShowUpdateModal(kind, payload) {
+  if (!$('#modal-root').hidden) { updatePromptQueue.push({ kind, payload }); return; }
+  try { showUpdateModalNow(kind, payload); } catch (err) { console.error('[update] prompt failed:', err); }
+}
+
+function flushUpdatePromptQueue() {
+  if ($('#modal-root').hidden && updatePromptQueue.length) {
+    const next = updatePromptQueue.shift();
+    try { showUpdateModalNow(next.kind, next.payload); } catch (err) { console.error('[update] queued prompt failed:', err); }
+  }
+}
+
+
 /** Live progress for the background update download (electron-updater's download-progress).
  *  The update prompt and the Settings “Check for updates” row both render from this;
  *  sinks are called on every event and drop themselves once their node is gone. */
@@ -6295,7 +6331,11 @@ function presentAutoExtensionUpdates(results) {
  */
 function showUpdateAvailableModal(payload) {
   const version = (payload && payload.version) || '?';
+  let refCard = null;
+  let refClose = null;
+  let sink = null; // assigned inside buildContent; outer close handlers reference it
   openModal((card, close) => {
+    refCard = card;
     card.appendChild(el('h2', null, 'Update available'));
     card.appendChild(el('p', null, `Cinelab ${version} is downloading in the background — you’ll get one more prompt when it’s ready to install (or it installs when you next quit).`));
     // Live progress for the background download — electron-updater pushes update:progress.
@@ -6310,29 +6350,34 @@ function showUpdateAvailableModal(payload) {
     label.style.marginTop = '6px';
     prog.append(bar, label);
     card.appendChild(prog);
-    const sink = (p) => paintUpdateProgress({ fill, label }, p);
+    sink = (p) => paintUpdateProgress({ fill, label }, p);
     updateProgressSinks.add(sink);
     if (updateProgressState) paintUpdateProgress({ fill, label }, updateProgressState);
     const origClose = close;
-    close = () => { updateProgressSinks.delete(sink); origClose(); };
+    close = () => { updateProgressSinks.delete(sink); openUpdateModal = null; origClose(); };
+    refClose = close;
     const actions = el('div', 'modal-actions');
     const skip = el('button', 'btn btn-ghost', 'Skip this version');
     skip.onclick = () => {
       try { api.updatesSkip?.(version); } catch { /* best effort */ }
-      toast(`Version ${version} won’t be announced again.`, 'info');
+      toast(`Download stopped — version ${version} won’t be announced again.`, 'info');
       close();
     };
     const got = el('button', 'btn btn-accent', 'Got it');
     got.onclick = close;
     actions.append(skip, got);
     card.appendChild(actions);
-  }, () => { if (promptSink) updateProgressSinks.delete(promptSink); });
+  }, () => { updateProgressSinks.delete(sink); openUpdateModal = null; });
+  if (refCard && refClose) openUpdateModal = { kind: 'available', card: refCard, close: refClose, version };
 }
 
 function showUpdateReadyModal(payload) {
   const version = (payload && payload.version) || '?';
   const canSelfUpdate = !!(payload && payload.canSelfUpdate);
   openModal((card, close) => {
+    openUpdateModal = { kind: 'ready', card, close, version };
+    const origClose = close;
+    close = () => { openUpdateModal = null; origClose(); };
     card.appendChild(el('h2', null, canSelfUpdate ? 'Update ready to install' : 'Update available'));
     card.appendChild(el('p', null, canSelfUpdate
       ? `Cinelab ${version} has been downloaded. Restart now to install it, or keep watching — it will install when you quit.`
@@ -6362,7 +6407,27 @@ function showUpdateReadyModal(payload) {
     };
     actions.append(later, primary);
     card.appendChild(actions);
-  });
+  }, () => { openUpdateModal = null; });
+}
+
+/** Re-render the open download prompt as a failure with an installer link (bug 2). */
+function failOpenUpdatePrompt(message) {
+  if (openUpdateModal && openUpdateModal.kind === 'available' && !$('#modal-root').hidden) {
+    const { card, close, version } = openUpdateModal;
+    card.innerHTML = '';
+    card.appendChild(el('h2', null, 'Update failed'));
+    card.appendChild(el('p', null, `Cinelab couldn’t download version ${version} in the background: ${message}`));
+    card.appendChild(el('div', 'setting-hint', 'You can download the installer manually — your library and settings stay untouched.'));
+    const actions = el('div', 'modal-actions');
+    const dl = el('button', 'btn btn-ghost', 'Download installer');
+    dl.onclick = () => { try { api.openExternal(`https://github.com/Su-borno7/Cinelab/releases`); } catch { /* ignore */ } close(); };
+    const dismiss = el('button', 'btn btn-accent', 'Dismiss');
+    dismiss.onclick = close;
+    actions.append(dl, dismiss);
+    card.appendChild(actions);
+    return;
+  }
+  toast(`Background update failed: ${message}`, 'error', 6000);
 }
 
 function subscribeUpdateEvents() {
@@ -6372,7 +6437,12 @@ function subscribeUpdateEvents() {
         const version = payload && payload.version;
         if (!version || updatePromptSeen.has(`avail:${version}`)) return;
         updatePromptSeen.add(`avail:${version}`);
-        showUpdateAvailableModal(payload);
+        requestShowUpdateModal('available', payload);
+      });
+    }
+    if (typeof api.onUpdateError === 'function') {
+      api.onUpdateError((payload) => {
+        failOpenUpdatePrompt((payload && payload.message) || 'Unknown error');
       });
     }
     if (typeof api.onUpdateProgress === 'function') {
@@ -6383,7 +6453,7 @@ function subscribeUpdateEvents() {
         const version = payload && payload.version;
         if (!version || updatePromptSeen.has(`ready:${version}`)) return;
         updatePromptSeen.add(`ready:${version}`);
-        showUpdateReadyModal(payload);
+        requestShowUpdateModal('ready', payload);
       });
     }
   } catch (err) {
@@ -6407,7 +6477,7 @@ async function pullUpdateState() {
       const key = `ready:${s.downloaded.version}`;
       if (!updatePromptSeen.has(key)) {
         updatePromptSeen.add(key);
-        showUpdateReadyModal({ version: s.downloaded.version, current, canSelfUpdate: true, url: s.url });
+        requestShowUpdateModal('ready', { version: s.downloaded.version, current, canSelfUpdate: true, url: s.url });
         return;
       }
     }
@@ -6416,7 +6486,7 @@ async function pullUpdateState() {
         const key = `avail:${s.available.version}`;
         if (!updatePromptSeen.has(key)) {
           updatePromptSeen.add(key);
-          showUpdateAvailableModal({ version: s.available.version, current });
+          requestShowUpdateModal('available', { version: s.available.version, current });
         }
       } else {
         const key = `ready:${s.available.version}`;

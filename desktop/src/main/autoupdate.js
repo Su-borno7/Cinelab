@@ -65,6 +65,10 @@ function autoUpdateSupported(platform = process.platform, env = process.env) {
  *     return false to fall back to the native dialog (renderer unreachable)
  *   onUpdateProgress(info): optional — { bytesPerSecond, percent, transferred, total }
  *     pushed while the background download runs (electron-updater's download-progress)
+ *   onUpdateError(message): optional — fired on any updater error (failed check, failed
+ *     or interrupted download). The background download can fail AFTER the
+ *     update:available prompt was shown; without this the prompt would sit on its
+ *     last progress line forever.
  */
 function createAutoUpdater(deps = {}) {
   const {
@@ -80,6 +84,7 @@ function createAutoUpdater(deps = {}) {
     onUpdateAvailable = null,
     onUpdateReady = null,
     onUpdateProgress = null,
+    onUpdateError = null,
   } = deps;
 
   if (!isPackaged) return null;
@@ -120,6 +125,8 @@ function createAutoUpdater(deps = {}) {
     available: null,       // { version } once an update is known (downloading)
     lastError: null,       // message from the last failed check/download
     interval: null,
+    cancellationToken: null, // from the in-flight check — electron-updater has no cancelDownload()
+    skippedVersions: new Set(), // this session's skips; belt & braces next to the on-disk mark
   };
 
   let promptOpen = false;
@@ -151,6 +158,13 @@ function createAutoUpdater(deps = {}) {
     }
   }
 
+  autoUpdater.on('update-cancelled', (info) => {
+    // Download cancelled by skipVersion() — settle the session quietly.
+    log.log && log.log('[autoupdate] update cancelled:', (info && info.version) || '?');
+    session.available = null;
+    session.cancellationToken = null;
+    session.lastError = null;
+  });
   autoUpdater.on('update-available', (info) => {
     session.available = { version: (info && info.version) || '?' };
     session.lastError = null;
@@ -172,13 +186,27 @@ function createAutoUpdater(deps = {}) {
     } catch { /* progress must never break the updater */ }
   });
   autoUpdater.on('update-downloaded', (info) => {
-    session.downloaded = { version: (info && info.version) || (session.available && session.available.version) || '?' };
+    const version = (info && info.version) || (session.available && session.available.version) || '?';
+    const skippedMark = readSkipped();
+    if ((skippedMark && version === skippedMark) || session.skippedVersions.has(version)) {
+      // The user skipped exactly this version — never prompt, never install on quit.
+      log.log && log.log('[autoupdate] downloaded skipped version', version, '- ignoring');
+      session.available = null;
+      session.downloaded = null;
+      autoUpdater.autoInstallOnAppQuit = false;
+      return;
+    }
+    session.downloaded = { version };
+    // A newer, unskipped build is on disk — re-arm install-on-quit even if an
+    // earlier skip disarmed it (skipping X must never mute 1.2.0 downloaded later).
+    autoUpdater.autoInstallOnAppQuit = true;
     log.log && log.log('[autoupdate] update downloaded:', session.downloaded.version);
     promptRestart();
   });
   autoUpdater.on('error', (err) => {
     session.lastError = String((err && err.message) || err);
     log.warn && log.warn('[autoupdate] error:', session.lastError);
+    try { if (typeof onUpdateError === 'function') onUpdateError(session.lastError); } catch { /* notify-only */ }
   });
 
   /** Run a check; resolves to the current status snapshot. Never throws. */
@@ -214,9 +242,10 @@ function createAutoUpdater(deps = {}) {
     // 2) Self-update from the exact tag's asset directory.
     const tag = `${TAG_PREFIX}${found.version}`;
     const tagUrl = `${RELEASES_URL}/tag/${tag}`;
+    let updaterResult = null;
     try {
       autoUpdater.setFeedURL({ provider: 'generic', url: `${RELEASES_URL}/download/${tag}/` });
-      await Promise.race([
+      updaterResult = await Promise.race([
         autoUpdater.checkForUpdates(),
         new Promise((_, reject) => {
           const t = setTimeout(() => reject(new Error(`update check timed out after ${CHECK_TIMEOUT_MS / 1000}s`)), CHECK_TIMEOUT_MS);
@@ -229,8 +258,30 @@ function createAutoUpdater(deps = {}) {
       const message = String((err && err.message) || err);
       return { status: 'error', message, via: 'auto', url: tagUrl };
     }
+    // Never leave the download promise unobserved: after a skip it rejects with
+    // a CancellationError, and download failures reject too — the 'error' event
+    // is the surfacing path, the promise is not.
+    const downloadPromise = updaterResult && updaterResult.downloadPromise;
+    if (downloadPromise && typeof downloadPromise.then === 'function') {
+      downloadPromise.catch(() => { /* surfaced via the 'error'/'update-cancelled' events */ });
+    }
+    session.cancellationToken = updaterResult && updaterResult.cancellationToken ? updaterResult.cancellationToken : null;
     if (session.downloaded) {
       return { status: 'update-ready', version: session.downloaded.version, current: currentVersion, via: 'auto', url: tagUrl };
+    }
+    // electron-updater can look at the tag's update metadata and decide there is
+    // NO update after all (isUpdateAvailable === false). Reporting
+    // update-available anyway left Settings stuck on "downloading…" forever.
+    if (updaterResult && updaterResult.isUpdateAvailable === false) {
+      session.available = null;
+      return {
+        status: 'not-available',
+        message: 'The update feed reports no update available for this build (its update metadata disagrees with the release). You can download the installer manually.',
+        version: found.version,
+        current: currentVersion,
+        via: 'auto',
+        url: tagUrl,
+      };
     }
     session.available = { version: found.version };
     return { status: 'update-available', version: found.version, current: currentVersion, via: 'auto', url: tagUrl };
@@ -239,6 +290,31 @@ function createAutoUpdater(deps = {}) {
   /** Manual check from Settings — same call, non-silent semantics handled by the renderer. */
   async function checkManual() {
     return check({ auto: false });
+  }
+
+  /**
+   * Skip exactly this version: record it, CANCEL any download in flight for it,
+   * and — if it already sits downloaded — stop the install-on-quit path so the
+   * skipped update is never applied behind the user's back.
+   */
+  async function skipVersion(version) {
+    const bare = String(version || '').replace(/^desktop-v/i, '');
+    session.skippedVersions.add(bare);
+    try { updateCheck.setSkipped(userDataDir, bare); } catch { /* best effort */ }
+    if (session.available && session.available.version === bare) {
+      // electron-updater has no cancelDownload() — cancel through the token the
+      // in-flight check handed us (CancellationToken.cancel()).
+      const token = session.cancellationToken;
+      try { if (token && typeof token.cancel === 'function') token.cancel(); } catch (err) { log.warn && log.warn('[autoupdate] cancel failed:', (err && err.message) || err); }
+      session.available = null;
+      session.cancellationToken = null;
+    }
+    if (session.downloaded && session.downloaded.version === bare) {
+      session.downloaded = null;
+      autoUpdater.autoInstallOnAppQuit = false;
+    }
+    session.lastError = null;
+    return true;
   }
 
   /** Single click to install a downloaded update. Returns false when nothing is ready. */
@@ -267,7 +343,7 @@ function createAutoUpdater(deps = {}) {
     return { available: session.available, downloaded: session.downloaded, lastError: session.lastError };
   }
 
-  return { check, checkManual, install, start, stop, getState, autoUpdateSupported, RELEASES_URL };
+  return { check, checkManual, install, start, stop, getState, skipVersion, autoUpdateSupported, RELEASES_URL };
 }
 
 module.exports = { createAutoUpdater, autoUpdateSupported, RELEASES_URL, CHECK_INTERVAL_MS };

@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('cinelab', {
   onUpdateAvailable: subscribe('update:available'),
   onUpdateReady: subscribe('update:ready'),
   onUpdateProgress: subscribe('update:progress'),
+  onUpdateError: subscribe('update:error'),
   updatesGetState: () => invoke('updates:get-state'),
   subtitlePickFile: () => invoke('subtitle:pickFile'),
   openSubtitlesSearch: (params) => invoke('opensubtitles:search', params),

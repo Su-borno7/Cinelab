@@ -210,6 +210,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     mediaUrl: async (url) => `http://127.0.0.1:9999/media?u=${encodeURIComponent(url)}`,
     onUpdateAvailable: (cb) => { updateHandlers.available = cb; return () => {}; },
     onUpdateReady: (cb) => { updateHandlers.ready = cb; return () => {}; },
+    onUpdateError: (cb) => { updateHandlers.error = cb; return () => {}; },
     transcodeAvailable: async () => !!optsFfmpeg,
     transcodeProbe: async () => { calls.transcodeProbeCalls += 1; return probeResult; },
     transcodeUrl: async (url, headers, ssSec, opts) => {
@@ -2608,4 +2609,86 @@ test('downloads: a finished .mkv without the sidecar still falls back to native 
   await flush();
   assert.equal(fake.calls.transcodeUrlCalls.length, 0, 'no sidecar available — native path');
   assert.match(doc.querySelector('#player-video').src, /^http:\/\/127\.0\.0\.1:1\/local\?/);
+});
+
+/* ─────────────── Regression coverage for the updater deep-review bugs ─────────────── */
+
+test('bug 2: update:error while the download prompt is open re-renders it as a failure with an installer link', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  assert.equal(typeof fake.updateHandlers.available, 'function');
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  assert.equal(typeof fake.updateHandlers.error, 'function', 'renderer subscribed to update:error');
+  fake.updateHandlers.error({ message: 'net::ERR_CONNECTION_RESET' });
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  assert.equal(modal.hidden, false, 'prompt stays open, now showing the failure');
+  assert.match(modal.textContent, /Update failed/);
+  assert.match(modal.textContent, /ERR_CONNECTION_RESET/);
+  const dl = [...modal.querySelectorAll('button')].find((b) => /Download installer/.test(b.textContent));
+  assert.ok(dl, 'installer link offered');
+  dl.click();
+  await flush();
+  assert.ok(fake.calls.openExternalUrls.some((u) => /github\.com/.test(u)), 'opens the releases page');
+});
+
+test('bug 2: update:error with no prompt open surfaces as a toast, not a silent stuck state', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.error; i += 1) await flush();
+  assert.equal(typeof fake.updateHandlers.error, 'function');
+  fake.updateHandlers.error({ message: 'latest.yml missing' });
+  await flush();
+  const toasts = doc.querySelector('#toast-root');
+  assert.match(toasts.textContent, /latest\.yml missing/);
+});
+
+test('bug 4: an update prompt does not destroy an open confirm dialog — it waits, then shows', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  await fake.api.library.upsert({ key: 'fakeprovider:https://example.com/keepme', url: 'https://example.com/keepme', type: 'Movie', title: 'Keep Me', provider: 'fakeprovider', addedAt: Date.now() });
+  window.location.hash = '#/library';
+  await flush();
+  const clear = doc.querySelector('#library-clear');
+  clear.click();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'confirm dialog open');
+  const confirmText = root.textContent;
+  assert.ok(!/Update available/.test(confirmText), 'update prompt not open yet');
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  await flush();
+  assert.equal(root.hidden, false, 'modal still open');
+  assert.equal(root.textContent, confirmText, 'the open confirm dialog is untouched — its promise was not abandoned');
+  // Close the confirm dialog; the queued update prompt must appear
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  await flush();
+  await flush();
+  assert.equal(root.hidden, false, 'queued update prompt shown after the confirm closed');
+  assert.match(root.textContent, /Update available/);
+  assert.match(root.textContent, /1\.0\.99/);
+});
+
+test('bug 7: closing the downloading prompt does not throw out of the modal close path', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const consoleErrors = [];
+  const originalError = console.error;
+  console.error = (...args) => { consoleErrors.push(args.map(String).join(' ')); };
+  try {
+    for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+    fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+    await flush();
+    doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await flush();
+    await flush();
+    assert.equal(doc.querySelector('#modal-root').hidden, true, 'prompt closed on Escape');
+    assert.equal(consoleErrors.filter((m) => /promptSink|ReferenceError|onclose failed/i.test(m)).length, 0, 'no swallowed error from the close path');
+  } finally {
+    console.error = originalError;
+  }
 });

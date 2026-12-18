@@ -239,6 +239,9 @@ function initAutoUpdater() {
         url: `${RELEASES_URL}/tag/${'desktop-v'}${version}`,
       });
     },
+    onUpdateError: (message) => {
+      sendUpdateToRenderer('update:error', { message: String(message || 'unknown error') });
+    },
   });
   return autoUpdaterManager; // null → caller falls back to updateCheck.js
 }
@@ -447,6 +450,14 @@ function registerIpc() {
 
   ipcMain.handle('updates:skip', (_event, version) => {
     try {
+      const manager = initAutoUpdater();
+      if (manager && typeof manager.skipVersion === 'function') {
+        // Cancels the in-flight download for this version and suppresses the
+        // ready prompt + install-on-quit — skipping must mean skipped, not
+        // "ask me again at quit time".
+        manager.skipVersion(version).catch(() => { /* best effort */ });
+        return true;
+      }
       updateCheck.setSkipped(getUserData(), version);
       return true;
     } catch {

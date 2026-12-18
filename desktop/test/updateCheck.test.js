@@ -209,3 +209,72 @@ test('manual check (auto: false) bypasses the throttle and hits the network', as
   assert.equal(calls, 2, 'manual check must not be muted by the throttle');
   assert.equal(manual.status, 'current');
 });
+
+/* ─────────────── Regression coverage for the pagination / stale-baseline bugs ─────────────── */
+
+test('page 2 is fetched when page 1 holds no qualifying desktop release (android-v* crowding)', async () => {
+  const dir = tmpDir();
+  const page1 = Array.from({ length: 30 }, (_, i) => release(`android-v${50 - i}.0.0`));
+  const page2 = [release('desktop-v1.5.0', { assets: ['cinelab.AppImage'] })];
+  const calls = [];
+  const fetchImpl = async (url) => {
+    calls.push(url);
+    if (String(url).includes('page=2')) return okJson(page2, '"etag-p2"');
+    return okJson(page1, '"etag-p1"');
+  };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, now: () => 1_000 });
+  assert.equal(res.status, 'update-available');
+  assert.equal(res.version, '1.5.0');
+  assert.equal(calls.length, 2, 'page 2 was fetched');
+  assert.match(String(calls[1]), /page=2/);
+});
+
+test('a full page 1 with a qualifying desktop release does NOT trigger page 2', async () => {
+  const dir = tmpDir();
+  const page1 = [release('desktop-v9.9.9'), ...Array.from({ length: 29 }, (_, i) => release(`android-v${i}.0.0`))];
+  const calls = [];
+  const fetchImpl = async (url) => { calls.push(url); return okJson(page1); };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, now: () => 1_000 });
+  assert.equal(res.status, 'update-available');
+  assert.equal(calls.length, 1, 'cheap check — no extra page fetched');
+});
+
+test('short page 1 (<30 releases) never fetches page 2', async () => {
+  const dir = tmpDir();
+  const calls = [];
+  const fetchImpl = async (url) => { calls.push(url); return okJson([release('android-v1.0.0')]); };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, now: () => 1_000 });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /No desktop releases/);
+  assert.equal(calls.length, 1);
+});
+
+test('page 2 failure degrades to page-1 results instead of failing the whole check', async () => {
+  const dir = tmpDir();
+  const page1 = Array.from({ length: 30 }, (_, i) => release(`android-v${50 - i}.0.0`));
+  const fetchImpl = async (url) => {
+    if (String(url).includes('page=2')) throw new Error('socket hang up');
+    return okJson(page1, '"etag-p1"');
+  };
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl, now: () => 1_000 });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /No desktop releases/);
+});
+
+test('empty valid listing CLEARS the cached baseline — a later 304 no longer re-reports the stale release', async () => {
+  const dir = tmpDir();
+  const file = path.join(dir, 'update-check.json');
+  // A stale cache from before the desktop releases vanished from the listing
+  fs.writeFileSync(file, JSON.stringify({ etag: '"stale-etag"', lastResult: { version: '9.9.9', url: 'https://example.com/releases/desktop-v9.9.9' } }));
+  // GitHub answers 200 with an empty listing and a NEW etag
+  const res = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl: async () => okJson([], '"fresh-etag"'), now: () => 1_000 });
+  assert.equal(res.status, 'error');
+  assert.match(res.message, /No desktop releases/);
+  const cache = readCache(file);
+  assert.equal(cache.lastResult, null, 'stale baseline cleared');
+  assert.equal(cache.etag, null, 'stale etag cleared — a later check cannot revalidate it');
+  // The next 304 (or a cache carrying no baseline) must NOT surface the stale release
+  const second = await checkForUpdates({ userDataDir: dir, currentVersion: '1.0.0', platform: 'linux', fetchImpl: async () => ({ ok: false, status: 304, headers: { get: () => null } }), now: () => 1_000 + THROTTLE_MS + 1 });
+  assert.equal(second.status, 'unknown');
+  assert.notEqual(second.version, '9.9.9');
+});

@@ -20,6 +20,7 @@ class FakeUpdater {
     this.setFeedURLCalls = [];
     this.checkForUpdatesCalls = 0;
     this.failWith = null; // Error to throw from checkForUpdates
+    this.result = undefined; // override the checkForUpdates() resolution when set
   }
   on(event, cb) {
     (this.handlers[event] = this.handlers[event] || []).push(cb);
@@ -38,6 +39,7 @@ class FakeUpdater {
       this.emit('error', err);
       throw err;
     }
+    if (this.result !== undefined) return this.result;
     return { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: Promise.resolve([]) };
   }
   simulateDownloaded(version = '1.1.0') {
@@ -53,9 +55,10 @@ const fakeWindow = {};
 const AVAILABLE = { status: 'update-available', version: '1.1.0', current: '1.0.10', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' };
 
 function makeUpdater(rest = {}) {
-  const { platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null } = rest;
+  const { platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null, userDataDir = '/tmp/cinelab-test-userdata' } = rest;
   const fake = new FakeUpdater();
   fake.failWith = updaterFails;
+  if ('updaterResult' in rest) fake.result = rest.updaterResult;
   const dialogCalls = [];
   const dialog = dialogResponse === null
     ? null
@@ -65,7 +68,7 @@ function makeUpdater(rest = {}) {
     currentVersion: '1.0.10',
     platform,
     env,
-    userDataDir: '/tmp/cinelab-test-userdata',
+    userDataDir,
     dialog,
     getWindow: () => fakeWindow,
     openExternal: async () => {},
@@ -74,6 +77,8 @@ function makeUpdater(rest = {}) {
     discover: async () => discovery,
     ...(rest.onUpdateReady ? { onUpdateReady: rest.onUpdateReady } : {}),
     ...(rest.onUpdateAvailable ? { onUpdateAvailable: rest.onUpdateAvailable } : {}),
+    ...(rest.onUpdateProgress ? { onUpdateProgress: rest.onUpdateProgress } : {}),
+    ...(rest.onUpdateError ? { onUpdateError: rest.onUpdateError } : {}),
   });
   return { updater, fake, dialogCalls };
 }
@@ -252,4 +257,89 @@ test('auto check failure stays silent (no dialog, no throw)', async () => {
   const res = await updater.check({ auto: true });
   assert.equal(res.status, 'error');
   assert.equal(dialogCalls.length, 0);
+});
+
+/* ─────────────── Regression coverage for the 7 deep-review bugs ─────────────── */
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'cinelab-update-regression-'));
+
+test('bug 3: updater reports no update → not-available (never "downloading"), session cleared', async () => {
+  const { updater } = makeUpdater({ updaterResult: { isUpdateAvailable: false, updateInfo: { version: '1.0.10' } } });
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'not-available');
+  assert.equal(res.url, `${RELEASES_URL}/tag/desktop-v1.1.0`, 'offers the manual installer link for the found tag');
+  assert.equal(res.via, 'auto');
+  assert.equal(updater.getState().available, null, 'no phantom download state left behind');
+});
+
+test('bug 3: updater still reports an update → update-available, session marked downloading', async () => {
+  const { updater } = makeUpdater({ updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: Promise.resolve([]) } });
+  const res = await updater.checkManual();
+  assert.equal(res.status, 'update-available');
+  assert.equal(updater.getState().available.version, '1.1.0');
+});
+
+test('bug 1: skip cancels the in-flight download through the updater’s cancellation token', async () => {
+  let cancelled = false;
+  const token = { cancel() { cancelled = true; } };
+  const pending = new Promise(() => {}); // download never settles within the test
+  const { updater } = makeUpdater({ userDataDir: mkdtemp(), updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: pending, cancellationToken: token } });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'update-available');
+  assert.equal(updater.getState().available.version, '1.1.0');
+  await updater.skipVersion('1.1.0');
+  assert.equal(cancelled, true, 'the in-flight download is cancelled');
+  assert.equal(updater.getState().available, null, 'no phantom download state');
+});
+
+test('bug 1: update-downloaded for a skipped version is ignored — no prompt, no quit-install', async () => {
+  const dir = mkdtemp();
+  const { updater, fake, dialogCalls } = makeUpdater({ userDataDir: dir, dialogResponse: 0 });
+  await updater.skipVersion('1.1.0');
+  fake.simulateDownloaded('1.1.0');
+  await flush();
+  assert.equal(dialogCalls.length, 0, 'ready prompt never shown for a skipped version');
+  assert.equal(fake.quitCalls, 0, 'quit-and-install never happens for a skipped version');
+  assert.equal(fake.autoInstallOnAppQuit, false, 'install-on-quit disarmed');
+  assert.equal(updater.getState().downloaded, null);
+  assert.equal(updater.install(), false, 'nothing installable left for the skipped version');
+});
+
+test('bug 1: skipping one version does not mute the next', async () => {
+  const dir = mkdtemp();
+  const { updater, fake, dialogCalls } = makeUpdater({ userDataDir: dir, dialogResponse: 0 });
+  await updater.skipVersion('1.1.0');
+  fake.simulateDownloaded('1.2.0'); // a NEWER release, not the skipped one
+  await flush();
+  assert.equal(dialogCalls.length, 1, 'ready prompt still fires for an unskipped version');
+  assert.equal(fake.autoInstallOnAppQuit, true, 'install-on-quit re-arms for a later unskipped update');
+});
+
+test('bug 2: updater error event surfaces to onUpdateError and records lastError', async () => {
+  const errors = [];
+  const { updater, fake } = makeUpdater({ onUpdateError: (m) => errors.push(m) });
+  fake.emit('error', new Error('net::ERR_CONNECTION_RESET while downloading'));
+  assert.deepEqual(errors, ['net::ERR_CONNECTION_RESET while downloading']);
+  assert.equal(updater.getState().lastError, 'net::ERR_CONNECTION_RESET while downloading');
+});
+
+test('bug 2: update-cancelled settles the session without an error banner', async () => {
+  const { updater, fake } = makeUpdater();
+  fake.emit('update-available', { version: '1.1.0' });
+  assert.equal(updater.getState().available.version, '1.1.0');
+  fake.emit('update-cancelled', { version: '1.1.0' });
+  assert.equal(updater.getState().available, null);
+  assert.equal(updater.getState().lastError, null);
+});
+
+test('bug 1/2: downloadPromise rejection after a skip stays unobserved — no crash, no unhandled rejection', async () => {
+  const dir = mkdtemp();
+  const laterReject = new Promise((_, reject) => { setImmediate(() => reject(new Error('cancelled'))); });
+  const { updater } = makeUpdater({ userDataDir: dir, updaterResult: { isUpdateAvailable: true, updateInfo: { version: '1.1.0' }, downloadPromise: laterReject } });
+  const res = await updater.check({ auto: true });
+  assert.equal(res.status, 'update-available');
+  await flush(); // would throw on an unhandled rejection in this process
 });

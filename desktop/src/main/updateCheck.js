@@ -4,6 +4,8 @@
  *
  * Source of truth for releases:
  *   GET https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30
+ * (paged up to MAX_PAGES pages deep when page 1 holds no qualifying desktop
+ * release — android-v* releases can occupy the first pages)
  * Only non-draft, non-prerelease releases tagged `desktop-v*` with a platform
  * installer asset qualify (win32→.exe, macOS→.dmg, linux→.AppImage).
  *
@@ -25,6 +27,7 @@ const path = require('path');
 const { compareVersions } = require('./version');
 
 const ENDPOINT = 'https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30';
+const MAX_PAGES = 5; // desktop releases are a small fraction of the repo's releases — page far enough to find them
 const TIMEOUT_MS = 10_000;
 const THROTTLE_MS = 60 * 60 * 1000; // automatic (background) checks only — manual checks always reach the network
 const TAG_PREFIX = 'desktop-v';
@@ -203,9 +206,36 @@ async function checkForUpdates(options = {}) {
     return { status: 'error', message: `GitHub returned an unexpected response — likely rate-limited${detail}` };
   }
 
-  const latest = latestDesktopRelease(releases, platform);
-  advance({ etag: etagHeader || cache.etag, lastResult: latest ? { version: latest.version, url: latest.url } : (cache.lastResult || null) });
-  if (!latest) {
+  let latest = latestDesktopRelease(releases, platform);
+  // Page 1 can be a full page of non-desktop releases with the latest desktop
+  // build sitting on page 2+. Only then — never for cheap checks — keep paging
+  // (no If-None-Match on follow-up pages; a failure there degrades to page 1
+  // results instead of failing the whole check).
+  const plainHeaders = { Accept: 'application/vnd.github+json', 'User-Agent': 'Cinelab-Desktop' };
+  for (let page = 2; !latest && releases.length >= 30 && page <= MAX_PAGES; page += 1) {
+    let pageRes = null;
+    try {
+      pageRes = await fetchImpl(`${ENDPOINT}&page=${page}`, { headers: plainHeaders, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch (err) {
+      console.warn(`[update-check] releases page ${page} unreachable:`, (err && err.message) || err);
+      break;
+    }
+    if (!pageRes || !pageRes.ok) break;
+    let pageReleases = null;
+    try { pageReleases = await pageRes.json(); } catch { pageReleases = null; }
+    if (!Array.isArray(pageReleases) || !pageReleases.length) break;
+    releases = releases.concat(pageReleases);
+    latest = latestDesktopRelease(releases, platform);
+    if (pageReleases.length < 30) break; // last page
+  }
+
+  // A fully-valid listing with no matching desktop release CLEARS the cached
+  // baseline (and its ETag) — otherwise a later 304 would re-evaluate a stale
+  // release that no longer ships an installer.
+  if (latest) {
+    advance({ etag: etagHeader || cache.etag, lastResult: { version: latest.version, url: latest.url } });
+  } else {
+    advance({ etag: null, lastResult: null });
     return { status: 'error', message: 'No desktop releases with an installer for this platform found' };
   }
   return evaluate(latest, currentVersion, skippedVersion, auto);
