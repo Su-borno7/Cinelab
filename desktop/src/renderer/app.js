@@ -183,7 +183,7 @@ function openModal(buildContent, onClose) {
   };
   root.hidden = false;
   function onKey(e) {
-    if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closeModal(); return; }
     if (e.key !== 'Tab') return;
     // Keep keyboard focus inside the dialog until it closes.
     const items = modalFocusableItems(card);
@@ -2018,7 +2018,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.key === 'Escape' && !inField) {
     const root = $('#modal-root');
-    if (root && !root.hidden) closeModal();
+    if (root && !root.hidden) { e.preventDefault(); e.stopImmediatePropagation(); closeModal(); }
     else hideSuggestions();
   }
 });
@@ -3152,6 +3152,8 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   refreshLibraryButton();
   loadSkipSegments();
   pokeHud();
+  // If a fullscreen session outlived the previous player, re-park the dialog/toast roots in it.
+  try { syncOverlayLayers(); } catch { /* noop */ }
 }
 
 /* ═══════════ home filters: provider rows (client-side) + TMDB discover ═══════════ */
@@ -4140,6 +4142,8 @@ async function teardownPlayerMedia() {
 }
 
 async function closePlayer() {
+  // The overlay is about to stop rendering; the dialog/toast roots must not be trapped inside it.
+  try { setOverlayLayersParked(false); } catch { /* fullscreenchange will move them back */ }
   if ($('#player-overlay').hidden && !pipActiveNow()) return;
   clearStallWatchdog();
   setPlayerLoading(false);
@@ -4202,7 +4206,32 @@ $('#player-back').addEventListener('click', closePlayer);
 $('#pc-fullscreen').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else overlay.requestFullscreen?.();
+  syncOverlayLayers();
 });
+/* Fullscreen puts #player-overlay in the browser top layer — body-level fixed chrome would
+   render UNDER it regardless of z-index, so update prompts, subtitle dialogs and toasts
+   would be invisible (and an invisible modal would own the keyboard). While fullscreen is
+   active the shared toast/modal roots are parked inside the overlay; they travel back to
+   the body when fullscreen ends. Entering/exiting via Esc or F11 lands in fullscreenchange. */
+const toastRootEl = $('#toast-root');
+const modalRootEl = $('#modal-root');
+let overlayLayersInside = false;
+function setOverlayLayersParked(parked) {
+  const el = $('#player-overlay');
+  if (parked === overlayLayersInside || !toastRootEl || !modalRootEl || !el) return;
+  if (parked) {
+    el.appendChild(toastRootEl);
+    el.appendChild(modalRootEl);
+  } else {
+    document.body.appendChild(toastRootEl);
+    document.body.appendChild(modalRootEl);
+  }
+  overlayLayersInside = parked;
+}
+function syncOverlayLayers() {
+  setOverlayLayersParked(document.fullscreenElement === $('#player-overlay'));
+}
+document.addEventListener('fullscreenchange', syncOverlayLayers);
 /* Picture in picture — keep the episode playing while browsing.
    Primary path is Document Picture-in-Picture (Chromium 116+, Electron ≥ 31): we own the
    DOM of the always-on-top window, so the timeline slider is wired to the same seek

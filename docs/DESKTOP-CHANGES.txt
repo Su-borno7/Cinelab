@@ -1,7 +1,56 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.45)
-  Branch history desktop-only, from the JVM bridge to the 1.0.45 release prep (2026-12-19)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.46)
+  Branch history desktop-only, from the JVM bridge to the 1.0.46 release prep (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.46 — Fullscreen playback chrome: update prompts, subtitle dialogs, toasts and the download quality picker now render during fullscreen (Dec 19, 2026)
+Branch: arena/7ffc56f6-skystream · 503/503 tests green at release (npm test) · released as desktop-v1.0.46
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Review passes over the shipped 1.0.45 (commit 96a2d4d) reported 6 findings in total, all one
+    root class: a fullscreened #player-overlay occupies the browser top layer, so the body-level
+    fixed chrome (#modal-root, #toast-root — siblings placed after <main>) rendered UNDER it
+    regardless of z-index (70/80 vs 60). 5 findings came in the initial pass, the 6th (the
+    download quality picker) in a follow-up report citing the same cause. The reviewers did NOT
+    reproduce these, and neither were they reproduced in this harness — each is confirmed against
+    the code. No packaged app was involved.
+    Shipped from this branch; the tag desktop-v1.0.46 triggers release-desktop.yml.
+
+[!] Finding 1 (High) — the restart-update prompt was invisible/unusable during fullscreen playback.
+    openModal() surfaces #modal-root, a body child outside the fullscreen element → below the top layer.
+[!] Finding 2 (Medium) — the update-available and update-failed prompts share the same root — likewise hidden.
+[!] Finding 3 (Medium) — subtitle "From URL" / "Search OpenSubtitles" dialogs opened from the
+    player's Sources & subtitles panel rendered outside the fullscreen player.
+[!] Finding 4 (Medium) — toasts (seek failures, subtitle-load errors, background-update failures)
+    rendered outside fullscreen and could expire unseen.
+[!] Finding 5 (Medium) — an open-but-invisible modal blocked the player keyboard shortcuts
+    (…'f', 'n', ' ', …) with no visible indication of why.
+[!] Finding 6 (Medium) — the player 'Choose quality' download prompt (multiple direct variants of
+    the playing title, desktop/src/renderer/app.js pickDownloadLink → openModal) likewise opened
+    hidden behind the fullscreen video, so the quality choices were not visible/selectable. Same
+    root cause; fixed by the same parked-roots change.
+[!] Fix (single root cause) — while #player-overlay is the fullscreen element, the shared
+    #toast-root and #modal-root are parked inside the overlay (which is in the top layer); on
+    fullscreenchange they travel back to <body> (also forced on closePlayer(), and re-parks on
+    openPlayer()). Every dialog/toast surface — restart/update prompts, subtitle dialogs, the
+    command palette, toasts — renders and stays interactive during fullscreen, and blocks the
+    player keyboard only while visibly open (by design).
+[!] Keyboard-ordering fix (same class, found while regression-testing) — one Escape press closed
+    BOTH the dialog and the player: the global Escape branch ran before the playback shortcut
+    handler and mutated #modal-root.hidden; the playback handler then read the post-close state and
+    fell through to closePlayer(). Both Escape paths now claim the event (preventDefault +
+    stopImmediatePropagation) when a modal closes; the player stays open.
+[i] Test evidence: 5 new regression tests in the renderer harness — the update-ready prompt parks
+    inside the overlay and both roots return to <body> on fullscreen exit; the From-URL dialog opens
+    inside the overlay; a subtitle-load failure toast renders inside the overlay; an open modal owns
+    the keyboard ('n' is ignored), Escape closes only the dialog, and 'n' then advances the episode;
+    the Choose-quality download picker opens inside the overlay listing all variants best-first, and
+    picking 720p queues exactly that URL (the progress dialog then renders inside the overlay too).
+    Suite 498 → 503/503 green (npm test). No packaged app, real update download, real subtitle
+    service or real fullscreen session was involved — packaged behavior remains UNVERIFIED; jsdom has
+    no real top layer, so the tests assert DOM placement and event ordering, not pixels.
+[i] Scope: fullscreen playback only — windowed playback behavior is unchanged (the roots live on
+    <body> except while fullscreen is active). The 1.0.45-noted "previous episode's subtitle on the
+    next episode" report remains undiagnosed and is NOT claimed fixed by this batch.
 
 DESKTOP 1.0.45 — Post-release review of desktop-v1.0.44 (fd659c1): 4 issues fixed (Dec 19, 2026)
 Branch: arena/7ffc56f6-skystream · 498/498 tests green at release (npm test) · released as desktop-v1.0.45

@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -196,7 +196,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
         calls.lastEpisode = episode;
         return {
           provider,
-          links: [
+          links: links || [
             {
               source: 'TestHost', name: 'Test 720p', url: linkUrl || 'https://cdn.example.com/video.m3u8',
               referer: null, quality: 720, headers: {}, type: 'M3U8',
@@ -303,7 +303,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       const jobs = [];
       return {
         list: async () => jobs.map((j) => ({ ...j })),
-        enqueue: async (job) => { jobs.push({ id: 'dl-1', status: 'downloading', name: job.name || 'd', url: job.url, progress: 0.4, receivedBytes: 400000000, totalBytes: 1000000000, filePath: '/tmp/dl.bin' }); return { id: 'dl-1' }; },
+        enqueue: async (job) => { const rec = { id: 'dl-' + (jobs.length + 1), status: 'downloading', name: job.name || 'd', url: job.url, progress: 0.4, receivedBytes: 400000000, totalBytes: 1000000000, filePath: '/tmp/dl.bin' }; jobs.push(rec); return { id: rec.id }; },
         cancel: async (id) => { const j = jobs.find((x) => x.id === id); if (j) j.status = 'cancelled'; return { ok: true }; },
         remove: async () => ({ ok: true }),
         retry: async () => ({ ok: true }),
@@ -2402,6 +2402,143 @@ test('subtitles: provider-sub attach on ep 1, episode-grid switch to ep 2, nothi
   for (let i = 0; i < 6; i += 1) await flush();
   const src2 = doc.querySelector('#player-video track')?.src;
   assert.equal(src2, src1, 'provider serves the SAME subtitle URL for every episode — same file attaches to ep2');
+});
+
+function setFakeFullscreen(window, on) {
+  const doc = window.document;
+  Object.defineProperty(doc, 'fullscreenElement', {
+    configurable: true,
+    get: () => (on ? doc.querySelector('#player-overlay') : null),
+  });
+  doc.dispatchEvent(new window.Event('fullscreenchange'));
+}
+
+test('fullscreen: update-ready prompt renders INSIDE the overlay top layer; roots return on exit', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const overlay = doc.querySelector('#player-overlay');
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  setFakeFullscreen(window, true);
+  fake.updateHandlers.ready({ version: '1.0.99', url: 'https://example.com/release', canSelfUpdate: true, current: '1.0.0-test' });
+  for (let i = 0; i < 6; i += 1) await flush();
+  const modalRoot = doc.querySelector('#modal-root');
+  assert.equal(modalRoot.hidden, false, 'update prompt opened');
+  assert.equal(modalRoot.parentElement, overlay, 'modal root is parked inside the fullscreen overlay (top layer)');
+  assert.equal(doc.querySelector('#toast-root').parentElement, overlay, 'toast root travels with the overlay too');
+  setFakeFullscreen(window, false);
+  assert.equal(modalRoot.parentElement, doc.body, 'modal root returns to the body in windowed mode');
+  assert.equal(doc.querySelector('#toast-root').parentElement, doc.body, 'toast root returns to the body too');
+});
+
+test('fullscreen: subtitle From URL dialog opens inside the overlay (not hidden behind the top layer)', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  const overlay = doc.querySelector('#player-overlay');
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  setFakeFullscreen(window, true);
+  const urlBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From URL/.test(b.textContent));
+  urlBtn.click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const modalRoot = doc.querySelector('#modal-root');
+  assert.equal(modalRoot.hidden, false, 'the URL dialog is visible');
+  assert.equal(modalRoot.parentElement, overlay, 'the dialog is inside the fullscreen overlay');
+  assert.ok(doc.querySelector('#modal-card input'), 'the URL input is present in the dialog');
+});
+
+test('fullscreen: subtitle failure toast renders inside the overlay with the player', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const overlay = doc.querySelector('#player-overlay');
+  fake.api.subtitlePickFile = async () => ({ name: 'Sub.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHi\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  setFakeFullscreen(window, true);
+  const track = doc.querySelector('#player-video track');
+  track.dispatchEvent(new window.Event('error'));
+  const toastRoot = doc.querySelector('#toast-root');
+  assert.equal(toastRoot.parentElement, overlay, 'toast root is inside the fullscreen overlay');
+  assert.match($toastRootText(doc), /Couldn’t load that subtitle/, 'the failure toast is readable during fullscreen');
+});
+
+test('fullscreen: an open modal owns the keyboard; closing it restores episode shortcuts', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  doc.querySelectorAll('.episode-btn')[0].click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  setFakeFullscreen(window, true);
+  const urlBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From URL/.test(b.textContent));
+  urlBtn.click();
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, false, 'dialog open');
+  assert.equal(fake.calls.lastEpisode, '1', 'episode 1 is playing');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(fake.calls.lastEpisode, '1', 'the open dialog owns the keyboard — n is ignored');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  for (let i = 0; i < 4; i += 1) await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'Escape closed the dialog');
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'the player stays open when its dialog closes');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(fake.calls.lastEpisode, '2', 'after the dialog closes, the n shortcut advances episodes');
+});
+
+test('fullscreen: Choose quality from the player renders inside the overlay and a pick queues that quality', async () => {
+  const { window, fake } = await boot({
+    ffmpeg: true,
+    links: [
+      { source: 'TestHost', name: '1080p HD', url: 'https://cdn.example.com/movie-1080p.mp4', referer: null, quality: 1080, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+      { source: 'TestHost', name: '720p', url: 'https://cdn.example.com/movie-720p.mp4', referer: null, quality: 720, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+      { source: 'TestHost', name: '480p', url: 'https://cdn.example.com/movie-480p.mp4', referer: null, quality: 480, headers: {}, type: 'MP4', isM3u8: false, isDash: false, audioTracks: [] },
+    ],
+  });
+  const doc = window.document;
+  const overlay = doc.querySelector('#player-overlay');
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  setFakeFullscreen(window, true);
+  doc.querySelector('#pc-download').click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  const modalRoot = doc.querySelector('#modal-root');
+  assert.equal(modalRoot.hidden, false, 'the Choose quality dialog is visible');
+  assert.equal(modalRoot.parentElement, overlay, 'the dialog is parked inside the fullscreen overlay (top layer)');
+  assert.match(doc.querySelector('#modal-card').textContent, /Choose quality/);
+  const rows = [...doc.querySelectorAll('#modal-card .source-picker-row')];
+  assert.equal(rows.length, 3, 'all direct quality variants are listed, best first');
+  assert.match(rows[0].textContent, /1080p/);
+  const row720 = rows.find((r) => /720p/.test(r.textContent));
+  row720.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  const jobs = fake.api.downloads.__getJobs;
+  assert.equal(jobs.length, 1, 'the picked quality is queued');
+  assert.equal(jobs[0].url, 'https://cdn.example.com/movie-720p.mp4');
+  assert.equal(doc.querySelector('#modal-root').hidden, false, 'download progress dialog shows inside the overlay');
+  assert.equal(doc.querySelector('#modal-root').parentElement, overlay);
 });
 
 test('launch auto-update: extensions that updated raise a modal naming them', async () => {
