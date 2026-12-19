@@ -3509,16 +3509,8 @@ async function switchPlayerProvider(target) {
       const ep = want
         ? (flat.find((e) => (e.season ?? 1) === (want.season ?? 1) && (e.episode ?? 0) === (want.episode ?? 0)) || flat[0])
         : flat[0];
-      // The provider may not carry the same episode and silently falls back to its
-      // first one — reattaching the outgoing episode's subtitle to a DIFFERENT
-      // episode is how unmatched cues reappear. Only keep the selection when the
-      // episode is genuinely the same; otherwise start subtitle-free like openPlayer.
-      const sameEpisode = want && (ep.season ?? 1) === (want.season ?? 1) && (ep.episode ?? 0) === (want.episode ?? 0);
-      if (!sameEpisode && player.activeSubtitle) {
-        player.activeSubtitle = null;
-        player.subtitleOffsetSec = 0;
-        renderSubtitleTiming(); // hoisted — hides the nudge row with the dropped selection
-      }
+      // The subtitle selection (if any) is dropped only AFTER the replacement stream
+      // resolves — a failed switch must leave the current episode and its subtitle untouched.
       const res = await api.bridge.loadLinks(target.apiName, ep.data, ep.episode != null ? String(ep.episode) : null);
       links = (res && res.links) || [];
       subtitles = (res && res.subtitles) || [];
@@ -3537,6 +3529,16 @@ async function switchPlayerProvider(target) {
       progressKey = `${target.apiName}:${target.url}`;
     }
     if (!links.length) throw new Error('No playable links on that source');
+    // Links are confirmed — the switch will proceed. If the provider fell back to a
+    // different episode, drop the outgoing subtitle HERE (not before resolution), so a
+    // failed switch never strands the current episode's selection.
+    if (episode && player.episode && (episode.season ?? 1) === (player.episode.season ?? 1) && (episode.episode ?? 0) === (player.episode.episode ?? 0)) {
+      // same episode — keep the selection
+    } else if (episode && player.activeSubtitle) {
+      player.activeSubtitle = null;
+      player.subtitleOffsetSec = 0;
+      renderSubtitleTiming(); // hoisted — hides the nudge row with the dropped selection
+    }
     if (player.hls) { player.hls.destroy(); player.hls = null; }
     if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
     player.provider = target.apiName;

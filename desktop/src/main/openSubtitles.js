@@ -43,13 +43,14 @@ function friendlyHttpError(status, apiMessage) {
 }
 
 /** Seasons explicitly named in a filename (S02, 2x03, "season 2") — used to reject
- *  episode-only evidence when the file belongs to a DIFFERENT season. */
+ *  episode-only evidence when the file belongs to a DIFFERENT season. The NxMM arm
+ *  caps the season at 2 digits so resolution tags (1920x1080, 1280x720) never count. */
 function fileNameSeasons(n) {
   const out = [];
   const t = String(n || '').toLowerCase();
   const push = (v) => { const x = Number(v); if (Number.isFinite(x) && x > 0 && !out.includes(x)) out.push(x); };
   for (const m of t.matchAll(/s0*(\d{1,4})(?!\d)/g)) push(m[1]);
-  for (const m of t.matchAll(/(\d{1,4})x0*\d{1,4}(?!\d)/g)) push(m[1]);
+  for (const m of t.matchAll(/(?:^|[^\d])(\d{1,2})x0*\d{1,4}(?!\d)/g)) push(m[1]); // 1x03 / 12x07 only — 1920x1080: no 1–2-digit season preceded by a non-digit
   for (const m of t.matchAll(/season[ ._-]*0*(\d{1,4})(?!\d)/g)) push(m[1]);
   return out;
 }
@@ -98,6 +99,7 @@ function pickSubtitleFile(files, { season, episode } = {}) {
   const withId = list.filter((f) => f && f.file_id);
   if (!withId.length) return list[0] || null; // nothing downloadable — caller skips
   const e = asPositiveInt(episode);
+  const s = asPositiveInt(season);
   if (!e) return withId[0]; // unscoped search (movie) — first downloadable file
   let best = null;
   let bestScore = 0;
@@ -106,7 +108,14 @@ function pickSubtitleFile(files, { season, episode } = {}) {
     if (score > bestScore) { bestScore = score; best = f; }
   }
   if (bestScore > 0) return best;
-  return withId.length === 1 ? withId[0] : null;
+  if (withId.length === 1) {
+    // Lone unverifiable file stays (the server already scoped it) — but a lone file
+    // whose name PROVES the wrong season is not a fallback, it's a mismatch.
+    const seasons = fileNameSeasons(withId[0].file_name);
+    if (s && seasons.length && !seasons.includes(s)) return null;
+    return withId[0];
+  }
+  return null;
 }
 
 async function apiFetch(url, { fetchImpl, timeoutMs, ...init } = {}) {

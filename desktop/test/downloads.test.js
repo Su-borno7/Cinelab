@@ -1077,3 +1077,45 @@ test('removing an active job and re-enqueueing the same name does not let the ol
     restore();
   }
 });
+
+test('cancel followed immediately by retry does not run the same job twice concurrently', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'downloads');
+  const stateFile = path.join(dir, 'downloads.json');
+  let bodyCalls = 0;
+  let slowController = null;
+  const restore = stubFetch(async (url, opts = {}) => {
+    const range = opts && opts.headers && opts.headers.Range;
+    if (range === 'bytes=0-0') return new Response('not-range-capable', { status: 200 });
+    bodyCalls += 1;
+    if (bodyCalls === 1) {
+      const stream = new ReadableStream({
+        start(controller) {
+          slowController = controller;
+          controller.enqueue(Buffer.from('PART-1'));
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-length': '999999' } });
+    }
+    return streamResponse(['PART-2'], { contentLength: 6 });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, onUpdate: () => {}, stateFile });
+    const job = dm.enqueue({ name: 'movie', url: 'https://cdn.example.com/movie.mp4' });
+    await waitFor(() => bodyCalls === 1 && fs.existsSync(`${job.filePath}.part`));
+    dm.cancel(job.id);
+    // Retry immediately — before the cancelled run has finished unwinding.
+    const retry = dm.retry(job.id);
+    assert.equal(retry.ok, true, 'retry is accepted');
+    assert.equal(retry.deferred, true, 'retry is deferred while the cancelled run unwinds');
+    assert.equal(bodyCalls, 1, 'no second execution starts until the unwind is over');
+    slowController.error(new Error('cancelled'));
+    await waitFor(() => job.status === 'done' || job.status === 'error');
+    assert.equal(bodyCalls, 2, 'exactly one retry execution ran, after the unwind');
+    assert.equal(job.status, 'done', 'the deferred retry completed the download');
+    assert.equal(fs.readFileSync(job.filePath, 'utf8'), 'PART-2');
+    dm.flush();
+  } finally {
+    restore();
+  }
+});

@@ -1,7 +1,47 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.44)
-  Branch history desktop-only, from the JVM bridge to the 1.0.44 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.45)
+  Branch history desktop-only, from the JVM bridge to the 1.0.45 release prep (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.45 — Post-release review of desktop-v1.0.44 (fd659c1): 4 issues fixed (Dec 19, 2026)
+Branch: arena/7ffc56f6-skystream · 498/498 tests green at release (npm test) · released as desktop-v1.0.45
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] A further review pass over the shipped 1.0.44 (commit fd659c1) reported 4 issues — 1 High,
+    2 Medium, 1 Low — each confirmed against the code and covered by a new regression test.
+    Issue 2 was reproduced by the reviewer in the filename-scoring function, issue 1 in the
+    file-selection function, issue 3 with a simulated delayed download. No packaged app, real
+    download or real subtitle service was involved — packaged behavior remains UNVERIFIED, and
+    the reviewer's exact cause of the previous-video subtitle report similarly remains unconfirmed. Shipped from
+    this branch; the tag desktop-v1.0.45 triggers release-desktop.yml.
+
+[!] Issue 1 (Medium) — The season-conflict fix could be bypassed by the lone-file fallback:
+    a result containing only "Show S02 E03.srt" for a season-1 request was rejected by scoring
+    yet returned by the fallback anyway. pickSubtitleFile() now refuses the lone file when its
+    name explicitly names a DIFFERENT season (lone unverifiable files are still served).
+[!] Issue 2 (Medium) — "1920x1080" read as season 1920: the NxMM season arm accepted any width,
+    so "Show.1920x1080.E03.srt" was rejected for a season-1 search. The arm now requires a 1–2
+    digit season part preceded by a start/non-digit boundary (1x03, 12x07) — resolution widths
+    (≥3 digits) and mid-number matches ("20x1080") no longer count as seasons.
+[!] Issue 3 (High) — Cancel followed immediately by Retry ran the same job twice: cancel flips
+    status before the first run unwinds; retry saw "cancelled" and re-queued while the original
+    execution still shared the job object and .part staging file. Downloads now track inFlight in
+    _pump across the run; retry() defers (pendingRetry, applied when the unwind's finally runs)
+    instead of starting a concurrent execution. inFlight/pendingRetry are stripped from the
+    persisted registry. Verified with a delayed-download simulation: retry issued mid-unwind
+    defers, then completes the download exactly once.
+[!] Issue 4 (Low) — A failed provider switch could strand the current episode's subtitle
+    selection: the selection was dropped before link resolution, so a failed switch left the old
+    player running with the subtitle effectively lost (no selection to re-attach on later
+    restarts/seeks). The drop now happens only after links are confirmed (alongside the stream
+    swap), so a failed switch keeps the episode, its subtitle and a working timing row.
+[i] Test evidence: 6 new tests (2 openSubtitles — lone wrong-season file fallback; resolution-vs-
+    season scoring; 1 downloads — cancel+retry single-execution; 3 renderer — failed switch keeps
+    the selection and the timing nudge re-attaches; next-episode shortcut drops the previous
+    subtitle; provider-sub ep-1 → episode-grid ep-2 leaves zero tracks and re-attaches only on an
+    explicit re-click). Suite 492 → 498/498 green. Note: the owner's reported "previous episode's
+    subtitle on the next episode" symptom could NOT be reproduced or ruled out in this harness —
+    1.0.45 does NOT claim to fix it; a provider-side file mapping is the leading suspect pending
+    the owner's diagnostic.
 
 DESKTOP 1.0.44 — Post-release review of desktop-v1.0.43 (5c03fb3): 6 issues fixed (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 492/492 tests green at release (npm test) · released as desktop-v1.0.44

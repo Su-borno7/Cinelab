@@ -222,3 +222,29 @@ test('a multi-file pack offering only another season yields no file instead of t
   ];
   assert.equal(pick(mixed, { season: 1, episode: 3 }).file_id, 22, 'the matching season’s file wins');
 });
+
+test('a lone wrong-season file does not fall back into a different-season search', () => {
+  const { pickSubtitleFile } = require('../src/main/openSubtitles.js');
+  // Reproduced shape: only “Show S02 E03.srt” in the result, season 1 requested.
+  const files = [{ file_id: 99, file_name: 'Show.S02E03.en.srt' }];
+  assert.equal(pickSubtitleFile(files, { season: 1, episode: 3 }), null,
+    'the lone-file fallback must not resurrect a file whose name proves the wrong season');
+  // Same pack while the seasons do agree stays available.
+  const ok = [{ file_id: 98, file_name: 'Show.S01E03.en.srt' }];
+  assert.equal(pickSubtitleFile(ok, { season: 1, episode: 3 }).file_id, 98);
+  // A lone unverifiable file is still served (the server already scoped it).
+  const unknown = [{ file_id: 97, file_name: 'random-release.srt' }];
+  assert.equal(pickSubtitleFile(unknown, { season: 1, episode: 3 }).file_id, 97);
+});
+
+test('a resolution tag is not a season (Show.1920x1080.E03.srt)', () => {
+  const { scoreEpisodeFileName, fileNameSeasons } = require('../src/main/openSubtitles.js');
+  assert.deepEqual(fileNameSeasons('show.1920x1080.e03.srt'), [], '1080p must not read as a season');
+  assert.deepEqual(fileNameSeasons('show.1280x720.e03.srt'), []);
+  assert.deepEqual(fileNameSeasons('show.1x03.srt'), [1]);
+  assert.deepEqual(fileNameSeasons('show.12x07.srt'), [12]);
+  assert.equal(scoreEpisodeFileName('Show.1920x1080.E03.srt', 1, 3), 1, 'weak episode evidence still counts');
+  // An explicit, incompatible season tag is still rejected outright.
+  assert.equal(scoreEpisodeFileName('Show.1920x1080.S02E03.srt', 1, 3), 0, 'an explicit season tag still rejects, resolution or not');
+  assert.equal(scoreEpisodeFileName('Show.1920x1080.S02E03.srt', 2, 3), 2, '…and still scores strong for season 2');
+});

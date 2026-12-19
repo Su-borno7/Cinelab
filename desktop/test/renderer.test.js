@@ -2287,6 +2287,123 @@ test('subtitles: switching providers onto a provider without this episode drops 
   fake.api.bridge.load = origLoad;
 });
 
+test('subtitles: a failed provider switch keeps the current episode’s selection (timing still applies)', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true });
+  const doc = window.document;
+  const seriesLoad2 = {
+    name: 'Test Series', url: 'https://example.com/series-2', type: 'TvSeries',
+    posterUrl: null, year: 2023, kind: 'tvseries',
+    episodes: {
+      None: [{ data: 'ep-2-data', name: 'Second', season: 1, episode: 2 }],
+    },
+  };
+  const origLoad = fake.api.bridge.load;
+  fake.api.bridge.load = async (provider, url) => (provider === 'fakeprovider2' ? seriesLoad2 : origLoad(provider, url));
+  const origLoadLinks = fake.api.bridge.loadLinks;
+  fake.api.bridge.loadLinks = async (provider, data, episode) => {
+    if (provider === 'fakeprovider2') return { links: [], subtitles: [] }; // replacement stream unresolvable
+    return origLoadLinks(provider, data, episode);
+  };
+  fake.api.subtitlePickFile = async () => ({ name: 'Pilot.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHello\n' });
+  const origSearch = fake.api.bridge.search;
+  fake.api.bridge.search = async (query, provider) => ({
+    provider, query, page: 1, hasNext: false,
+    items: [{ name: 'Test Series', url: provider === 'fakeprovider2' ? 'https://example.com/series-2' : 'https://example.com/series-1', type: 'TvSeries', posterUrl: null, year: 2023 }],
+  });
+  const blobs = [];
+  const origCreate = window.URL.createObjectURL.bind(window.URL);
+  window.URL.createObjectURL = (blob) => { blobs.push(blob); return origCreate(blob); };
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'test series';
+  doc.querySelector('#search-go').click();
+  await flush();
+  doc.querySelector('#search-results .poster-card').click();
+  await flush();
+  doc.querySelectorAll('.episode-btn')[0].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'subtitle attached on episode 1');
+  assert.equal(blobs.length, 1, 'attach produced one blob');
+  const sibling = [...doc.querySelectorAll('#player-providers-list .source-item')].find((b) => !b.disabled);
+  sibling.click(); // sibling lacks ep 1 → falls back to ep 2 → but link resolution fails → switch aborts
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(doc.querySelectorAll('#player-video track').length, 1, 'the still-playing episode keeps its track');
+  const row = doc.querySelector('#player-sub-timing');
+  assert.ok(row && !row.hidden, 'the timing row is still offered after the failed switch');
+  const plusOne = [...row.querySelectorAll('.sub-timing-btn')].find((b) => b.dataset.delta === '1');
+  plusOne.click(); // selection intact ⇒ re-attach with +1.0s cue shift
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(blobs.length, 2, 'the failed switch left the selection usable — the nudge re-attached');
+  assert.match(await blobs[1].text(), /00:00:02\.000 --> 00:00:05\.000/, 'cues moved by the requested +1.0s');
+  fake.api.bridge.search = origSearch;
+  fake.api.bridge.load = origLoad;
+  fake.api.bridge.loadLinks = origLoadLinks;
+});
+
+test('subtitles: autoplay/keyboard next episode drops the previous episode’s subtitle', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  fake.api.subtitlePickFile = async () => ({ name: 'Pilot.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHello\n' });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  doc.querySelectorAll('.episode-btn')[0].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'subtitle attached on episode 1');
+  // 'n' shortcut → playNextEpisode → playEpisode → startPlayback → openPlayer (same path as autoplay-ended and the Next Episode button)
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(fake.calls.lastEpisode, '2', 'episode 2 resolution requested via the next-episode shortcut');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'episode 2 must not inherit episode 1’s subtitle');
+});
+
+test('subtitles: provider-sub attach on ep 1, episode-grid switch to ep 2, nothing re-attaches by itself', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  const epButtons = doc.querySelectorAll('.episode-btn');
+  epButtons[0].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  let enBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === 'en';
+  });
+  assert.ok(enBtn, 'provider subtitle row exists');
+  enBtn.click(); // attach ep1's provider sub (fast path: direct URL track)
+  for (let i = 0; i < 6; i += 1) await flush();
+  const src1 = doc.querySelector('#player-video track')?.src;
+  assert.ok(src1 && src1.includes(encodeURIComponent('https://cdn.example.com/subs.vtt')), 'ep1 sub is a direct URL track');
+  // Switch via the episode grid (the owner's exact repro path).
+  doc.querySelector('#player-panel-toggle').click(); // close panel (grid is behind overlay)
+  await flush();
+  [...doc.querySelectorAll('.episode-btn')][1].click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'ep2 starts with NO subtitle — nothing re-attached by itself');
+  // The owner re-selects “en” on ep2: the provider serves the same URL, so the same file is used.
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  enBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === 'en';
+  });
+  enBtn.click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const src2 = doc.querySelector('#player-video track')?.src;
+  assert.equal(src2, src1, 'provider serves the SAME subtitle URL for every episode — same file attaches to ep2');
+});
+
 test('launch auto-update: extensions that updated raise a modal naming them', async () => {
   const { window } = await boot({
     checkUpdatesOnLaunch: true,

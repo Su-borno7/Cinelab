@@ -220,7 +220,7 @@ class DownloadManager {
       this._saveTimer = null;
       try {
         const jobs = [...this.jobs.values()]
-          .map(({ controller, fileRef, cancelled, powerInterrupted, child, pathToken, ...rest }) => rest)
+          .map(({ controller, fileRef, cancelled, powerInterrupted, child, pathToken, inFlight, pendingRetry, ...rest }) => rest)
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, MAX_PERSISTED_JOBS);
         fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
@@ -343,6 +343,13 @@ class DownloadManager {
     const job = this.jobs.get(id);
     if (!job) return { ok: false, error: 'Unknown download' };
     if (job.status === 'downloading' || job.status === 'queued') return { ok: false, error: 'Already running' };
+    if (job.inFlight) {
+      // Cancel flips the status immediately while the previous run is still
+      // unwinding its .part and write stream. Starting now would share the staging
+      // file between two executions — queue the retry for when the unwind ends.
+      job.pendingRetry = true;
+      return { ok: true, deferred: true };
+    }
     if (job.status === 'done') return { ok: false, error: 'Already downloaded' };
     // A finished file for this job is replaced; the .part staging file and the
     // segmented resume state are PRESERVED on purpose — that is what lets a retry
@@ -385,6 +392,7 @@ class DownloadManager {
     if (!next) return;
     this.active += 1;
     next.status = 'downloading';
+    next.inFlight = true;
     this._emit(next);
     try {
       await this._run(next);
@@ -417,6 +425,13 @@ class DownloadManager {
       this._save({ flush: true });
     } finally {
       this.active -= 1;
+      next.inFlight = false;
+      if (next.pendingRetry && this.jobs.has(next.id)) {
+        next.pendingRetry = false;
+        this.retry(next.id); // the unwind is over — safe to start the retry now
+      } else if (next.pendingRetry) {
+        next.pendingRetry = false;
+      }
       this._pump();
     }
   }
