@@ -2158,6 +2158,135 @@ test('subtitles: timing nudge delays and advances cues with reset', async () => 
   assert.equal(doc.querySelectorAll('#player-video track').length, 1);
 });
 
+test('ASS: the [Events] Format wins over the Styles one, whatever the field order', async () => {
+  const { window } = await boot();
+  const { assToVtt } = window.CinelabSubtitle;
+  const ass = [
+    '[Script Info]',
+    'Title: demo',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Italic',
+    'Style: Default,Arial,20,&H00FFFFFF,0,0',
+    '',
+    '[Events]',
+    'Format: Text, Layer, Start, End, Style', // events fields DELIBERATELY reordered vs the styles one
+    'Dialogue: Hello world,0,0:00:01.00,0:00:04.50,Default',
+    'Dialogue: Second line,0,0:00:06.00,0:00:08.00,Default',
+    '',
+  ].join('\n');
+  const vtt = assToVtt(ass);
+  assert.ok(vtt, 'cues are produced from the [Events] Format');
+  assert.match(vtt, /00:00:01\.000 --> 00:00:04\.500/);
+  assert.match(vtt, /Hello world/);
+  assert.match(vtt, /00:00:06\.000 --> 00:00:08\.000/);
+  assert.match(vtt, /Second line/);
+  // No [Events] Format at all: the styles Format must NOT be used for events — falls back to classic ASS order.
+  const legacy = '[Script Info]\nTitle: x\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\nDialogue: 0,0:00:02.00,0:00:05.25,Default,,0,0,0,,Legacy fallback line\n';
+  const vtt2 = assToVtt(legacy);
+  assert.ok(vtt2, 'legacy File without an events Format still yields cues (default ASS order)');
+  assert.match(vtt2, /00:00:02\.000 --> 00:00:05\.250/);
+  assert.match(vtt2, /Legacy fallback line/);
+});
+
+test('subtitles: overlapping re-attaches apply the newest offset, not the slowest finisher', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  const vtt = 'WEBVTT\n\n00:00:05.000 --> 00:00:08.000\nLine\n';
+  let fetchCalls = 0;
+  let releaseSlow;
+  const slowGate = new Promise((resolve) => { releaseSlow = resolve; });
+  const blobs = [];
+  const origCreate = window.URL.createObjectURL.bind(window.URL);
+  window.URL.createObjectURL = (blob) => { blobs.push(blob); return origCreate(blob); };
+  window.fetch = async () => {
+    fetchCalls += 1;
+    const call = fetchCalls;
+    if (call === 1) {
+      // gen-1 (+0.1s) finishes LAST — without the generation guard its stale cues would win
+      await slowGate;
+      return { ok: true, body: null, text: async () => vtt };
+    }
+    return { ok: true, body: null, text: async () => vtt };
+  };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const enBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => {
+    const s = b.querySelector('strong');
+    return s && s.textContent.trim() === 'en';
+  });
+  enBtn.click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  const row = doc.querySelector('#player-sub-timing');
+  const btn = (delta) => [...row.querySelectorAll('.sub-timing-btn')].find((b) => b.dataset.delta === String(delta));
+  btn('0.1').click(); // gen 1 — its fetch is gated
+  btn('1').click();   // gen 2 — completes first with +1.1s
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(blobs.length, 1, 'the fast re-attach already produced its shifted blob');
+  const earlyText = await blobs[0].text();
+  assert.match(earlyText, /00:00:06\.100 --> 00:00:09\.100/, 'the fast re-attach applied the newest offset');
+  releaseSlow(); // now let the stale request finish
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(blobs.length, 1, 'the stale re-attach must not create a blob at all');
+  const tracks = [...doc.querySelectorAll('#player-video track')];
+  assert.equal(tracks.length, 1, 'still exactly one subtitle track');
+  assert.equal(doc.querySelector('#player-sub-timing-value').textContent, '+1.1s');
+});
+
+test('subtitles: switching providers onto a provider without this episode drops the selection', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true });
+  const doc = window.document;
+  const seriesLoad2 = {
+    name: 'Test Series', url: 'https://example.com/series-2', type: 'TvSeries',
+    posterUrl: null, year: 2023, kind: 'tvseries',
+    episodes: {
+      None: [{ data: 'ep-2-data', name: 'Second', season: 1, episode: 2 }], // the sibling provider only has ep 2
+    },
+  };
+  const origLoad = fake.api.bridge.load;
+  fake.api.bridge.load = async (provider, url) => (provider === 'fakeprovider2' ? seriesLoad2 : origLoad(provider, url));
+  fake.api.subtitlePickFile = async () => ({ name: 'Pilot.srt', text: '1\n00:00:01,000 --> 00:00:04,000\nHello\n' });
+  const origSearch = fake.api.bridge.search;
+  fake.api.bridge.search = async (query, provider) => ({
+    provider, query, page: 1, hasNext: false,
+    items: [{ name: 'Test Series', url: provider === 'fakeprovider2' ? 'https://example.com/series-2' : 'https://example.com/series-1', type: 'TvSeries', posterUrl: null, year: 2023 }],
+  });
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'test series';
+  doc.querySelector('#search-go').click();
+  await flush();
+  doc.querySelector('#search-results .poster-card').click();
+  await flush();
+  const epButtons = doc.querySelectorAll('.episode-btn');
+  assert.ok(epButtons.length >= 1, 'episode list renders for the search-opened series');
+  epButtons[0].click();
+  for (let i = 0; i < 6; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const fileBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /From file/.test(b.textContent));
+  fileBtn.click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  assert.ok(doc.querySelectorAll('#player-video track').length >= 1, 'subtitle attached on episode 1');
+  const providerButtons = [...doc.querySelectorAll('#player-providers-list .source-item')];
+  assert.equal(providerButtons.length, 2, 'both providers listed in the player panel');
+  const sibling = providerButtons.find((b) => !b.disabled);
+  assert.ok(sibling, 'the sibling provider is selectable');
+  sibling.click();
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(fake.calls.lastEpisode, '2', 'the sibling provider fell back to its first episode');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'the outgoing episode’s subtitle must not reattach to the different episode');
+  const timingRow = doc.querySelector('#player-sub-timing');
+  assert.ok(!timingRow || timingRow.hidden, 'the timing row is gone/hidden with the dropped selection');
+  fake.api.bridge.search = origSearch;
+  fake.api.bridge.load = origLoad;
+});
+
 test('launch auto-update: extensions that updated raise a modal naming them', async () => {
   const { window } = await boot({
     checkUpdatesOnLaunch: true,

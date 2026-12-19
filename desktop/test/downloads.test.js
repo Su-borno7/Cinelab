@@ -1033,3 +1033,47 @@ test('remove(id) cancels an active download and drops it from the registry in on
     restore();
   }
 });
+
+test('removing an active job and re-enqueueing the same name does not let the old unwind delete the new .part', async () => {
+  const dir = tmp();
+  const downloadsDir = path.join(dir, 'downloads');
+  const stateFile = path.join(dir, 'downloads.json');
+  let realStreams = 0;
+  let slowController = null;
+  const restore = stubFetch(async (url, opts = {}) => {
+    const range = opts && opts.headers && opts.headers.Range;
+    if (range === 'bytes=0-0') {
+      // The segmented downloader always probes first — answering 200 keeps the
+      // origin "not range-capable" so every job falls back to the single-stream path.
+      return new Response('not-range-capable', { status: 200 });
+    }
+    realStreams += 1;
+    if (realStreams === 1) {
+      const stream = new ReadableStream({
+        start(controller) {
+          slowController = controller;
+          controller.enqueue(Buffer.from('OLD-DATA')); // first job creates its .part, then hangs
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'content-length': '999999' } });
+    }
+    return streamResponse(['NEW-DATA'], { contentLength: 8 });
+  });
+  try {
+    const dm = new DownloadManager({ getDownloadDir: () => downloadsDir, onUpdate: () => {}, stateFile });
+    const first = dm.enqueue({ name: 'movie', url: 'https://cdn.example.com/movie.mp4' });
+    await waitFor(() => realStreams === 1 && first.filePath && fs.existsSync(`${first.filePath}.part`));
+    const removed = dm.remove(first.id);
+    assert.equal(removed.ok, true);
+    const second = dm.enqueue({ name: 'movie', url: 'https://cdn.example.com/movie.mp4' });
+    assert.equal(second.filePath, first.filePath, 'the freed path is reused by the same-name job');
+    // Unwind the removed job NOW — after the new job claimed the same path.
+    slowController.error(new Error('cancelled'));
+    await waitFor(() => second.status === 'done' || second.status === 'error');
+    assert.equal(second.status, 'done', "the removed job's cancellation cleanup must not delete the new job's staging file");
+    assert.equal(fs.readFileSync(second.filePath, 'utf8'), 'NEW-DATA');
+    dm.flush();
+  } finally {
+    restore();
+  }
+});

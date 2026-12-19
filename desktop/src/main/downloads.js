@@ -132,9 +132,34 @@ class DownloadManager {
     this.spawnImpl = spawnImpl;
     this.jobs = new Map(); // id -> job
     this.reservedPaths = new Set(); // paths claimed by live/restored jobs — collision-free enqueue
+    // Ownership tokens for claimed paths: a cancelled job can finish unwinding AFTER
+    // remove() freed the path and a new job re-claimed it — the old job's async cleanup
+    // must never delete the new job's staging file. A claim bumps the token; a claim by a
+    // later job overwrites it; stale entries are bounded by the number of distinct paths.
+    this.pathTokens = new Map();
+    this._pathTokenSeq = 0;
     this.active = 0;
     this._saveTimer = null;
     this._restore();
+  }
+
+  _claimPath(filePath) {
+    const key = path.resolve(filePath);
+    this.reservedPaths.add(key);
+    this._pathTokenSeq += 1;
+    this.pathTokens.set(key, this._pathTokenSeq);
+    return this._pathTokenSeq;
+  }
+
+  /** True when job still owns its .part staging path — false after a later claim took it. */
+  _ownsPartPath(job) {
+    if (!job || job.pathToken == null) return true; // legacy job without a token — preserve old behavior
+    return this.pathTokens.get(path.resolve(job.filePath)) === job.pathToken;
+  }
+
+  _unlinkPartIfOwned(job, partPath) {
+    if (!this._ownsPartPath(job)) return;
+    try { fs.unlinkSync(partPath); } catch { /* ignore */ }
   }
 
   // ---- persistence ---------------------------------------------------------
@@ -173,8 +198,8 @@ class DownloadManager {
         resume: e.resume && typeof e.resume === 'object' ? e.resume : null,
         speedBps: 0,
       };
+      job.pathToken = this._claimPath(job.filePath);
       this.jobs.set(job.id, job);
-      this.reservedPaths.add(path.resolve(job.filePath));
     }
   }
 
@@ -195,7 +220,7 @@ class DownloadManager {
       this._saveTimer = null;
       try {
         const jobs = [...this.jobs.values()]
-          .map(({ controller, fileRef, cancelled, powerInterrupted, child, ...rest }) => rest)
+          .map(({ controller, fileRef, cancelled, powerInterrupted, child, pathToken, ...rest }) => rest)
           .sort((a, b) => b.createdAt - a.createdAt)
           .slice(0, MAX_PERSISTED_JOBS);
         fs.mkdirSync(path.dirname(this.stateFile), { recursive: true });
@@ -250,9 +275,10 @@ class DownloadManager {
       const stem = fileBase.slice(0, fileBase.length - ext.length);
       filePath = path.join(dir, `${stem}-${id.slice(0, 8)}${ext}`);
     }
-    this.reservedPaths.add(path.resolve(filePath));
+    const pathToken = this._claimPath(filePath);
     const job = {
       id, name: safe, url, headers: headers || (referer ? { Referer: referer } : {}),
+      pathToken,
       proxyBase, provider: typeof provider === 'string' ? provider : undefined,
       filePath, progress: 0, receivedBytes: 0, etag: null, lastModified: null, totalBytes: null,
       status: 'queued', error: null, createdAt: Date.now(),
@@ -299,6 +325,9 @@ class DownloadManager {
     if (job.status === 'downloading' || job.status === 'queued') this.cancel(id);
     this.jobs.delete(id);
     this.reservedPaths.delete(path.resolve(job.filePath));
+    // NB: pathTokens entry is deliberately KEPT — the removed job's async unwind still
+    // runs and checks _ownsPartPath before touching the .part file; a new job claiming
+    // the same path overwrites the token, which is what protects the new partial file.
     if (deleteFile && job.filePath) {
       for (const target of [job.filePath, `${job.filePath}.part`]) {
         try { if (fs.existsSync(target)) fs.unlinkSync(target); } catch { /* ignore */ }
@@ -343,7 +372,7 @@ class DownloadManager {
     job.autoRetries = 0;
     delete job.nextRetryAt;
     // Preserve validator + total size so _run() can safely resume the .part file.
-    this.reservedPaths.add(path.resolve(job.filePath));
+    job.pathToken = this._claimPath(job.filePath);
     this._emit(job);
     this._pump();
     return { ok: true };
@@ -479,7 +508,7 @@ class DownloadManager {
         if (d && !(Number(job.durationSec) > 0)) job.durationSec = d;
       }).catch(() => { /* duration stays unknown — byte counter still works */ });
     }
-    try { fs.unlinkSync(partPath); } catch { /* stale partial from a previous attempt */ }
+    this._unlinkPartIfOwned(job, partPath)
     const controller = new AbortController();
     job.controller = controller;
     const timer = setTimeout(() => controller.abort(new Error('Download timed out')), 6 * 60 * 60 * 1000);
@@ -552,13 +581,13 @@ class DownloadManager {
       child.on('close', (c, signal) => resolve(signal ? -1 : c));
     }).finally(() => { clearTimeout(timer); clearInterval(statTimer); statPart(); this._emit(job); job.controller = null; job.child = null; });
     if (controller.signal.aborted || job.cancelled) {
-      try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+      this._unlinkPartIfOwned(job, partPath)
       job.receivedBytes = 0;
       if (stallReason) throw new Error(stallReason);
       throw new Error('cancelled');
     }
     if (code !== 0) {
-      try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+      this._unlinkPartIfOwned(job, partPath)
       const tail = stderrTail.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(-1)[0];
       // ffmpeg says e.g. "Connection to ... failed" on network resets — leave the message
       // intact so the transient-retry classifier sees the network wording.
@@ -641,7 +670,7 @@ class DownloadManager {
       job.speedBps = 0;
       job.controller = null;
       if (job.cancelled) {
-        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+        this._unlinkPartIfOwned(job, partPath)
         job.resume = null;
         job.receivedBytes = 0;
       }
@@ -673,7 +702,7 @@ class DownloadManager {
         // A full-length staging file is either every byte here (crash before rename) or a
         // segmented pre-size with holes — indistinguishable from outside. Correctness
         // wins: drop it and download fresh rather than adopt ambiguous bytes.
-        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+        this._unlinkPartIfOwned(job, partPath)
         existing = 0;
       }
       const validator = job.etag || job.lastModified || null;
@@ -707,7 +736,7 @@ class DownloadManager {
           // Representation changed or identity cannot be verified — never splice
           // mismatched bytes into the .part file. Restart this attempt cleanly.
           await res.body?.cancel().catch(() => {});
-          try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+          this._unlinkPartIfOwned(job, partPath)
           existing = 0;
           const fresh = await fetch(job.url, {
             headers: Object.assign({ 'User-Agent': 'Mozilla/5.0', 'Accept-Encoding': 'identity' }, h),
@@ -774,7 +803,7 @@ class DownloadManager {
       await closeWriteStream(file);
       try { job.receivedBytes = fs.statSync(partPath).size; } catch { /* no partial file */ }
       if (job.cancelled) {
-        try { fs.unlinkSync(partPath); } catch { /* ignore */ }
+        this._unlinkPartIfOwned(job, partPath)
         job.receivedBytes = 0;
       }
       // Keep .part on network/power errors for a validator-safe retry.

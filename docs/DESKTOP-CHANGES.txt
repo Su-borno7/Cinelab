@@ -1,7 +1,64 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.43)
-  Branch history desktop-only, from the JVM bridge to the 1.0.43 release prep (2026-12-18)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.44)
+  Branch history desktop-only, from the JVM bridge to the 1.0.44 release prep (2026-12-18)
 ================================================================================
+
+DESKTOP 1.0.44 — Post-release review of desktop-v1.0.43 (5c03fb3): 6 issues fixed (Dec 18, 2026)
+Branch: arena/7ffc56f6-skystream · 492/492 tests green at release (npm test) · released as desktop-v1.0.44
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] A further review pass over the shipped 1.0.43 (commit 5c03fb3) reported 6 issues — 2 High,
+    4 Medium — each confirmed against the code and covered by a new regression test. Two were
+    reproduced by the reviewer in isolation (OpenSubtitles filename scoring; ASS→VTT conversion);
+    the rest are code-review findings. No packaged app, real playback, real OpenSubtitles account
+    or real Trakt service was involved — packaged behavior remains UNVERIFIED. Shipped from
+    this branch; the tag desktop-v1.0.44 triggers release-desktop.yml.
+
+[!] Issue 1 (High) — Switching provider could reattach the previous episode's subtitle to a
+    DIFFERENT episode: on the episodic path the switch looks for the current episode on the new
+    provider and silently falls back to the provider's first episode, but player.activeSubtitle
+    was retained, so syncSubtitleTracks() resurrected the old cues onto the wrong episode.
+    switchPlayerProvider() now clears the selection + timing nudge only when the resolved episode
+    differs from the outgoing one (same-episode switches keep the subtitle deliberately; movies
+    keep it too — same content, same film). Hiding the timing row follows automatically.
+[!] Issue 2 (High) — A filename naming the WRONG season could match on episode alone:
+    "show S02 E03.srt" scored 1 (weak episode-3 match) for a season-1 request because the weak
+    branch ignored the conflicting season. Filenames now get their explicit seasons extracted
+    (fileNameSeasons: S02, 2x03, "season 2") and a season conflict voids even the weak match —
+    a multi-file pack holding only another season yields no file instead of the wrong episode.
+    Reproduced by the reviewer with simulated file records; regression tests added at both the
+    scoring and pack-pick levels.
+[!] Issue 3 (Medium) — ASS files whose [Events] field order differs produced NO cues: assToVtt
+    grabbed the first "Format:" line, which belongs to [V4+ Styles] (style fields), leaving
+    iStart/iEnd/iText pointing at style values. The parser now tracks sections, prefers the
+    [Events] Format, and accepts a non-events Format only when it actually carries
+    start/end/text (otherwise the classic-ASS default order 1/2/9 applies). Reproduced by the
+    reviewer with a reordered-events sample; regression test added (Styles Format first + reordered
+    Events Format + a no-events-Format legacy file).
+[!] Issue 4 (Medium) — Fast subtitle timing changes could apply an OLD offset: overlapping
+    re-attaches each captured their own shift and completion only checked sub identity, so the
+    slowest finisher attached stale cues. A module-level generation counter (subAttachGen) now
+    stamps every attach/re-attach; completions from any older generation bail at every checkpoint
+    (after mediaUrl, after VTT fetch, after blob creation, in the failure path). Covered by a
+    gated-fetch renderer test: the +0.1s re-attach finishing after the +1s one creates no blob.
+[!] Issue 5 (Medium) — A losing concurrent Trakt refresh deleted the WINNER'S rotated token
+    pair: both requests read the same expired token; the 200 winner saved the rotation; the
+    loser's 4xx path unconditionally deleted TOKEN_KEY — signing the user out of the fresh pair.
+    The auth-rejection delete now compares-and-deletes: it drops the stored tokens only when they
+    are byte-identical to the pair that just failed; a rotated pair saved in the meantime is kept.
+    Reproduced by the reviewer with simulated concurrent responses; regression test added with a
+    deterministic interleaving (winner saves at +10ms, loser rejected at +30ms).
+[!] Issue 6 (Medium) — Removing an active download immediately freed its reserved path; the
+    cancelled job kept unwinding and could delete the NEW same-name job's .part staging file.
+    Download paths now carry ownership tokens: _claimPath() bumps a per-path token on every
+    enqueue/restore/retry, remove() deliberately KEEPS the token signal, and every .part unlink
+    inside the runners goes through _unlinkPartIfOwned() — a cancelled job whose path was
+    re-claimed can no longer delete the new job's staging file (or rename/validate stale bytes
+    over it). Covered by a regression test with a hung first job, same-name re-enqueue and a
+    late-failing stream.
+[i] Test evidence: 8 new tests (3 renderer — ASS conversion order, generation-guarded timing
+    re-attach, provider-switch subtitle drop incl. timing row; 3 openSubtitles — season-conflict
+    scoring/pick; 1 trakt — concurrent refresh; 1 downloads — remove/re-enqueue race). Suite
+    485 → 492/492 green.
 
 DESKTOP 1.0.43 — Deep-review rounds 3–5 from the review of f048a10 (1.0.42) fixed (Dec 18, 2026)
 Branch: arena/7ffc56f6-skystream · 485/485 tests green at release (npm test) · released as desktop-v1.0.43

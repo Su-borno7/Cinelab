@@ -42,17 +42,35 @@ function friendlyHttpError(status, apiMessage) {
   return msg ? `OpenSubtitles: ${msg} (HTTP ${status})` : `OpenSubtitles returned HTTP ${status}`;
 }
 
+/** Seasons explicitly named in a filename (S02, 2x03, "season 2") — used to reject
+ *  episode-only evidence when the file belongs to a DIFFERENT season. */
+function fileNameSeasons(n) {
+  const out = [];
+  const t = String(n || '').toLowerCase();
+  const push = (v) => { const x = Number(v); if (Number.isFinite(x) && x > 0 && !out.includes(x)) out.push(x); };
+  for (const m of t.matchAll(/s0*(\d{1,4})(?!\d)/g)) push(m[1]);
+  for (const m of t.matchAll(/(\d{1,4})x0*\d{1,4}(?!\d)/g)) push(m[1]);
+  for (const m of t.matchAll(/season[ ._-]*0*(\d{1,4})(?!\d)/g)) push(m[1]);
+  return out;
+}
+
 /**
  * Score a subtitle file_name against a requested season/episode.
  * 2 = season+episode match (S01E03, s1e3, 1x03, "season 1 episode 3"), 1 = weak
  * episode-marker match (E03 / Ep 03 / ep03), 0 = no evidence. Never a guess from
- * bare numbers — a bare "3.srt" proves nothing.
+ * bare numbers — a bare "3.srt" proves nothing. An explicit season that CONFLICTS
+ * with the request voids even the weak match: "show S02 E03.srt" is an episode-3
+ * file, but of the wrong season.
  */
 function scoreEpisodeFileName(name, season, episode) {
   const n = String(name || '').toLowerCase();
   const s = asPositiveInt(season);
   const e = asPositiveInt(episode);
   if (!e) return 0;
+  if (s) {
+    const seasons = fileNameSeasons(n);
+    if (seasons.length && !seasons.includes(s)) return 0; // file names another season outright
+  }
   const eRe = `0*${e}(?!\\d)`;
   if (s) {
     const sePatterns = [
@@ -232,4 +250,4 @@ async function download({ apiKey, fileId, fetchImpl, userAgent } = {}) {
   return { status: 'ok', fileName, text };
 }
 
-module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES, pickSubtitleFile, scoreEpisodeFileName };
+module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES, pickSubtitleFile, scoreEpisodeFileName, fileNameSeasons };

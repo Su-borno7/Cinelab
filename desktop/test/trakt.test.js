@@ -108,3 +108,36 @@ test('a successful refresh rotates and persists the new token pair', async (t) =
   assert.equal(stored.access_token, 'fresh-access-token');
   assert.equal(stored.refresh_token, 'refresh-token-2');
 });
+
+test('the loser of a concurrent refresh does not delete the rotated token pair', async (t) => {
+  const state = tmpState();
+  seedExpiredTokens(state);
+  let n = 0;
+  withFetch(t, async () => {
+    n += 1;
+    const call = n;
+    // The first in-flight refresh wins the race and rotates the pair;
+    // the second discovers it too late and gets rejected for the OLD token.
+    await new Promise((r) => setTimeout(r, call === 1 ? 10 : 30));
+    if (call === 1) {
+      return jsonResponse({
+        access_token: 'fresh-access-token',
+        refresh_token: 'refresh-token-2',
+        expires_in: 7776000,
+        created_at: Math.floor(Date.now() / 1000),
+        scope: 'public',
+      }, 200);
+    }
+    const err = new Error('invalid_grant');
+    err.status = 400; // what postJson raises for a definitive 4xx
+    throw err;
+  });
+  const [winner, loser] = await Promise.all([
+    trakt._internal.freshAccessToken(state),
+    trakt._internal.freshAccessToken(state),
+  ]);
+  assert.equal(winner, 'fresh-access-token');
+  assert.equal(loser, null);
+  const stored = state.getSecret(TOKEN_KEY, null);
+  assert.ok(stored && stored.refresh_token === 'refresh-token-2', 'the rotated pair must survive the losing request');
+});

@@ -3509,6 +3509,16 @@ async function switchPlayerProvider(target) {
       const ep = want
         ? (flat.find((e) => (e.season ?? 1) === (want.season ?? 1) && (e.episode ?? 0) === (want.episode ?? 0)) || flat[0])
         : flat[0];
+      // The provider may not carry the same episode and silently falls back to its
+      // first one — reattaching the outgoing episode's subtitle to a DIFFERENT
+      // episode is how unmatched cues reappear. Only keep the selection when the
+      // episode is genuinely the same; otherwise start subtitle-free like openPlayer.
+      const sameEpisode = want && (ep.season ?? 1) === (want.season ?? 1) && (ep.episode ?? 0) === (want.episode ?? 0);
+      if (!sameEpisode && player.activeSubtitle) {
+        player.activeSubtitle = null;
+        player.subtitleOffsetSec = 0;
+        renderSubtitleTiming(); // hoisted — hides the nudge row with the dropped selection
+      }
       const res = await api.bridge.loadLinks(target.apiName, ep.data, ep.episode != null ? String(ep.episode) : null);
       links = (res && res.links) || [];
       subtitles = (res && res.subtitles) || [];
@@ -3582,15 +3592,27 @@ function assTimeToVtt(t) {
 }
 function assToVtt(t) {
   const lines = t.split('\n');
-  let format = null;
+  // ASS keeps a Format: line inside [V4+ Styles] too — grabbing the first one (the
+  // styles one) left iStart/iEnd/iText pointing at style fields, so event fields in
+  // any other order produced zero cues. Track the section and prefer the [Events]
+  // Format; a non-events Format is usable only when it carries start/end/text.
+  let section = '';
+  let formatEvents = null;
+  let formatOther = null;
   const rows = [];
   for (const line of lines) {
-    if (/^Format:/i.test(line) && format === null) {
-      format = line.slice(line.indexOf(':') + 1).split(',').map((s) => s.trim().toLowerCase());
+    const sec = /^\s*\[([^\]]+)\]/.exec(line);
+    if (sec) { section = sec[1].toLowerCase(); continue; }
+    if (/^\s*Format:/i.test(line)) {
+      const fields = line.slice(line.indexOf(':') + 1).split(',').map((s) => s.trim().toLowerCase());
+      if (/events/.test(section)) { if (!formatEvents) formatEvents = fields; }
+      else if (!formatOther) formatOther = fields;
       continue;
     }
-    if (/^Dialogue:/i.test(line)) rows.push(line.slice(line.indexOf(':') + 1));
+    if (/^\s*Dialogue:/i.test(line)) rows.push(line.slice(line.indexOf(':') + 1));
   }
+  const core = (f) => f && f.includes('start') && f.includes('end') && f.includes('text');
+  const format = core(formatEvents) ? formatEvents : (core(formatOther) ? formatOther : null);
   const idx = (name, fallback) => {
     const i = format ? format.indexOf(name) : -1;
     return i >= 0 ? i : fallback;
@@ -3661,6 +3683,10 @@ function shiftVttCues(text, shiftMs) {
 window.CinelabSubtitle = { toWebVtt, srtToVtt, assToVtt, shiftVttCues };
 
 let externalSubId = 0;
+// Generation for subtitle attach/re-attach work: every syncSubtitleTracks/attachSubtitle
+// bumps this; completions carrying an older generation are stale and bail — an older
+// request finishing LAST must never attach cues shifted by an outdated offset.
+let subAttachGen = 0;
 
 /** Resolve a subtitle's WebVTT text — either it was created from text (local file /
  *  OpenSubtitles download) or it needs fetching+converting from a URL. Memoized on the
@@ -3757,6 +3783,8 @@ function appendSubtitleTrack(src, sub, { silent = false } = {}) {
 async function syncSubtitleTracks() {
   const sub = player.activeSubtitle;
   if (!sub || $('#player-overlay').hidden) return;
+  const gen = ++subAttachGen;
+  const stale = () => gen !== subAttachGen || player.activeSubtitle !== sub || $('#player-overlay').hidden;
   removeSubtitleTracks(); // idempotent: dropping replaced tracks is safe
   const url = sub.url || '';
   const shiftMs = Math.round(subtitleShiftSec() * 1000);
@@ -3765,15 +3793,16 @@ async function syncSubtitleTracks() {
     // <track> cannot express it, so route through VTT fetch+convert+shift.
     if (!sub.text && shiftMs === 0 && /\.vtt(\?|$)/i.test(url)) {
       const src = await mediaUrl(url, sub.headers || undefined);
-      if (player.activeSubtitle !== sub || $('#player-overlay').hidden) return; // stale
+      if (stale()) return; // a newer re-attach owns the stage
       appendSubtitleTrack(src, sub, { silent: true });
       return;
     }
     const vtt = await vttTextFor(sub);
+    if (stale()) return; // a newer re-attach owns the stage
     if (!vtt) return; // conversion failed — nothing to render, nothing to announce
     const shifted = shiftVttCues(vtt, shiftMs);
     const blobUrl = URL.createObjectURL(new Blob([shifted], { type: 'text/vtt' }));
-    if (player.activeSubtitle !== sub || $('#player-overlay').hidden) { URL.revokeObjectURL(blobUrl); return; } // stale
+    if (stale()) { URL.revokeObjectURL(blobUrl); return; } // a newer re-attach owns the stage
     appendSubtitleTrack(blobUrl, sub, { silent: true });
   } catch { /* subtitle host unreachable — video still works, cues absent */ }
 }
@@ -3782,12 +3811,14 @@ async function attachSubtitle(sub) {
   const url = sub.url || '';
   // Remember the choice FIRST so a mid-attach track wipe still ends with the subtitle on.
   player.activeSubtitle = sub;
+  const gen = ++subAttachGen;
+  const stale = () => gen !== subAttachGen || player.activeSubtitle !== sub;
   const shiftMs = Math.round(subtitleShiftSec() * 1000);
   // The direct-URL fast path is only valid with zero cue shift.
   if (!sub.text && shiftMs === 0 && /\.vtt(\?|$)/i.test(url)) {
     // Trust the extension: straight into a <track> (no conversion round-trip).
     const src = await mediaUrl(url, sub.headers || undefined);
-    if (player.activeSubtitle !== sub) return; // a newer selection owns the stage — don't clobber it
+    if (stale()) return; // a newer selection/re-attach owns the stage — don't clobber it
     removeSubtitleTracks();
     appendSubtitleTrack(src, sub);
     renderSubtitleTiming();
@@ -3797,15 +3828,15 @@ async function attachSubtitle(sub) {
   // convert → shift → track.
   try {
     const vtt = await vttTextFor(sub);
-    if (player.activeSubtitle !== sub) return; // stale — the newer selection stays
+    if (stale()) return; // a newer selection/re-attach stays
     if (!vtt) throw new Error('unsupported subtitle format');
     const shifted = shiftVttCues(vtt, shiftMs);
     const blobUrl = URL.createObjectURL(new Blob([shifted], { type: 'text/vtt' }));
-    if (player.activeSubtitle !== sub) { URL.revokeObjectURL(blobUrl); return; } // stale — the newer selection stays
+    if (stale()) { URL.revokeObjectURL(blobUrl); return; } // a newer selection/re-attach stays
     removeSubtitleTracks();
     appendSubtitleTrack(blobUrl, sub);
   } catch {
-    if (player.activeSubtitle !== sub) return; // stale failure — leave the newer selection alone
+    if (stale()) return; // stale failure — leave the newer selection alone
     player.activeSubtitle = null; // don't resurrect a subtitle the user couldn't get
     toast(sub.text ? 'Could not read that subtitle — expected SRT, WebVTT or ASS.' : 'No in-app renderer for this subtitle — opening externally.', 'info');
     if (url) api.openExternal(url);

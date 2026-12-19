@@ -160,7 +160,14 @@ async function freshAccessToken(state) {
     // forcing a full device-code re-login.
     const status = err && typeof err.status === 'number' ? err.status : 0;
     if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
-      state.deleteSecret(TOKEN_KEY);
+      // A concurrent refresh may have already rotated and saved a NEW token set —
+      // the auth error we received is for the OLD one. Never delete a token that
+      // isn't the exact one we tried to use.
+      const current = state.getSecret(TOKEN_KEY, null);
+      const sameAsFailed = current
+        && current.refresh_token === tokens.refresh_token
+        && current.access_token === tokens.access_token;
+      if (sameAsFailed) state.deleteSecret(TOKEN_KEY);
     }
     return null;
   }

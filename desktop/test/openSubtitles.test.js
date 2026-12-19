@@ -193,3 +193,32 @@ test('scoreEpisodeFileName: bare number is not enough evidence, but weak markers
   assert.equal(scoreEpisodeFileName('3.srt', 1, 3), 0);
   assert.ok(scoreEpisodeFileName('S01E03.srt', 1, 3) > scoreEpisodeFileName('ep03.srt', 1, 3));
 });
+
+test('a conflicting season in the filename voids episode-only evidence (S02 E03 vs season 1)', () => {
+  const { scoreEpisodeFileName } = require('../src/main/openSubtitles.js');
+  // Requested season 1, file says season 2 — must not count as an episode-3 match.
+  assert.equal(scoreEpisodeFileName('show S02 E03.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('show s02 e03.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('show.S02E03.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('show 2x03.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('season 2 episode 3.srt', 1, 3), 0);
+  assert.equal(scoreEpisodeFileName('show S02E03.srt', 2, 3), 2, 'the matching season still scores strong');
+  assert.equal(scoreEpisodeFileName('season 2 episode 3.srt', 2, 3), 2);
+  // Episode-only evidence stays valid when no conflicting season is named.
+  assert.equal(scoreEpisodeFileName('show E03.srt', 1, 3), 1);
+  assert.equal(scoreEpisodeFileName('show ep03.srt', 1, 3), 1);
+});
+
+test('a multi-file pack offering only another season yields no file instead of the wrong one', () => {
+  const pick = require('../src/main/openSubtitles.js').pickSubtitleFile;
+  const files = [
+    { file_id: 11, file_name: 'Show.S02E03.en.srt' },
+    { file_id: 12, file_name: 'Show.S02E04.en.srt' },
+  ];
+  assert.equal(pick(files, { season: 1, episode: 3 }), null, 'season-2 pack must not serve season 1');
+  const mixed = [
+    { file_id: 21, file_name: 'Show.S02E03.en.srt' },
+    { file_id: 22, file_name: 'Show.S01E03.en.srt' },
+  ];
+  assert.equal(pick(mixed, { season: 1, episode: 3 }).file_id, 22, 'the matching season’s file wins');
+});
