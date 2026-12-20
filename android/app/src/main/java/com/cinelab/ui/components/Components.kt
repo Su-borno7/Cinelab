@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -184,7 +185,7 @@ fun PosterCard(
 fun PosterSkeleton(modifier: Modifier = Modifier) {
     val colors = LocalCinelabColors.current
     val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim by transition.animateFloat(
+    val translateAnim = transition.animateFloat(
         initialValue = 0f,
         targetValue = 200f,
         animationSpec = infiniteRepeatable(
@@ -201,8 +202,8 @@ fun PosterSkeleton(modifier: Modifier = Modifier) {
             .background(
                 Brush.linearGradient(
                     colors = listOf(colors.surface2, colors.surface3, colors.surface2),
-                    start = Offset(translateAnim - 100f, 0f),
-                    end = Offset(translateAnim + 100f, 200f),
+                    start = Offset(translateAnim.value - 100f, 0f),
+                    end = Offset(translateAnim.value + 100f, 200f),
                 )
             ),
     )
