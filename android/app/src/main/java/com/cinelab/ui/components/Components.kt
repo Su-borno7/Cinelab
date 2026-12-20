@@ -484,7 +484,7 @@ fun EmptyState(
 fun CinelabSpinner(modifier: Modifier = Modifier, size: Dp = 20.dp) {
     val colors = LocalCinelabColors.current
     val transition = rememberInfiniteTransition(label = "spin")
-    val angle by transition.animateFloat(
+    val angle = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
@@ -509,7 +509,7 @@ fun CinelabSpinner(modifier: Modifier = Modifier, size: Dp = 20.dp) {
             )
             drawArc(
                 color = colors.accent,
-                startAngle = angle,
+                startAngle = angle.value,
                 sweepAngle = 90f,
                 useCenter = false,
                 style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),

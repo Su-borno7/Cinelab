@@ -49,7 +49,6 @@ fun DetailScreen(
     providerUrl: String,
 ) {
     val context = LocalContext.current
-) {
     val colors = LocalCinelabColors.current
 
     // Placeholder detail data — in production, loaded from bridge
