@@ -14,30 +14,43 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
-import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
-/**
- * Home screen matching the desktop's #screen-home:
- * - Hero banner with auto-rotating featured titles
- * - Continue watching rail
- * - Type filter bar (All / Movies / Series / Anime / Live TV)
- * - TMDB Discover grid
- * - Provider home rows (horizontal poster scrollers)
- */
 @Composable
 fun HomeScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
-    val viewModel = remember { HomeViewModel() }
-    val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var heroItems by remember { mutableStateOf<List<HeroItem>>(emptyList()) }
+    var homeRows by remember { mutableStateOf<List<HomeRow>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var selectedTypeIndex by remember { mutableIntStateOf(0) }
+
+    // Load content from bridge on first composition
+    LaunchedEffect(Unit) {
+        try {
+            val (rows, heroes) = CinelabBridge.loadHomeContent(context)
+            homeRows = rows
+            heroItems = heroes
+        } catch (e: Exception) {
+            android.util.Log.w("HomeScreen", "Failed to load home: ${e.message}")
+        } finally {
+            isLoading = false
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -46,89 +59,43 @@ fun HomeScreen(navController: NavHostController) {
         contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         // Hero banner
-        if (state.heroItems.isNotEmpty()) {
+        if (heroItems.isNotEmpty()) {
             item(key = "hero") {
                 HeroBanner(
-                    items = state.heroItems,
+                    items = heroItems,
                     onPlay = { item ->
-                        navController.navigate(
-                            CinelabDestination.Detail.createRoute(
-                                item.providerName ?: "",
-                                item.providerUrl ?: ""
-                            )
-                        )
+                        CinelabBridge.playTitle(context, item.providerName ?: "", item.providerUrl ?: "")
                     },
                     onInfo = { item ->
-                        navController.navigate(
-                            CinelabDestination.Detail.createRoute(
-                                item.providerName ?: "",
-                                item.providerUrl ?: ""
-                            )
-                        )
+                        CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
                     },
                 )
-            }
-        }
-
-        // Continue watching
-        if (state.continueWatching.isNotEmpty()) {
-            item(key = "continue-header") {
-                SectionHeader(
-                    title = "Continue Watching",
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
-            item(key = "continue") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(state.continueWatching) { item ->
-                        ContinueWatchingCard(
-                            item = item,
-                            onClick = {
-                                navController.navigate(
-                                    CinelabDestination.Detail.createRoute(
-                                        item.providerName ?: "",
-                                        item.providerUrl ?: ""
-                                    )
-                                )
-                            },
-                            onRemove = { viewModel.removeContinueWatching(item) },
-                        )
-                    }
-                }
             }
         }
 
         // Type filter bar
-        if (state.homeRows.isNotEmpty()) {
+        if (homeRows.isNotEmpty()) {
             item(key = "type-filter") {
                 HomeTypeFilter(
-                    selectedIndex = state.selectedTypeIndex,
-                    onSelected = { viewModel.selectType(it) },
+                    selectedIndex = selectedTypeIndex,
+                    onSelected = { selectedTypeIndex = it },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
 
         // Provider home rows
-        items(state.homeRows) { row ->
+        items(homeRows) { row ->
             HomeRowSection(
                 row = row,
                 onItemClick = { item ->
-                    navController.navigate(
-                        CinelabDestination.Detail.createRoute(
-                            item.providerName ?: "",
-                            item.providerUrl ?: ""
-                        )
-                    )
+                    CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
                 },
             )
         }
 
         // Loading state
-        if (state.isLoading) {
+        if (isLoading) {
             item(key = "loading") {
                 Row(
                     modifier = Modifier
@@ -149,23 +116,19 @@ fun HomeScreen(navController: NavHostController) {
         }
 
         // Empty state
-        if (!state.isLoading && state.homeRows.isEmpty() && state.heroItems.isEmpty()) {
+        if (!isLoading && homeRows.isEmpty() && heroItems.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
                     title = "No extensions loaded yet",
                     description = "Install a community extension to start watching, then it will appear here.",
                     ctaText = "Browse extensions",
-                    onCta = { navController.navigate(CinelabDestination.Extensions.route) },
+                    onCta = { /* Navigate to extensions */ },
                 )
             }
         }
     }
 }
 
-/**
- * Hero banner matching the desktop's .hero — editorial "featured" banner
- * with backdrop, title, meta, plot, and action buttons.
- */
 @Composable
 private fun HeroBanner(
     items: List<HeroItem>,
@@ -176,7 +139,6 @@ private fun HeroBanner(
     var currentIndex by remember { mutableIntStateOf(0) }
     val currentItem = items.getOrNull(currentIndex) ?: return
 
-    // Auto-rotate every 7 seconds
     LaunchedEffect(currentIndex) {
         if (items.size > 1) {
             kotlinx.coroutines.delay(7000)
@@ -193,7 +155,6 @@ private fun HeroBanner(
             .background(colors.surface)
             .border(1.dp, colors.borderSoft, RoundedCornerShape(CinelabThemeDefaults.cornerRadius)),
     ) {
-        // Backdrop image
         if (currentItem.backdropUrl != null) {
             AsyncImage(
                 model = currentItem.backdropUrl,
@@ -203,7 +164,6 @@ private fun HeroBanner(
             )
         }
 
-        // Gradient overlays (matching desktop CSS)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -230,14 +190,12 @@ private fun HeroBanner(
                 )
         )
 
-        // Content
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(24.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            // Kicker
             Text(
                 text = "FEATURED",
                 fontSize = 9.sp,
@@ -247,7 +205,6 @@ private fun HeroBanner(
             )
             Spacer(Modifier.height(6.dp))
 
-            // Title
             Text(
                 text = currentItem.title,
                 fontSize = 26.sp,
@@ -258,7 +215,6 @@ private fun HeroBanner(
                 lineHeight = 30.sp,
             )
 
-            // Meta row
             if (currentItem.year != null || currentItem.rating != null) {
                 Spacer(Modifier.height(6.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -277,20 +233,9 @@ private fun HeroBanner(
                     if (currentItem.rating != null) {
                         Text(currentItem.rating, fontSize = 11.sp, color = Color(0xFFC7C7C7), fontWeight = FontWeight.SemiBold)
                     }
-                    if (currentItem.typeLabel != null) {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 6.dp)
-                                .size(3.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(Color(0xFF7E7E7E))
-                        )
-                        Text(currentItem.typeLabel, fontSize = 11.sp, color = Color(0xFFC7C7C7), fontWeight = FontWeight.SemiBold)
-                    }
                 }
             }
 
-            // Plot
             if (currentItem.plot != null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
@@ -303,21 +248,13 @@ private fun HeroBanner(
                 )
             }
 
-            // Actions
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AccentButton(
-                    text = "▶ Play",
-                    onClick = { onPlay(currentItem) },
-                )
-                GhostButton(
-                    text = "More info",
-                    onClick = { onInfo(currentItem) },
-                )
+                AccentButton(text = "▶ Play", onClick = { onPlay(currentItem) })
+                GhostButton(text = "More info", onClick = { onInfo(currentItem) })
             }
         }
 
-        // Carousel dots
         if (items.size > 1) {
             Row(
                 modifier = Modifier
@@ -342,92 +279,6 @@ private fun HeroBanner(
     }
 }
 
-/**
- * Continue watching card — 16:9.5 landscape card matching desktop's .continue-grid
- */
-@Composable
-private fun ContinueWatchingCard(
-    item: PosterItem,
-    onClick: () -> Unit,
-    onRemove: () -> Unit,
-) {
-    val colors = LocalCinelabColors.current
-    val shape = RoundedCornerShape(8.dp)
-
-    Box(
-        modifier = Modifier
-            .width(240.dp)
-            .aspectRatio(16f / 9.5f)
-            .clip(shape)
-            .background(colors.surface2)
-            .border(1.dp, colors.borderSoft, shape)
-            .clickable(onClick = onClick),
-    ) {
-        if (item.posterUrl != null) {
-            AsyncImage(
-                model = item.posterUrl,
-                contentDescription = item.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        // Gradient overlay
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEB080604))))
-                .padding(8.dp),
-        ) {
-            Text(
-                text = item.title,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        // Progress strip
-        if (item.progressFraction != null && item.progressFraction > 0f) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color(0x29FFFFFF)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(item.progressFraction.coerceIn(0f, 1f))
-                        .background(colors.accent),
-                )
-            }
-        }
-
-        // Remove button
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
-                .size(24.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color(0xB808080A))
-                .border(1.dp, Color(0x59FFFFFF), RoundedCornerShape(99.dp))
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("×", color = Color.White, fontSize = 16.sp)
-        }
-    }
-}
-
-/**
- * Type filter bar matching desktop's #home-type segmented control.
- */
 @Composable
 private fun HomeTypeFilter(
     selectedIndex: Int,
@@ -457,9 +308,6 @@ private fun HomeTypeFilter(
     }
 }
 
-/**
- * A single provider home row — horizontal scrolling poster wall.
- */
 @Composable
 private fun HomeRowSection(
     row: HomeRow,
@@ -490,8 +338,6 @@ private fun HomeRowSection(
     }
 }
 
-// ═══════════ Data models ═══════════
-
 data class HeroItem(
     val title: String,
     val backdropUrl: String?,
@@ -508,27 +354,4 @@ data class HomeRow(
     val title: String,
     val providerName: String?,
     val items: List<PosterItem>,
-)
-
-class HomeViewModel {
-    // Placeholder — in production this connects to the bridge/extensions
-    val state = kotlinx.coroutines.flow.MutableStateFlow(HomeState())
-
-    fun selectType(index: Int) {
-        state.value = state.value.copy(selectedTypeIndex = index)
-    }
-
-    fun removeContinueWatching(item: PosterItem) {
-        state.value = state.value.copy(
-            continueWatching = state.value.continueWatching - item
-        )
-    }
-}
-
-data class HomeState(
-    val heroItems: List<HeroItem> = emptyList(),
-    val continueWatching: List<PosterItem> = emptyList(),
-    val homeRows: List<HomeRow> = emptyList(),
-    val selectedTypeIndex: Int = 0,
-    val isLoading: Boolean = true,
 )

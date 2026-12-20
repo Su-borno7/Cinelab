@@ -17,7 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
+import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -38,6 +40,18 @@ fun LibraryScreen(navController: NavHostController) {
     // Placeholder data — in production, loaded from local library store
     val continueWatching = remember { mutableStateListOf<PosterItem>() }
     val bookmarks = remember { mutableStateListOf<PosterItem>() }
+
+    // Load from bridge on first composition
+    LaunchedEffect(Unit) {
+        try {
+            bookmarks.clear()
+            bookmarks.addAll(CinelabBridge.loadLibrary(context))
+            continueWatching.clear()
+            continueWatching.addAll(CinelabBridge.loadContinueWatching(context))
+        } catch (e: Exception) {
+            android.util.Log.w("LibraryScreen", "Load failed: ${e.message}")
+        }
+    }
 
     LazyColumn(
         modifier = Modifier

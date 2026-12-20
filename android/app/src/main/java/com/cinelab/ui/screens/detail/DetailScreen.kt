@@ -26,7 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
+import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 
@@ -46,11 +48,41 @@ fun DetailScreen(
     providerName: String,
     providerUrl: String,
 ) {
+    val context = LocalContext.current
+) {
     val colors = LocalCinelabColors.current
 
     // Placeholder detail data — in production, loaded from bridge
     val detailState = remember { mutableStateOf<DetailData?>(null) }
     val isLoading = remember { mutableStateOf(true) }
+
+    // Load detail data from bridge
+    LaunchedEffect(providerName, providerUrl) {
+        try {
+            val loadResp = CinelabBridge.loadDetail(context, providerName, providerUrl)
+            if (loadResp != null) {
+                detailState.value = DetailData(
+                    title = loadResp.name,
+                    backdropUrl = loadResp.backgroundPosterUrl ?: loadResp.posterUrl,
+                    posterUrl = loadResp.posterUrl,
+                    year = loadResp.year?.toString(),
+                    duration = loadResp.duration?.let { "${it}m" },
+                    contentRating = null,
+                    score = loadResp.rating?.let { "%.1f".format(it / 1000f) },
+                    typeLabel = loadResp.type?.name?.lowercase()?.replaceFirstChar { c -> c.uppercase() },
+                    plot = loadResp.plot,
+                    tags = loadResp.tags?.map { it.name } ?: emptyList(),
+                    cast = loadResp.actors?.map { com.cinelab.ui.screens.detail.ActorData(it.name, it.role, it.actorPicture) } ?: emptyList(),
+                    seasons = emptyList(),
+                    recommendations = emptyList(),
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("DetailScreen", "Load failed: ${e.message}")
+        } finally {
+            isLoading.value = false
+        }
+    }
     var selectedSeason by remember { mutableIntStateOf(0) }
     var isInLibrary by remember { mutableStateOf(false) }
 
@@ -73,7 +105,7 @@ fun DetailScreen(
                 plot = detailState.value?.plot,
                 tags = detailState.value?.tags ?: emptyList(),
                 onBack = { navController.popBackStack() },
-                onPlay = { /* Start playback */ },
+                onPlay = { CinelabBridge.playTitle(context, providerName, providerUrl) },
                 isInLibrary = isInLibrary,
                 onToggleLibrary = { isInLibrary = !isInLibrary },
             )
@@ -144,7 +176,7 @@ fun DetailScreen(
                         EpisodeButton(
                             number = ep.number,
                             isWatched = ep.isWatched,
-                            onClick = { /* Play episode */ },
+                            onClick = { CinelabBridge.playTitle(context, providerName, providerUrl) },
                         )
                     }
                 }

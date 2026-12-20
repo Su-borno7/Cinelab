@@ -1,14 +1,10 @@
 package com.cinelab.ui.screens.search
 
-import com.cinelab.ui.theme.CinelabIcons
-
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -19,38 +15,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
-import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.cinelab.ui.theme.CinelabIcons
 
-/**
- * Search screen matching the desktop's #screen-search:
- * - Large search box with pill shape
- * - Scope chips (provider toggles)
- * - Filter chips (Movies / Series / Anime / Year)
- * - Search history
- * - Results grid with skeleton loading
- * - Load more pagination
- */
 @Composable
 fun SearchScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf<String?>(null) }
-    var selectedYear by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
 
-    // Sample search history (in production, loaded from local storage)
-    val searchHistory = remember { mutableStateListOf<String>() }
-
-    // Sample search results (in production, from bridge search)
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
@@ -67,7 +50,7 @@ fun SearchScreen(navController: NavHostController) {
     ) {
         Spacer(Modifier.height(16.dp))
 
-        // Search box matching desktop's .search-box
+        // Search box
         SearchBox(
             query = query,
             onQueryChange = { query = it },
@@ -75,12 +58,22 @@ fun SearchScreen(navController: NavHostController) {
                 if (query.isNotBlank()) {
                     isSearching = true
                     hasSearched = true
-                    if (!searchHistory.contains(query)) {
-                        searchHistory.add(0, query)
+                    kotlinx.coroutines.MainScope().launch {
+                        try {
+                            searchResults = CinelabBridge.searchAllProviders(context, query)
+                        } catch (e: Exception) {
+                            android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
+                        } finally {
+                            isSearching = false
+                        }
                     }
                 }
             },
-            onClear = { query = "" },
+            onClear = {
+                query = ""
+                searchResults = emptyList()
+                hasSearched = false
+            },
             focusRequester = focusRequester,
         )
 
@@ -109,13 +102,8 @@ fun SearchScreen(navController: NavHostController) {
                         },
                     )
                 }
-                if (selectedFilter != null || selectedYear != null) {
-                    TextButton(
-                        onClick = {
-                            selectedFilter = null
-                            selectedYear = null
-                        },
-                    ) {
+                if (selectedFilter != null) {
+                    TextButton(onClick = { selectedFilter = null }) {
                         Text(
                             text = "Clear filters",
                             fontSize = 11.sp,
@@ -128,41 +116,10 @@ fun SearchScreen(navController: NavHostController) {
             Spacer(Modifier.height(8.dp))
         }
 
-        // Search history (when no active search)
-        if (!hasSearched && searchHistory.isNotEmpty()) {
-            Text(
-                text = "Recent searches",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.textFaint,
-                letterSpacing = 1.4.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                searchHistory.forEach { historyItem ->
-                    HistoryChip(
-                        text = historyItem,
-                        onRemove = { searchHistory.remove(historyItem) },
-                        onClick = {
-                            query = historyItem
-                            isSearching = true
-                            hasSearched = true
-                        },
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-
         // Search status
-        if (hasSearched) {
+        if (hasSearched && !isSearching) {
             Text(
-                text = if (isSearching) "Searching…" else "${searchResults.size} results",
+                text = "${searchResults.size} results",
                 fontSize = 11.sp,
                 color = colors.textFaint,
                 letterSpacing = 0.3.sp,
@@ -190,13 +147,33 @@ fun SearchScreen(navController: NavHostController) {
                 title = "Search for anything",
                 description = "Find movies, series, anime across all your enabled extensions.",
             )
+        } else {
+            // Results
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 128.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                val filtered = if (selectedFilter != null) {
+                    searchResults.filter { it.typeLabel?.lowercase() == selectedFilter.lowercase() }
+                } else searchResults
+
+                items(filtered) { item ->
+                    PosterCard(
+                        title = item.title,
+                        posterUrl = item.posterUrl,
+                        onClick = {
+                            CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
+                        },
+                        typeLabel = item.typeLabel,
+                    )
+                }
+            }
         }
     }
 }
 
-/**
- * Search box matching desktop's .search-box — pill-shaped with icon and clear button.
- */
 @Composable
 private fun SearchBox(
     query: String,
@@ -207,7 +184,6 @@ private fun SearchBox(
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.pillRadius)
-    var isFocused by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -215,11 +191,7 @@ private fun SearchBox(
             .height(54.dp)
             .clip(shape)
             .background(colors.surface)
-            .border(
-                width = 1.dp,
-                color = if (isFocused) colors.accent else colors.border,
-                shape = shape,
-            )
+            .border(1.dp, colors.border, shape)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -264,66 +236,6 @@ private fun SearchBox(
                     modifier = Modifier.size(18.dp),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun HistoryChip(
-    text: String,
-    onRemove: () -> Unit,
-    onClick: () -> Unit,
-) {
-    val colors = LocalCinelabColors.current
-    val shape = RoundedCornerShape(CinelabThemeDefaults.pillRadius)
-
-    Row(
-        modifier = Modifier
-            .clip(shape)
-            .background(colors.surface2)
-            .border(1.dp, colors.border, shape)
-            .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            fontSize = 11.sp,
-            color = colors.textMuted,
-        )
-        Spacer(Modifier.width(6.dp))
-        Box(
-            modifier = Modifier
-                .size(18.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onRemove),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = CinelabIcons.Close,
-                contentDescription = "Remove",
-                tint = colors.textFaint,
-                modifier = Modifier.size(12.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun FlowRow(
-    modifier: Modifier = Modifier,
-    horizontalArrangement: Arrangement.Horizontal = Arrangement.Start,
-    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
-    content: @Composable () -> Unit,
-) {
-    // Simple wrapping row using Column + Row composition
-    // In production, use androidx.compose.foundation.layout.FlowRow
-    Column(modifier = modifier) {
-        Row(
-            horizontalArrangement = horizontalArrangement,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            content()
         }
     }
 }

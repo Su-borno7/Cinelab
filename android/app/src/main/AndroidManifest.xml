@@ -175,15 +175,16 @@
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true" />
 
+        <!-- AccountSelectActivity2 no longer declares LAUNCHER — the new
+             CinelabActivity is the single entry point. AccountSelectActivity2
+             remains available for deep links and in-app navigation. -->
         <activity
             android:name=".ui.account.AccountSelectActivity2"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true">
             <intent-filter android:exported="true">
-                <action android:name="android.intent.action.MAIN" />
-
-                <category android:name="android.intent.category.LAUNCHER" />
-                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -21,7 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
+import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 
@@ -71,7 +73,7 @@ fun ExtensionsScreen(navController: NavHostController) {
                 }
                 GhostButton(
                     text = "Reload bridge",
-                    onClick = { /* Reload extensions */ },
+                    onClick = { /* TODO: Trigger plugin reload via PluginManager.reloadPlugins() */ },
                     small = true,
                 )
             }
@@ -79,7 +81,7 @@ fun ExtensionsScreen(navController: NavHostController) {
 
         // Bridge status bar
         item(key = "bridge-bar") {
-            BridgeStatusBar(isOnline = true)
+            BridgeStatusBar(isOnline = CinelabBridge.isBridgeOnline())
         }
 
         // Tabs
@@ -169,6 +171,26 @@ private fun InstalledTab() {
     val colors = LocalCinelabColors.current
     val extensions = remember { mutableStateListOf<ExtensionItem>() }
 
+    LaunchedEffect(Unit) {
+        try {
+            val plugins = CinelabBridge.getInstalledPlugins()
+            extensions.clear()
+            extensions.addAll(plugins.map { p ->
+                ExtensionItem(
+                    id = p.filePath,
+                    name = p.name,
+                    version = p.version,
+                    iconUrl = p.iconUrl,
+                    description = p.description,
+                    repoName = p.repoName,
+                    isEnabled = p.isEnabled,
+                )
+            })
+        } catch (e: Exception) {
+            android.util.Log.w("ExtensionsScreen", "Load failed: ${e.message}")
+        }
+    }
+
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -251,7 +273,7 @@ private fun DiscoverTab() {
             )
             AccentButton(
                 text = "Add",
-                onClick = { /* Add repository */ },
+                onClick = { if (repoUrl.isNotBlank()) { /* TODO: Add via RepositoryManager */ } },
             )
         }
 

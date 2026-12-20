@@ -17,7 +17,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
+import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.AccentSwatches
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.CinelabThemeMode
@@ -37,6 +39,12 @@ import com.cinelab.ui.theme.LocalCinelabColors
 @Composable
 fun SettingsScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
+
+    val context = LocalContext.current
+    var autoplayEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "autoplay_next", true)) }
+    var rememberPos by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
+    var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_extensions", true)) }
+    var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getPref(context, "jsdelivr_proxy", false)) }
 
     LazyColumn(
         modifier = Modifier
@@ -166,8 +174,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Start next on ended",
                 ) {
                     Switch(
-                        checked = true,
-                        onCheckedChange = { /* Toggle autoplay */ },
+                        checked = autoplayEnabled,
+                        onCheckedChange = { autoplayEnabled = it; CinelabBridge.setPref(context, "autoplay_next", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,
@@ -180,8 +188,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Resume where you left off",
                 ) {
                     Switch(
-                        checked = true,
-                        onCheckedChange = { /* Toggle remember */ },
+                        checked = rememberPos,
+                        onCheckedChange = { rememberPos = it; CinelabBridge.setPref(context, "remember_pos", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,
@@ -281,8 +289,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Keep extensions current",
                 ) {
                     Switch(
-                        checked = true,
-                        onCheckedChange = { /* Toggle auto-update */ },
+                        checked = autoUpdateExt,
+                        onCheckedChange = { autoUpdateExt = it; CinelabBridge.setPref(context, "auto_update_extensions", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,
@@ -295,8 +303,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Mirror GitHub-hosted repos",
                 ) {
                     Switch(
-                        checked = false,
-                        onCheckedChange = { /* Toggle proxy */ },
+                        checked = jsDelivrProxy,
+                        onCheckedChange = { jsDelivrProxy = it; CinelabBridge.setPref(context, "jsdelivr_proxy", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,
