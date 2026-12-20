@@ -1,0 +1,513 @@
+package com.cinelab.ui.screens.extensions
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import coil3.compose.AsyncImage
+import com.cinelab.ui.components.*
+import com.cinelab.ui.theme.CinelabThemeDefaults
+import com.cinelab.ui.theme.LocalCinelabColors
+
+/**
+ * Extensions screen matching the desktop's #screen-extensions:
+ * - Bridge status bar
+ * - Tabs: Installed / Discover / Repositories
+ * - Extension cards with toggles, update pills, remove actions
+ * - Repository URL input + catalogue
+ */
+@Composable
+fun ExtensionsScreen(navController: NavHostController) {
+    val colors = LocalCinelabColors.current
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf("Installed", "Discover", "Repositories")
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Header
+        item(key = "header") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column {
+                    Text(
+                        text = "Extensions",
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.text,
+                        letterSpacing = (-0.3).sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Community extension repositories (CloudStream-compatible)",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textFaint,
+                        letterSpacing = 1.6.sp,
+                    )
+                }
+                GhostButton(
+                    text = "Reload bridge",
+                    onClick = { /* Reload extensions */ },
+                    small = true,
+                )
+            }
+        }
+
+        // Bridge status bar
+        item(key = "bridge-bar") {
+            BridgeStatusBar(isOnline = true)
+        }
+
+        // Tabs
+        item(key = "tabs") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = colors.borderSoft,
+                        shape = RoundedCornerShape(0.dp),
+                    )
+                    .padding(bottom = 1.dp),
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val isSelected = index == selectedTab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { selectedTab = index }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = tab.uppercase(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isSelected) colors.accent else colors.textMuted,
+                                letterSpacing = 1.4.sp,
+                            )
+                            if (isSelected) {
+                                Spacer(Modifier.height(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .width(40.dp)
+                                        .height(2.dp)
+                                        .background(colors.accent),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Tab content
+        when (selectedTab) {
+            0 -> item(key = "installed") { InstalledTab() }
+            1 -> item(key = "discover") { DiscoverTab() }
+            2 -> item(key = "repos") { RepositoriesTab() }
+        }
+    }
+}
+
+@Composable
+private fun BridgeStatusBar(isOnline: Boolean) {
+    val colors = LocalCinelabColors.current
+    val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.borderSoft, shape)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(if (isOnline) colors.ok else colors.danger),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = if (isOnline) "Extension bridge online" else "Extension bridge offline",
+            fontSize = 12.sp,
+            color = colors.textMuted,
+        )
+    }
+}
+
+@Composable
+private fun InstalledTab() {
+    val colors = LocalCinelabColors.current
+    val extensions = remember { mutableStateListOf<ExtensionItem>() }
+
+    Column {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${extensions.size} installed",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.textFaint,
+                letterSpacing = 1.4.sp,
+            )
+            GhostButton(
+                text = "Update all",
+                onClick = { /* Update all extensions */ },
+                small = true,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+
+        if (extensions.isEmpty()) {
+            EmptyState(
+                title = "Nothing installed",
+                description = "Go to Discover and install an extension.",
+                modifier = Modifier.padding(vertical = 24.dp),
+            )
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 280.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.height(400.dp),
+            ) {
+                items(extensions) { ext ->
+                    ExtensionCard(
+                        extension = ext,
+                        onToggle = { ext.isEnabled = !ext.isEnabled },
+                        onRemove = { extensions.remove(ext) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverTab() {
+    val colors = LocalCinelabColors.current
+    var repoUrl by remember { mutableStateOf("") }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Repository URL input
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = repoUrl,
+                onValueChange = { repoUrl = it },
+                placeholder = {
+                    Text(
+                        text = "Repository URL or shortcode",
+                        fontSize = 12.sp,
+                        color = colors.textFaint,
+                    )
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colors.accent,
+                    unfocusedBorderColor = colors.border,
+                    focusedTextColor = colors.text,
+                    unfocusedTextColor = colors.text,
+                    cursorColor = colors.accent,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp),
+            )
+            AccentButton(
+                text = "Add",
+                onClick = { /* Add repository */ },
+            )
+        }
+
+        // Built-in catalogue
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadius))
+                .background(colors.surface)
+                .border(1.dp, colors.borderSoft, RoundedCornerShape(CinelabThemeDefaults.cornerRadius))
+                .padding(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "Built-in catalogue",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.text,
+                    )
+                    Text(
+                        text = "Verified first · community sources are third-party",
+                        fontSize = 9.sp,
+                        color = colors.textFaint,
+                        letterSpacing = 0.3.sp,
+                    )
+                }
+                AccentButton(
+                    text = "Add all",
+                    onClick = { /* Add all repositories */ },
+                )
+            }
+        }
+
+        // Filter
+        OutlinedTextField(
+            value = "",
+            onValueChange = {},
+            placeholder = {
+                Text(
+                    text = "Filter extensions…",
+                    fontSize = 12.sp,
+                    color = colors.textFaint,
+                )
+            },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.accent,
+                unfocusedBorderColor = colors.border,
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
+                cursorColor = colors.accent,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(38.dp),
+        )
+    }
+}
+
+@Composable
+private fun RepositoriesTab() {
+    val colors = LocalCinelabColors.current
+    val repositories = remember { mutableStateListOf<RepositoryItem>() }
+
+    if (repositories.isEmpty()) {
+        EmptyState(
+            title = "No repositories added",
+            description = "Add a repository URL in the Discover tab to browse extensions.",
+        )
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(repositories) { repo ->
+                RepositoryCard(
+                    repository = repo,
+                    onRemove = { repositories.remove(repo) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExtensionCard(
+    extension: ExtensionItem,
+    onToggle: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalCinelabColors.current
+    val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.borderSoft, shape)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surface2),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (extension.iconUrl != null) {
+                    AsyncImage(
+                        model = extension.iconUrl,
+                        contentDescription = extension.name,
+                        modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
+                    )
+                } else {
+                    Text(
+                        text = extension.name.firstOrNull()?.uppercase() ?: "?",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textFaint,
+                    )
+                }
+            }
+            Spacer(Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = extension.name,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = extension.version,
+                    fontSize = 9.sp,
+                    color = colors.textFaint,
+                    letterSpacing = 0.4.sp,
+                )
+            }
+            Switch(
+                checked = extension.isEnabled,
+                onCheckedChange = { onToggle() },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = colors.accentContrast,
+                    checkedTrackColor = colors.accent,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = colors.surface3,
+                ),
+            )
+        }
+
+        if (extension.description != null) {
+            Text(
+                text = extension.description,
+                fontSize = 11.sp,
+                color = colors.textMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                lineHeight = 16.sp,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = extension.repoName,
+                fontSize = 10.sp,
+                color = colors.textFaint,
+            )
+            IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Remove",
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RepositoryCard(
+    repository: RepositoryItem,
+    onRemove: () -> Unit,
+) {
+    val colors = LocalCinelabColors.current
+    val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.borderSoft, shape)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = repository.name,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.text,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = repository.url,
+                fontSize = 10.sp,
+                color = colors.textFaint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (repository.description != null) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = repository.description,
+                    fontSize = 10.sp,
+                    color = colors.textMuted,
+                )
+            }
+        }
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Filled.Delete,
+                contentDescription = "Remove",
+                tint = colors.textMuted,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+// ═══════════ Data models ═══════════
+
+data class ExtensionItem(
+    val id: String,
+    val name: String,
+    val version: String,
+    val iconUrl: String?,
+    val description: String?,
+    val repoName: String,
+    var isEnabled: Boolean,
+    val hasUpdate: Boolean = false,
+)
+
+data class RepositoryItem(
+    val url: String,
+    val name: String,
+    val description: String?,
+)
