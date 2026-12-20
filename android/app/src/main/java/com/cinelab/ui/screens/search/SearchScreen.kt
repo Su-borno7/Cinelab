@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -37,6 +39,7 @@ fun SearchScreen(navController: NavHostController) {
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -58,7 +61,7 @@ fun SearchScreen(navController: NavHostController) {
                 if (query.isNotBlank()) {
                     isSearching = true
                     hasSearched = true
-                    kotlinx.coroutines.MainScope().launch {
+                    scope.launch {
                         try {
                             searchResults = CinelabBridge.searchAllProviders(context, query)
                         } catch (e: Exception) {

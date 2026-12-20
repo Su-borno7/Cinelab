@@ -26,6 +26,7 @@ import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import androidx.compose.ui.graphics.Color
 
 /**
  * Extensions screen matching the desktop's #screen-extensions:
