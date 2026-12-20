@@ -158,8 +158,9 @@ fun SearchScreen(navController: NavHostController) {
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                val filtered = if (selectedFilter != null) {
-                    searchResults.filter { it.typeLabel?.lowercase() == selectedFilter.lowercase() }
+                val currentFilter = selectedFilter
+                val filtered = if (currentFilter != null) {
+                    searchResults.filter { it.typeLabel?.lowercase() == currentFilter.lowercase() }
                 } else searchResults
 
                 items(filtered) { item ->
