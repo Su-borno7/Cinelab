@@ -3,18 +3,15 @@ package com.cinelab.ui.bridge
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.runtime.mutableStateListOf
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.APIHolder
-import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
 import com.lagradost.cloudstream3.utils.DataStore
-import com.lagradost.cloudstream3.mvvm.Resource
-import com.lagradost.cloudstream3.SearchResponse
-import com.lagradost.cloudstream3.LoadResponse
-import com.lagradost.cloudstream3.MainAPI
 import com.cinelab.ui.components.PosterItem
 import com.cinelab.ui.screens.home.HeroItem
 import com.cinelab.ui.screens.home.HomeRow
@@ -27,10 +24,6 @@ object CinelabBridge {
 
     // ═══════════ Home ═══════════
 
-    /**
-     * Load home rows from all enabled providers that support main page.
-     * Returns rows of poster items for each provider's home sections.
-     */
     suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
         val rows = mutableListOf<HomeRow>()
         val heroes = mutableListOf<HeroItem>()
@@ -44,34 +37,36 @@ object CinelabBridge {
                 val repo = APIRepository(api)
                 val homeResp = repo.getMainPage(1)
                 if (homeResp is Resource.Success) {
-                    val page = homeResp.value
-                    for (section in page) {
-                        val items = section.items.map { sr ->
+                    val homePage = homeResp.value
+                    // HomePageResponse.items is List<HomePageList>
+                    for (section in homePage.items) {
+                        // HomePageList has .name and .list (List<SearchResponse>)
+                        val items = section.list.map { sr ->
                             PosterItem(
                                 id = "${api.name}_${sr.url}",
                                 title = sr.name,
                                 posterUrl = sr.posterUrl,
                                 typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                subtitle = sr.posterUrl?.let { api.name },
+                                subtitle = api.name,
                                 providerName = api.name,
                                 providerUrl = sr.url,
                             )
                         }
                         if (items.isNotEmpty()) {
                             rows.add(HomeRow(
-                                title = section.title,
+                                title = section.name,
                                 providerName = api.name,
                                 items = items,
                             ))
                         }
                     }
 
-                    // Collect hero items from first few results
-                    val firstSection = page.firstOrNull()?.items?.take(5)
+                    // Collect hero items from first section
+                    val firstSection = homePage.items.firstOrNull()?.list?.take(5)
                     firstSection?.forEach { sr ->
                         heroes.add(HeroItem(
                             title = sr.name,
-                            backdropUrl = sr.backgroundPosterUrl ?: sr.posterUrl,
+                            backdropUrl = sr.posterUrl,
                             posterUrl = sr.posterUrl,
                             plot = null,
                             year = null,
@@ -83,7 +78,6 @@ object CinelabBridge {
                     }
                 }
             } catch (e: Exception) {
-                // Provider failed — skip it gracefully
                 android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
             }
         }
@@ -93,9 +87,6 @@ object CinelabBridge {
 
     // ═══════════ Search ═══════════
 
-    /**
-     * Search across all enabled providers.
-     */
     suspend fun searchAllProviders(
         context: Context,
         query: String,
@@ -133,9 +124,6 @@ object CinelabBridge {
 
     // ═══════════ Detail / Playback ═══════════
 
-    /**
-     * Load detail data for a title from a specific provider.
-     */
     suspend fun loadDetail(
         context: Context,
         providerName: String,
@@ -152,11 +140,8 @@ object CinelabBridge {
      * Fragment-based player (GeneratorPlayer) via the existing navigation.
      */
     fun playTitle(context: Context, providerName: String, providerUrl: String) {
-        // Launch the existing MainActivity which handles the full playback flow
-        // (detail → source resolution → GeneratorPlayer with ExoPlayer)
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            // Pass the provider and URL so the existing navigation can pick it up
             putExtra("apiName", providerName)
             putExtra("url", providerUrl)
             data = Uri.parse("cloudstreamplayer://${Uri.encode(providerUrl)}?name=${Uri.encode(providerName)}")
@@ -165,12 +150,9 @@ object CinelabBridge {
     }
 
     /**
-     * Open the existing detail screen for a title — delegates to the proven
-     * Fragment-based ResultFragmentPhone which loads data, shows episodes,
-     * cast, recommendations, and launches the player.
+     * Open the existing detail screen for a title.
      */
     fun openDetail(context: Context, providerName: String, providerUrl: String) {
-        // Use the existing deep link scheme to open the detail screen
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK
             putExtra("apiName", providerName)
@@ -181,9 +163,6 @@ object CinelabBridge {
 
     // ═══════════ Library ═══════════
 
-    /**
-     * Load bookmarked titles from the local data store.
-     */
     fun loadLibrary(context: Context): List<PosterItem> {
         val items = mutableListOf<PosterItem>()
         try {
@@ -191,7 +170,6 @@ object CinelabBridge {
             keys?.forEach { key ->
                 val data = DataStore.getKey<String>(context, key)
                 if (data != null) {
-                    // Parse the stored bookmark data
                     items.add(PosterItem(
                         id = key,
                         title = key.substringAfterLast("_"),
@@ -207,9 +185,6 @@ object CinelabBridge {
         return items
     }
 
-    /**
-     * Load continue watching entries from the local data store.
-     */
     fun loadContinueWatching(context: Context): List<PosterItem> {
         val items = mutableListOf<PosterItem>()
         try {
@@ -221,7 +196,7 @@ object CinelabBridge {
                         id = key,
                         title = key.substringAfterLast("/"),
                         posterUrl = null,
-                        progressFraction = 0.3f, // Placeholder — real progress from watchPos
+                        progressFraction = 0.3f,
                         providerUrl = key,
                     ))
                 }
@@ -234,9 +209,6 @@ object CinelabBridge {
 
     // ═══════════ Extensions ═══════════
 
-    /**
-     * Get the list of installed plugins from PluginManager.
-     */
     fun getInstalledPlugins(): List<PluginInfo> {
         return try {
             PluginManager.getPluginsOnline().map { data ->
@@ -256,16 +228,14 @@ object CinelabBridge {
         }
     }
 
-    /**
-     * Check if the extension bridge is online (plugins loaded).
-     */
     fun isBridgeOnline(): Boolean {
-        return !PluginManager.isSafeMode() && PluginManager.getPluginsOnline().isNotEmpty()
+        return try {
+            !PluginManager.isSafeMode() && PluginManager.getPluginsOnline().isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
     }
 
-    /**
-     * Toggle a plugin's enabled state.
-     */
     suspend fun togglePlugin(context: Context, filePath: String, enable: Boolean) {
         try {
             if (enable) {
@@ -280,17 +250,11 @@ object CinelabBridge {
 
     // ═══════════ Settings ═══════════
 
-    /**
-     * Read a preference value.
-     */
     fun getPref(context: Context, key: String, default: Boolean): Boolean {
         return PreferenceManager.getDefaultSharedPreferences(context)
             .getBoolean(key, default)
     }
 
-    /**
-     * Write a preference value.
-     */
     fun setPref(context: Context, key: String, value: Boolean) {
         PreferenceManager.getDefaultSharedPreferences(context)
             .edit()
@@ -310,22 +274,13 @@ object CinelabBridge {
             .apply()
     }
 
-    fun getPrefInt(context: Context, key: String, default: Int): Int {
-        return PreferenceManager.getDefaultSharedPreferences(context)
-            .getString(key, default.toString())?.toIntOrNull() ?: default
-    }
-
-    fun setPrefInt(context: Context, key: String, value: Int) {
-        setPrefString(context, key, value.toString())
-    }
-
     // ═══════════ Helpers ═══════════
 
     private fun isProviderEnabled(context: Context, api: MainAPI): Boolean {
         return try {
             val enabled = PreferenceManager.getDefaultSharedPreferences(context)
                 .getStringSet("provider_lang_selection", null)
-            enabled == null || api.name in enabled || true // Default: all enabled
+            enabled == null || api.name in enabled || true
         } catch (e: Exception) {
             true
         }
