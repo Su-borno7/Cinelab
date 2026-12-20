@@ -6450,7 +6450,11 @@ function showUpdateModalNow(kind, payload) {
 }
 
 function requestShowUpdateModal(kind, payload) {
-  if (!$('#modal-root').hidden) { updatePromptQueue.push({ kind, payload }); return; }
+  if (!$('#modal-root').hidden) {
+    if (kind === 'ready' && transitionOpenDownloadModalToReady(payload)) return;
+    updatePromptQueue.push({ kind, payload });
+    return;
+  }
   try { showUpdateModalNow(kind, payload); } catch (err) { console.error('[update] prompt failed:', err); }
 }
 
@@ -6615,7 +6619,10 @@ function showUpdateAvailableModal(payload) {
     label.style.marginTop = '6px';
     prog.append(bar, label);
     card.appendChild(prog);
-    sink = (p) => paintUpdateProgress({ fill, label }, p);
+    sink = (p) => {
+      if (!fill.isConnected) { updateProgressSinks.delete(sink); return; }
+      paintUpdateProgress({ fill, label }, p);
+    };
     updateProgressSinks.add(sink);
     if (updateProgressState) paintUpdateProgress({ fill, label }, updateProgressState);
     const origClose = close;
@@ -6627,6 +6634,8 @@ function showUpdateAvailableModal(payload) {
       try { api.updatesSkip?.(version); } catch { /* best effort */ }
       // A ready prompt for this version may be sitting in the queue behind this modal — drop it.
       purgeQueuedUpdatePrompts((item) => item && item.payload && item.payload.version === version);
+      // …and don't let a ready event that lands after this skip raise it either.
+      updatePromptSeen.add(`ready:${version}`);
       toast(`Download stopped — version ${version} won’t be announced again.`, 'info');
       close();
     };
@@ -6638,43 +6647,64 @@ function showUpdateAvailableModal(payload) {
   if (refCard && refClose) openUpdateModal = { kind: 'available', card: refCard, close: refClose, version };
 }
 
-function showUpdateReadyModal(payload) {
+/** Render the ready-to-install (or manual "update available") body into `card`.
+ *  Shared by the ready-event path and the in-place transition of the open download modal. */
+function renderUpdateReadyCard(card, close, payload) {
   const version = (payload && payload.version) || '?';
   const canSelfUpdate = !!(payload && payload.canSelfUpdate);
+  card.appendChild(el('h2', null, canSelfUpdate ? 'Update ready to install' : 'Update available'));
+  card.appendChild(el('p', null, canSelfUpdate
+    ? `Cinelab ${version} has been downloaded. Restart now to install it, or keep watching — it will install when you quit.`
+    : `Cinelab ${version} is available — you have ${payload && payload.current ? payload.current : 'the current version'}. Download the installer from the release page; your library and settings stay untouched.`));
+  const actions = el('div', 'modal-actions');
+  if (!canSelfUpdate) {
+    const skip = el('button', 'btn btn-ghost', 'Skip this version');
+    skip.onclick = () => { try { api.updatesSkip?.(version); } catch { /* best effort */ } close(); };
+    actions.appendChild(skip);
+  }
+  const later = el('button', 'btn btn-ghost', 'Later');
+  later.onclick = close;
+  const primary = el('button', 'btn btn-accent', canSelfUpdate ? 'Restart now' : 'Download');
+  primary.onclick = async () => {
+    if (canSelfUpdate) {
+      close();
+      try {
+        const ok = await api.updatesInstall();
+        if (ok !== true) toast('Update downloaded — it installs when you quit Cinelab.', 'info', 4000);
+      } catch (err) {
+        toast(`Couldn't install automatically: ${err && err.message ? err.message : err}`, 'error');
+      }
+      return;
+    }
+    try { api.openExternal((payload && payload.url) || 'https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ }
+    close();
+  };
+  actions.append(later, primary);
+  card.appendChild(actions);
+}
+
+function showUpdateReadyModal(payload) {
+  const version = (payload && payload.version) || '?';
   openModal((card, close) => {
     openUpdateModal = { kind: 'ready', card, close, version };
     const origClose = close;
     close = () => { openUpdateModal = null; origClose(); };
-    card.appendChild(el('h2', null, canSelfUpdate ? 'Update ready to install' : 'Update available'));
-    card.appendChild(el('p', null, canSelfUpdate
-      ? `Cinelab ${version} has been downloaded. Restart now to install it, or keep watching — it will install when you quit.`
-      : `Cinelab ${version} is available — you have ${payload && payload.current ? payload.current : 'the current version'}. Download the installer from the release page; your library and settings stay untouched.`));
-    const actions = el('div', 'modal-actions');
-    if (!canSelfUpdate) {
-      const skip = el('button', 'btn btn-ghost', 'Skip this version');
-      skip.onclick = () => { try { api.updatesSkip?.(version); } catch { /* best effort */ } close(); };
-      actions.appendChild(skip);
-    }
-    const later = el('button', 'btn btn-ghost', 'Later');
-    later.onclick = close;
-    const primary = el('button', 'btn btn-accent', canSelfUpdate ? 'Restart now' : 'Download');
-    primary.onclick = async () => {
-      if (canSelfUpdate) {
-        close();
-        try {
-          const ok = await api.updatesInstall();
-          if (ok !== true) toast('Update downloaded — it installs when you quit Cinelab.', 'info', 4000);
-        } catch (err) {
-          toast(`Couldn't install automatically: ${err && err.message ? err.message : err}`, 'error');
-        }
-        return;
-      }
-      try { api.openExternal((payload && payload.url) || 'https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ }
-      close();
-    };
-    actions.append(later, primary);
-    card.appendChild(actions);
+    renderUpdateReadyCard(card, close, payload);
   }, () => { openUpdateModal = null; });
+}
+
+/** When the background download completes while its own progress prompt is on screen,
+ *  re-render THAT modal into the ready state instead of queueing a second prompt the
+ *  user must click through. Returns true when this call handled the event. */
+function transitionOpenDownloadModalToReady(payload) {
+  const version = (payload && payload.version) || '?';
+  if ($('#modal-root').hidden) return false;
+  if (!openUpdateModal || openUpdateModal.kind !== 'available' || openUpdateModal.version !== version) return false;
+  const { card, close } = openUpdateModal;
+  card.innerHTML = ''; // drops the progress bar/label; the download is done anyway
+  renderUpdateReadyCard(card, close, payload);
+  openUpdateModal = { kind: 'ready', card, close, version };
+  return true;
 }
 
 /** Re-render the open download prompt as a failure with an installer link (bug 2). */

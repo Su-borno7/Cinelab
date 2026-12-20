@@ -1,7 +1,35 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.46)
-  Branch history desktop-only, from the JVM bridge to the 1.0.46 release prep (2026-12-19)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.47)
+  Branch history desktop-only, from the JVM bridge to the 1.0.47 release prep (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.47 — Restart prompt no longer waits behind the completed-download message (Dec 19, 2026)
+Branch: arena/7ffc56f6-skystream · 505/505 tests green at release (npm test) · released as desktop-v1.0.47
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] A user-reported bug with a code-review cause, confirmed against the code; NOT reproduced in the
+    packaged app. When the background update download finished while its own progress prompt was on
+    screen, the ready prompt was queued behind that very modal (requestShowUpdateModal queues
+    whenever #modal-root is unhidden) and only appeared after the user clicked "Got it".
+
+[!] Fix (app.js) — when the ready event's version matches the open download-progress prompt, that SAME
+    modal is re-rendered in place into "Update ready to install" (Restart now / Later — the suggested
+    fix in the report). The progress bar/label are dropped and the download-progress sink self-cleans
+    once it is disconnected. Queuing is unchanged for unrelated dialogs and unrelated versions — their
+    contents are never clobbered. Residual scope note: a ready event landing when no download prompt
+    is open shows the ready prompt directly (unchanged); the ready path for manual (non-self-update)
+    platforms is untouched.
+[!] Skip hardening (same flow, caught by the existing test suite) — "Skip this version" on the download
+    prompt now also marks the version ready-seen, so a ready event landing AFTER the skip raises
+    nothing (previously only the queued copy was purged, and the prompt re-appeared once the dialog
+    closed — the guarantee that test encoded was otherwise broken by this fix's transition path).
+[i] Test evidence: 2 new tests (ready during the open download prompt transitions it in place —
+    progress bar gone, versions match, Restart now routes to updates:install with no duplicate prompt
+    behind it; a ready event for a DIFFERENT version stays queued behind the open prompt, keeps its
+    own actions, and surfaces after it closes). 2 existing tests updated to the new behavior —
+    skip-then-ready surfaces nothing; ready landing after the download prompt was closed shows the
+    ready prompt directly. Suite 503 → 505/505 green (npm test). No packaged app tested — packaged
+    behavior remains UNVERIFIED.
+    Shipped from this branch; the tag desktop-v1.0.47 triggers release-desktop.yml.
 
 DESKTOP 1.0.46 — Fullscreen playback chrome: update prompts, subtitle dialogs, toasts and the download quality picker now render during fullscreen (Dec 19, 2026)
 Branch: arena/7ffc56f6-skystream · 503/503 tests green at release (npm test) · released as desktop-v1.0.46

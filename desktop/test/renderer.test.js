@@ -887,6 +887,58 @@ test('player opens the stream in the external player on demand', async () => {
   assert.deepEqual(fake.calls.openExternalUrls, ['https://cdn.example.com/video.m3u8']);
 });
 
+test('update:ready during the open download prompt transitions it in place — no click-through, no duplicate', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  assert.equal(typeof fake.updateHandlers.available, 'function');
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false, 'download prompt is shown');
+  assert.match(root.textContent, /Update available/);
+  assert.ok(root.querySelector('.update-dl-progress'), 'live progress bar is shown while downloading');
+  for (let i = 0; i < 6 && !fake.updateHandlers.ready; i += 1) await flush();
+  fake.updateHandlers.ready({ version: '1.0.99', url: 'https://example.com/release', canSelfUpdate: true, current: '1.0.0-test' });
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(root.hidden, false, 'the SAME modal stays open — it is not replaced or stacked');
+  assert.match(root.textContent, /Update ready to install/, 'the download prompt changed into the ready prompt');
+  assert.match(root.textContent, /1\.0\.99/);
+  assert.doesNotMatch(root.textContent, /Downloading update/);
+  assert.equal(root.querySelector('.update-dl-progress'), null, 'the progress bar is gone');
+  const restart = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Restart now');
+  assert.ok(restart, 'Restart now is offered');
+  restart.click();
+  await flush();
+  assert.equal(fake.calls.updatesInstall, 1, 'Restart now routes to updates:install');
+});
+
+test('update:ready for a version other than the open download prompt stays queued behind it', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
+  fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
+  await flush();
+  await flush();
+  const root = doc.querySelector('#modal-root');
+  assert.equal(root.hidden, false);
+  fake.updateHandlers.ready({ version: '9.9.9', url: 'https://example.com/other', canSelfUpdate: true, current: '1.0.0-test' });
+  await flush();
+  await flush();
+  assert.match(root.textContent, /Update available/, 'the open dialog is not clobbered by an unrelated ready event');
+  assert.doesNotMatch(root.textContent, /9\.9\.9/);
+  const got = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Got it');
+  assert.ok(got, 'the download prompt keeps its own actions');
+  got.click();
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(root.hidden, false, 'the queued ready prompt surfaces once the dialog closes');
+  assert.match(root.textContent, /9\.9\.9/);
+  assert.match(root.textContent, /Update ready to install/);
+});
+
 test('update:ready prompts in-app; Restart now routes to updates:install', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
@@ -3305,7 +3357,7 @@ test('bug 7: closing the downloading prompt does not throw out of the modal clos
 
 /* ─────────── Follow-up review fixes: queued prompts vs skip / failure ─────────── */
 
-test('follow-up 1: a queued ready prompt does NOT surface after skipping the version', async () => {
+test('follow-up 1: a ready event after skipping the version never surfaces the ready prompt', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
   // Main-process state after the skip: nothing downloading, nothing downloaded
@@ -3317,21 +3369,19 @@ test('follow-up 1: a queued ready prompt does NOT surface after skipping the ver
   assert.equal(root.hidden, false);
   assert.match(root.textContent, /Update available/);
   assert.equal(typeof fake.updateHandlers.ready, 'function');
-  // Download finishes while the prompt is open — ready prompt is queued behind it
-  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
-  await flush();
   const skip = [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Skip this version');
   assert.ok(skip, 'skip action offered');
   skip.click();
   await flush();
-  await flush();
-  await flush();
   assert.equal(fake.calls.skippedUpdate, '1.0.99');
-  assert.equal(root.hidden, true, 'the queued ready prompt is dropped — nothing skipped is shown');
+  // The download lands AFTER the skip — the version was declined, so nothing may pop up.
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
+  for (let i = 0; i < 6; i += 1) await flush();
+  assert.equal(root.hidden, true, 'nothing skipped is shown');
   assert.doesNotMatch(root.textContent, /Update ready to install/);
 });
 
-test('follow-up 1: a queued ready prompt DOES surface after closing the prompt when the download is real', async () => {
+test('update:ready landing after the download prompt was closed shows the ready prompt directly', async () => {
   const { window, fake } = await boot();
   const doc = window.document;
   // Main-process state: download actually finished and is waiting
@@ -3339,15 +3389,16 @@ test('follow-up 1: a queued ready prompt DOES surface after closing the prompt w
   for (let i = 0; i < 6 && !fake.updateHandlers.available; i += 1) await flush();
   fake.updateHandlers.available({ version: '1.0.99', canSelfUpdate: true });
   await flush();
-  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
-  await flush();
+  // User closes the download prompt BEFORE the ready event lands — the transition path
+  // is unavailable then, so the ready event must surface the prompt on its own.
   const got = [...doc.querySelector('#modal-root').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Got it');
   got.click();
   await flush();
-  await flush();
-  await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'download prompt closed');
+  fake.updateHandlers.ready({ version: '1.0.99', canSelfUpdate: true, current: '1.0.0-test', url: 'https://example.com/r' });
+  for (let i = 0; i < 6; i += 1) await flush();
   const root = doc.querySelector('#modal-root');
-  assert.equal(root.hidden, false, 'queued ready prompt shown after closing the available prompt');
+  assert.equal(root.hidden, false, 'ready prompt shown on its own');
   assert.match(root.textContent, /Update ready to install/);
   assert.match(root.textContent, /1\.0\.99/);
 });
