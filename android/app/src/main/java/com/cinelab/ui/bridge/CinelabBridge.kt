@@ -24,6 +24,7 @@ object CinelabBridge {
 
     // ═══════════ Home ═══════════
 
+    @Suppress("DEPRECATION_ERROR")
     suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
         val rows = mutableListOf<HomeRow>()
         val heroes = mutableListOf<HeroItem>()
@@ -87,6 +88,7 @@ object CinelabBridge {
 
     // ═══════════ Search ═══════════
 
+    @Suppress("DEPRECATION_ERROR")
     suspend fun searchAllProviders(
         context: Context,
         query: String,
