@@ -29,58 +29,68 @@ object CinelabBridge {
         val rows = mutableListOf<HomeRow>()
         val heroes = mutableListOf<HeroItem>()
 
-        val providers = APIHolder.apis.filter { api ->
-            api.hasMainPage && isProviderEnabled(context, api)
-        }
+        try {
+            val providers = APIHolder.apis.filter { api ->
+                api.hasMainPage && isProviderEnabled(context, api)
+            }
 
-        for (api in providers) {
-            try {
-                val repo = APIRepository(api)
-                val homeResp = repo.getMainPage(1)
-                if (homeResp is Resource.Success) {
-                    val homePage = homeResp.value
-                    // HomePageResponse.items is List<HomePageList>
-                    for (section in homePage.items) {
-                        // HomePageList has .name and .list (List<SearchResponse>)
-                        val items = section.list.map { sr ->
-                            PosterItem(
-                                id = "${api.name}_${sr.url}",
+            for (api in providers) {
+                try {
+                    val repo = APIRepository(api)
+                    val homeResp = repo.getMainPage(1)
+                    if (homeResp is Resource.Success) {
+                        @Suppress("DEPRECATION_ERROR")
+                        val homePage = homeResp.value
+                        @Suppress("DEPRECATION_ERROR")
+                        val sections = homePage.items
+                        for (section in sections) {
+                            @Suppress("DEPRECATION_ERROR")
+                            val searchItems = section.list
+                            val items = searchItems.map { sr ->
+                                @Suppress("DEPRECATION_ERROR")
+                                PosterItem(
+                                    id = "${api.name}_${sr.url}",
+                                    title = sr.name,
+                                    posterUrl = sr.posterUrl,
+                                    typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                    subtitle = api.name,
+                                    providerName = api.name,
+                                    providerUrl = sr.url,
+                                )
+                            }
+                            if (items.isNotEmpty()) {
+                                rows.add(HomeRow(
+                                    title = section.name,
+                                    providerName = api.name,
+                                    items = items,
+                                ))
+                            }
+                        }
+
+                        // Collect hero items from first section
+                        @Suppress("DEPRECATION_ERROR")
+                        val firstSection = sections.firstOrNull()?.list?.take(5)
+                        firstSection?.forEach { sr ->
+                            @Suppress("DEPRECATION_ERROR")
+                            heroes.add(HeroItem(
                                 title = sr.name,
+                                backdropUrl = sr.posterUrl,
                                 posterUrl = sr.posterUrl,
+                                plot = null,
+                                year = null,
+                                rating = null,
                                 typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                subtitle = api.name,
                                 providerName = api.name,
                                 providerUrl = sr.url,
-                            )
-                        }
-                        if (items.isNotEmpty()) {
-                            rows.add(HomeRow(
-                                title = section.name,
-                                providerName = api.name,
-                                items = items,
                             ))
                         }
                     }
-
-                    // Collect hero items from first section
-                    val firstSection = homePage.items.firstOrNull()?.list?.take(5)
-                    firstSection?.forEach { sr ->
-                        heroes.add(HeroItem(
-                            title = sr.name,
-                            backdropUrl = sr.posterUrl,
-                            posterUrl = sr.posterUrl,
-                            plot = null,
-                            year = null,
-                            rating = null,
-                            typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                            providerName = api.name,
-                            providerUrl = sr.url,
-                        ))
-                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
                 }
-            } catch (e: Exception) {
-                android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
             }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Home load failed: ${e.message}")
         }
 
         return Pair(rows, heroes)
@@ -96,29 +106,36 @@ object CinelabBridge {
         val results = mutableListOf<PosterItem>()
         if (query.isBlank()) return results
 
-        val providers = APIHolder.apis.filter { api ->
-            isProviderEnabled(context, api)
-        }
-
-        for (api in providers) {
-            try {
-                val repo = APIRepository(api)
-                val searchResp = repo.search(query, 1)
-                if (searchResp is Resource.Success) {
-                    searchResp.value.items.forEach { sr ->
-                        results.add(PosterItem(
-                            id = "${api.name}_${sr.url}",
-                            title = sr.name,
-                            posterUrl = sr.posterUrl,
-                            typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                            providerName = api.name,
-                            providerUrl = sr.url,
-                        ))
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message}")
+        try {
+            val providers = APIHolder.apis.filter { api ->
+                isProviderEnabled(context, api)
             }
+
+            for (api in providers) {
+                try {
+                    val repo = APIRepository(api)
+                    val searchResp = repo.search(query, 1)
+                    if (searchResp is Resource.Success) {
+                        @Suppress("DEPRECATION_ERROR")
+                        val items = searchResp.value.items
+                        items.forEach { sr ->
+                            @Suppress("DEPRECATION_ERROR")
+                            results.add(PosterItem(
+                                id = "${api.name}_${sr.url}",
+                                title = sr.name,
+                                posterUrl = sr.posterUrl,
+                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                providerName = api.name,
+                                providerUrl = sr.url,
+                            ))
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Search failed: ${e.message}")
         }
 
         return results
