@@ -2593,6 +2593,149 @@ test('fullscreen: Choose quality from the player renders inside the overlay and 
   assert.equal(doc.querySelector('#modal-root').parentElement, overlay);
 });
 
+test('fullscreen: the player button icon and accessible name follow fullscreen state, incl. Escape/F11', async () => {
+  const { window } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush(); await flush(); await flush();
+  const btn = doc.querySelector('#pc-fullscreen');
+  const enterIcon = doc.querySelector('#pc-fullscreen-enter');
+  const exitIcon = doc.querySelector('#pc-fullscreen-exit');
+  assert.equal(btn.getAttribute('aria-label'), 'Enter fullscreen');
+  assert.equal(btn.title, 'Fullscreen');
+  assert.equal(enterIcon.hidden, false);
+  assert.equal(exitIcon.hidden, true);
+  // Fullscreen entered/exited WITHOUT the button (Escape, F11): state must still follow.
+  setFakeFullscreen(window, true);
+  assert.equal(btn.getAttribute('aria-label'), 'Exit fullscreen');
+  assert.equal(btn.title, 'Exit fullscreen');
+  assert.equal(enterIcon.hidden, true);
+  assert.equal(exitIcon.hidden, false);
+  setFakeFullscreen(window, false);
+  assert.equal(btn.getAttribute('aria-label'), 'Enter fullscreen');
+  assert.equal(enterIcon.hidden, false);
+  assert.equal(exitIcon.hidden, true);
+  // Drive the click path end-to-end with a stubbed fullscreen API.
+  const overlay = doc.querySelector('#player-overlay');
+  overlay.requestFullscreen = async () => setFakeFullscreen(window, true);
+  doc.exitFullscreen = async () => setFakeFullscreen(window, false);
+  btn.click();
+  await flush();
+  assert.equal(btn.getAttribute('aria-label'), 'Exit fullscreen');
+  assert.equal(exitIcon.hidden, false);
+  assert.equal(enterIcon.hidden, true);
+  btn.click();
+  await flush();
+  assert.equal(btn.getAttribute('aria-label'), 'Enter fullscreen');
+  assert.equal(enterIcon.hidden, false);
+  assert.equal(exitIcon.hidden, true);
+  // Closing the player re-asserts the enter state immediately.
+  setFakeFullscreen(window, true);
+  doc.querySelector('#player-back').click();
+  await flush(); await flush();
+  assert.equal(btn.getAttribute('aria-label'), 'Enter fullscreen');
+});
+
+test('subtitle shift: WebVTT short-form cues (MM:SS.mmm) move with the offset', async () => {
+  const { window } = await boot();
+  const shift = window.CinelabSubtitle.shiftVttCues;
+  const vtt = ['WEBVTT', '', '00:01.000 --> 00:02.000', 'Short form cue'].join('\n');
+  const out = shift(vtt, 1000);
+  assert.match(out, /00:00:02\.000 --> 00:00:03\.000/, 'short-form cue shifted');
+  assert.match(out, /Short form cue/);
+  const clamped = shift(vtt, -1500);
+  assert.match(clamped, /00:00:00\.000 --> 00:00:00\.500/, 'straddling short-form cue clamps at zero');
+  const dropped = shift(vtt, -3000);
+  assert.doesNotMatch(dropped, /Short form cue/, 'cue wholly before the offset is dropped');
+});
+
+test('subtitle shift: a whitespace-only blank line does not glue the next cue into the previous one', async () => {
+  const { window } = await boot();
+  const shift = window.CinelabSubtitle.shiftVttCues;
+  const vtt = ['WEBVTT', '', '00:00:10.000 --> 00:00:12.000', 'First', '   ', '00:00:20.000 --> 00:00:22.000', 'Second'].join('\n');
+  const out = shift(vtt, 1000);
+  assert.match(out, /00:00:11\.000 --> 00:00:13\.000/);
+  assert.match(out, /00:00:21\.000 --> 00:00:23\.000/);
+  const cueCount = (out.match(/-->/g) || []).length;
+  assert.equal(cueCount, 2, 'both cues stay separate cues');
+});
+
+test('SRT conversion: whitespace-only separator between cues no longer merges them', async () => {
+  const { window } = await boot();
+  const toVtt = window.CinelabSubtitle.toWebVtt;
+  const srt = '1\n00:00:01,000 --> 00:00:02,000\nFirst\n   \n2\n00:00:03,000 --> 00:00:04,000\nSecond\n';
+  const vtt = toVtt(srt);
+  const cues = vtt.split('\n\n').filter((b) => b.includes('-->'));
+  assert.equal(cues.length, 2, 'two cues, not one merged cue');
+  assert.match(cues[0], /First/);
+  assert.doesNotMatch(cues[0], /Second/);
+  assert.doesNotMatch(cues[0], /00:00:03/);
+  assert.match(cues[1], /Second/);
+});
+
+test('ASS conversion: a mid-line Text field keeps only the Text, never trailing MarginL/MarginV', async () => {
+  const { window } = await boot();
+  const toVtt = window.CinelabSubtitle.toWebVtt;
+  const ass = [
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize',
+    'Style: Default,Arial,20',
+    '[Events]',
+    'Format: Start, End, Text, MarginL, MarginV',
+    'Dialogue: 0:00:01.00,0:00:02.00,Hello,10,20',
+    'Dialogue: 0:00:03.00,0:00:04.00,Hello, World,10,20',
+  ].join('\n');
+  const vtt = toVtt(ass);
+  assert.ok(vtt.split('\n').includes('Hello'), 'comma-less mid-line Text stays clean');
+  assert.ok(vtt.split('\n').includes('Hello, World'), 'a comma INSIDE the Text field survives');
+  assert.doesNotMatch(vtt, /10,20/, 'trailing MarginL/MarginV never leak into the dialogue');
+  assert.doesNotMatch(vtt, /Default/);
+});
+
+test('OpenSubtitles: a download landing after the user left the episode is never attached', async () => {
+  const { window, fake } = await boot({ secretSet: { openSubtitlesApiKey: true } });
+  const doc = window.document;
+  const srt = '1\n00:00:01,000 --> 00:00:04,000\nEp1 sub\n';
+  fake.api.openSubtitlesSearch = async () => ({
+    status: 'ok',
+    total: 1,
+    results: [{ id: 1, lang: 'en', release: 'Show.S01E01.WEB', fileId: 42, fileName: 'show.s01e01.srt', downloads: 1, rating: 9, hearingImpaired: false, uploader: null }],
+  });
+  let releaseDownload = null;
+  fake.api.openSubtitlesDownload = () => new Promise((res) => {
+    releaseDownload = () => res({ status: 'ok', fileName: 'show.s01e01.srt', text: srt });
+  });
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  doc.querySelectorAll('.episode-btn')[0].click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const osBtn = [...doc.querySelectorAll('#player-subs-list .source-item')].find((b) => /Search OpenSubtitles/.test(b.textContent));
+  osBtn.click();
+  await flush();
+  const modal = doc.querySelector('#modal-root');
+  const searchBtn = [...modal.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Search');
+  searchBtn.click();
+  await flush();
+  await flush();
+  const row = modal.querySelector('.os-row');
+  assert.ok(row, 'one result rendered');
+  row.click(); // fires the download — promise held open until releaseDownload()
+  // The user moves on to episode 2 before the download lands.
+  [...doc.querySelectorAll('.episode-btn')][1].click();
+  for (let i = 0; i < 8; i += 1) await flush();
+  releaseDownload();
+  for (let i = 0; i < 10; i += 1) await flush();
+  assert.equal(doc.querySelector('#modal-root').hidden, true, 'the modal closed when the download landed');
+  assert.equal(doc.querySelectorAll('#player-video track').length, 0, 'ep1 subtitle never attaches to episode 2');
+  assert.equal(doc.querySelector('#player-subs-list .sub-external-row'), null, 'no external row added for the abandoned session');
+  assert.match($toastRootText(doc), /not attached/, 'the user is told the subtitle was not attached');
+});
+
 test('launch auto-update: extensions that updated raise a modal naming them', async () => {
   const { window } = await boot({
     checkUpdatesOnLaunch: true,

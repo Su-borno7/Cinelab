@@ -3573,12 +3573,18 @@ function vttTimestamp(h, m, s, frac) {
 }
 function normalizeVttText(t) {
   // VTT allows only '.' millisecond separators; some servers write SRT-style commas into VTT files.
-  return t.replace(/(\d{1,2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  return t.replace(/((?:\d{1,3}:)?\d{1,2}:\d{2}),(\d{1,3})/g, '$1.$2');
 }
 function srtToVtt(t) {
-  const blocks = t.split(/\n{2,}/);
+  const rawBlocks = [];
+  let cur = [];
+  for (const l of t.split('\n')) {
+    if (!l.trim()) { if (cur.length) { rawBlocks.push(cur.join('\n')); cur = []; } continue; }
+    cur.push(l);
+  }
+  if (cur.length) rawBlocks.push(cur.join('\n'));
   const cues = [];
-  for (const block of blocks) {
+  for (const block of rawBlocks) {
     const lines = block.split('\n').map((l) => l.replace(/\s+$/g, '')).filter((l) => l.trim());
     const ti = lines.findIndex((l) => l.includes('-->'));
     if (ti === -1) continue;
@@ -3625,11 +3631,12 @@ function assToVtt(t) {
   const iEnd = idx('end', 2);
   const iText = idx('text', 9);
   const cues = [];
+  const trailing = format ? Math.max(0, format.length - 1 - iText) : 0; // fields AFTER text, when Format puts Text mid-line
   for (const row of rows) {
     const parts = row.split(',');
     const start = assTimeToVtt(parts[iStart]);
     const end = assTimeToVtt(parts[iEnd]);
-    const body = parts.slice(iText).join(',')
+    const body = (trailing ? parts.slice(iText, parts.length - trailing) : parts.slice(iText)).join(',')
       .replace(/\{[^}]*\}/g, '') // override tags like {\an8}
       .replace(/\\N/gi, '\n')
       .replace(/\\h/g, ' ')
@@ -3660,23 +3667,29 @@ function formatVttTimestampMs(ms) {
   const s = Math.floor(rest / 1000); const msPart = rest - s * 1000;
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(msPart).padStart(3, '0')}`;
 }
-const VTT_CUE_LINE_RE = /^(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})\s+-->\s+(\d{1,2}):(\d{2}):(\d{2})[.,](\d{1,3})(.*)$/;
+const VTT_CUE_LINE_RE = /^(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})\s+-->\s+(?:(\d{1,3}):)?(\d{1,2}):(\d{2})[.,](\d{1,3})(.*)$/;
 /** Shift every cue by `shiftMs` (positive = cues later). Cues ending at or before
  *  zero are dropped with their whole block; partially overlapping cues clamp at 0. */
 function shiftVttCues(text, shiftMs) {
   const ms = Math.round(Number(shiftMs) || 0);
   if (!ms) return String(text || '');
-  const blocks = String(text || '').split(/\n{2,}/);
+  const rawBlocks = [];
+  let curBlock = [];
+  for (const l of String(text || '').split('\n')) {
+    if (!l.trim()) { if (curBlock.length) { rawBlocks.push(curBlock.join('\n')); curBlock = []; } continue; }
+    curBlock.push(l);
+  }
+  if (curBlock.length) rawBlocks.push(curBlock.join('\n'));
   const out = [];
-  for (const block of blocks) {
+  for (const block of rawBlocks) {
     if (/^WEBVTT\b/i.test(block.trimStart())) { out.push(block); continue; } // header (incl. NOTE blocks before cues are kept as-is)
     const lines = block.split('\n');
     const ti = lines.findIndex((l) => l.includes('-->'));
     if (ti === -1) { out.push(block); continue; } // cue identifiers/text with no timeline line stay untouched
     const m = VTT_CUE_LINE_RE.exec(lines[ti].trim());
     if (!m) { out.push(block); continue; } // unparsable timeline stays as-is rather than dropping content
-    const start = parseVttTimestampMs(m[1], m[2], m[3], m[4]) + ms;
-    const end = parseVttTimestampMs(m[5], m[6], m[7], m[8]) + ms;
+    const start = parseVttTimestampMs(m[1] || 0, m[2], m[3], m[4]) + ms;
+    const end = parseVttTimestampMs(m[5] || 0, m[6], m[7], m[8]) + ms;
     if (!(end > 0)) continue; // cue fell wholly before the restart offset — drop it
     const clampedStart = Math.max(0, start);
     lines[ti] = `${formatVttTimestampMs(clampedStart)} --> ${formatVttTimestampMs(end)}${m[9] || ''}`;
@@ -3995,10 +4008,16 @@ function openSubtitleSearchModal() {
           row.title = 'Download and attach this subtitle';
           row.onclick = async () => {
             row.disabled = true;
+            const sessionKey = player.progressKey; // pin the session this row was opened for
             try {
               const dlRes = await api.openSubtitlesDownload({ fileId: r.fileId });
               if (!dlRes || dlRes.status !== 'ok') { toast((dlRes && dlRes.message) || 'Download failed', 'error'); row.disabled = false; return; }
               close();
+              if (player.progressKey !== sessionKey || $('#player-overlay').hidden) {
+                // The user moved to another episode/title while the download ran — never attach it there.
+                toast('Subtitle downloaded, but you left the episode — it was not attached.', 'info', 5000);
+                return;
+              }
               await registerExternalSubtitle({ name: dlRes.fileName, text: dlRes.text, source: 'OpenSubtitles' });
               toast('Subtitle attached', 'success');
             } catch (err) {
@@ -4144,6 +4163,7 @@ async function teardownPlayerMedia() {
 async function closePlayer() {
   // The overlay is about to stop rendering; the dialog/toast roots must not be trapped inside it.
   try { setOverlayLayersParked(false); } catch { /* fullscreenchange will move them back */ }
+  try { syncFullscreenButton(false); } catch { /* re-confirmed on fullscreenchange */ }
   if ($('#player-overlay').hidden && !pipActiveNow()) return;
   clearStallWatchdog();
   setPlayerLoading(false);
@@ -4204,7 +4224,7 @@ overlay.addEventListener('click', (e) => {
 });
 $('#player-back').addEventListener('click', closePlayer);
 $('#pc-fullscreen').addEventListener('click', () => {
-  if (document.fullscreenElement) document.exitFullscreen();
+  if (document.fullscreenElement) document.exitFullscreen?.();
   else overlay.requestFullscreen?.();
   syncOverlayLayers();
 });
@@ -4228,10 +4248,27 @@ function setOverlayLayersParked(parked) {
   }
   overlayLayersInside = parked;
 }
+/** Swap the fullscreen button's icon + accessible name to match fullscreen state. */
+const pcFullscreenBtn = () => $('#pc-fullscreen');
+const fsIconEnter = () => $('#pc-fullscreen-enter');
+const fsIconExit = () => $('#pc-fullscreen-exit');
+function syncFullscreenButton(isFullscreen) {
+  const btn = pcFullscreenBtn();
+  if (!btn) return;
+  btn.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
+  btn.title = isFullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  const enter = fsIconEnter();
+  const exit = fsIconExit();
+  if (enter) enter.hidden = isFullscreen;
+  if (exit) exit.hidden = !isFullscreen;
+}
 function syncOverlayLayers() {
-  setOverlayLayersParked(document.fullscreenElement === $('#player-overlay'));
+  const fs = document.fullscreenElement === $('#player-overlay');
+  setOverlayLayersParked(fs);
+  syncFullscreenButton(fs);
 }
 document.addEventListener('fullscreenchange', syncOverlayLayers);
+syncFullscreenButton(false); // markup defaults, re-asserted in case of drift
 /* Picture in picture — keep the episode playing while browsing.
    Primary path is Document Picture-in-Picture (Chromium 116+, Electron ≥ 31): we own the
    DOM of the always-on-top window, so the timeline slider is wired to the same seek

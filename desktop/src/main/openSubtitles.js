@@ -42,6 +42,19 @@ function friendlyHttpError(status, apiMessage) {
   return msg ? `OpenSubtitles: ${msg} (HTTP ${status})` : `OpenSubtitles returned HTTP ${status}`;
 }
 
+/** Episode numbers explicitly named in a filename (S01E02, s1e2, 1x02, E02, “episode 2”) —
+ *  used to reject a lone file whose episode contradicts the request. Same rule as
+ *  fileNameSeasons: bare numbers are never evidence. */
+function fileNameEpisodes(n) {
+  const out = [];
+  const t = String(n || '').toLowerCase();
+  const push = (v) => { const x = Number(v); if (Number.isFinite(x) && x > 0 && !out.includes(x)) out.push(x); };
+  for (const m of t.matchAll(/(?:^|[^a-z\d])s0*\d{1,4}[ ._-]*(?:e|x)0*(\d{1,4})(?!\d)/g)) push(m[1]); // s01e02 / s1e2
+  for (const m of t.matchAll(/(?:^|[^\d])\d{1,2}x0*(\d{1,4})(?!\d)/g)) push(m[1]);                       // 1x02
+  for (const m of t.matchAll(/(?:^|[^a-z\d])e(?:p(?:isode)?)?[ ._-]*0*(\d{1,4})(?!\d)/g)) push(m[1]);     // e02 / ep02 / episode 02
+  return out;
+}
+
 /** Seasons explicitly named in a filename (S02, 2x03, "season 2") — used to reject
  *  episode-only evidence when the file belongs to a DIFFERENT season. The NxMM arm
  *  caps the season at 2 digits so resolution tags (1920x1080, 1280x720) never count. */
@@ -49,7 +62,7 @@ function fileNameSeasons(n) {
   const out = [];
   const t = String(n || '').toLowerCase();
   const push = (v) => { const x = Number(v); if (Number.isFinite(x) && x > 0 && !out.includes(x)) out.push(x); };
-  for (const m of t.matchAll(/s0*(\d{1,4})(?!\d)/g)) push(m[1]);
+  for (const m of t.matchAll(/(?:^|[^a-z])s0*(\d{1,4})(?!\d)/g)) push(m[1]); // token boundary: the "s2024" in "News2024" is a year, not a season
   for (const m of t.matchAll(/(?:^|[^\d])(\d{1,2})x0*\d{1,4}(?!\d)/g)) push(m[1]); // 1x03 / 12x07 only — 1920x1080: no 1–2-digit season preceded by a non-digit
   for (const m of t.matchAll(/season[ ._-]*0*(\d{1,4})(?!\d)/g)) push(m[1]);
   return out;
@@ -110,9 +123,12 @@ function pickSubtitleFile(files, { season, episode } = {}) {
   if (bestScore > 0) return best;
   if (withId.length === 1) {
     // Lone unverifiable file stays (the server already scoped it) — but a lone file
-    // whose name PROVES the wrong season is not a fallback, it's a mismatch.
+    // whose name PROVES a different season or a different episode is not a fallback,
+    // it's a mismatch.
     const seasons = fileNameSeasons(withId[0].file_name);
     if (s && seasons.length && !seasons.includes(s)) return null;
+    const episodes = fileNameEpisodes(withId[0].file_name);
+    if (e && episodes.length && !episodes.includes(e)) return null;
     return withId[0];
   }
   return null;
@@ -259,4 +275,4 @@ async function download({ apiKey, fileId, fetchImpl, userAgent } = {}) {
   return { status: 'ok', fileName, text };
 }
 
-module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES, pickSubtitleFile, scoreEpisodeFileName, fileNameSeasons };
+module.exports = { search, download, sanitizeLangs, API_BASE, MAX_TEXT_BYTES, pickSubtitleFile, scoreEpisodeFileName, fileNameSeasons, fileNameEpisodes };

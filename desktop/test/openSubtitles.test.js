@@ -248,3 +248,34 @@ test('a resolution tag is not a season (Show.1920x1080.E03.srt)', () => {
   assert.equal(scoreEpisodeFileName('Show.1920x1080.S02E03.srt', 1, 3), 0, 'an explicit season tag still rejects, resolution or not');
   assert.equal(scoreEpisodeFileName('Show.1920x1080.S02E03.srt', 2, 3), 2, '…and still scores strong for season 2');
 });
+
+test('pickSubtitleFile: a lone file naming a DIFFERENT episode is a mismatch, not a fallback', () => {
+  const { pickSubtitleFile } = require('../src/main/openSubtitles');
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'Show S01E02.srt' }], { season: 1, episode: 3 }), null);
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'Show 1x02.srt' }], { season: 1, episode: 3 }), null);
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'show.ep02.srt' }], { season: 1, episode: 3 }), null);
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'Show S01E03.srt' }], { season: 1, episode: 3 }).file_id, 9, 'lone matching file stays');
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'subtitle.srt' }], { season: 1, episode: 3 }).file_id, 9, 'lone unverifiable stays (server scoped)');
+  assert.equal(pickSubtitleFile([{ file_id: 9, file_name: 'Show S02E03.srt' }], { season: 1, episode: 3 }), null, 'lone wrong-season stays rejected');
+});
+
+test('fileNameSeasons: a year inside a word is not a season; standalone S2024 is', () => {
+  const { fileNameSeasons, scoreEpisodeFileName } = require('../src/main/openSubtitles');
+  assert.deepEqual(fileNameSeasons('News2024.E03.srt'), [], 'News2024 is a title/year — no season token');
+  assert.equal(scoreEpisodeFileName('News2024.E03.srt', 1, 3), 1, 'the valid file is offered as a weak episode match');
+  assert.deepEqual(fileNameSeasons('Show.S01E03.srt'), [1]);
+  assert.deepEqual(fileNameSeasons('Show S2024 E03.srt'), [2024], 'a standalone S2024 token reads as a 4-digit season');
+  assert.deepEqual(fileNameSeasons('1920x1080.E03.srt'), [], 'resolutions are still never seasons');
+  assert.deepEqual(fileNameSeasons('news2024.s01e03.srt'), [1], 'a real S01 token after a year-title still parses');
+});
+
+test('fileNameEpisodes: explicit episode markers extract the episode; bare numbers never do', () => {
+  const { fileNameEpisodes } = require('../src/main/openSubtitles');
+  assert.deepEqual(fileNameEpisodes('Show S01E02.srt'), [2]);
+  assert.deepEqual(fileNameEpisodes('Show 1x02.srt'), [2]);
+  assert.deepEqual(fileNameEpisodes('show.ep02.srt'), [2]);
+  assert.deepEqual(fileNameEpisodes('Show.Episode.02.srt'), [2]);
+  assert.deepEqual(fileNameEpisodes('episode 4.srt'), [4]);
+  assert.deepEqual(fileNameEpisodes('S01.srt'), []);
+  assert.deepEqual(fileNameEpisodes('show.srt'), []);
+});

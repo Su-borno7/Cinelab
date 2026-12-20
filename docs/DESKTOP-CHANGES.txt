@@ -1,7 +1,79 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.47)
-  Branch history desktop-only, from the JVM bridge to the 1.0.47 release prep (2026-12-19)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.48)
+  Branch history desktop-only, from the JVM bridge to the unreleased fullscreen-icon fix (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.48 — Fullscreen player button state fix + six subtitle-integrity fixes from a code review of the release (Dec 19–20, 2026)
+Branch: arena/7ffc56f6-skystream · 514/514 tests green at release (npm test) · released as desktop-v1.0.48
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] A user-reported bug, consistent with the code; NOT reproduced in the packaged app. In fullscreen
+    playback the player's fullscreen button kept the expand icon and its accessible label instead of
+    switching to the exit state — and the label was a static title="Fullscreen" with no aria-label at
+    all, so screen readers were never told the state had changed.
+
+[!] Fix (index.html + app.js) — the button carries both icons (expand / compress); the hidden one is
+    toggled and the accessible name/title swap between "Enter fullscreen"/"Fullscreen" and "Exit
+    fullscreen"/"Exit fullscreen". State syncs from syncOverlayLayers(), which every fullscreen
+    transition lands in: the button click, the 'f' shortcut, and fullscreenchange (Escape / F11
+    exits). closePlayer() re-asserts the Enter state immediately (before the spec-mandated
+    fullscreenchange arrives). document.exitFullscreen() is now optional-chained like the rest.
+[i] Test evidence: 1 new test — icon + aria-label/title follow fullscreen state entered via the
+    browser path (fullscreenchange) and via the click path with a stubbed fullscreen API, and
+    closePlayer re-asserts Enter. Suite 505 → 506/506 green (npm test). No packaged app tested —
+    packaged behavior remains UNVERIFIED.
+
+[!] Fix set 2 (app.js + main/openSubtitles.js) — six findings from a code review of the released
+    build, implemented at function level; NONE of these is confirmed as the cause of the
+    owner-reported previous-episode subtitle symptom, and none was run in the packaged app.
+
+    1. Wrong-episode attach after a delayed download (UI path). The OpenSubtitles modal's row
+       handler awaited the download, closed the modal, then attached — never checking the player
+       still showed the episode the download was requested for. A user who switched episodes (or
+       closed the player) while the download ran had the previous episode's subtitle attached to
+       the new session. Fix: the row handler pins player.progressKey (provider:url::season::episode)
+       at click time; when the download lands the modal closes but the subtitle attaches only if
+       the pinned key still matches the current session AND the overlay is visible — otherwise a
+       toast says it was not attached. Re-opening the SAME episode still attaches.
+
+    2. Lone-file fallback ignored wrong episodes (server result pick). pickSubtitleFile() trusted
+       a lone unverifiable file except for a proven wrong season; a file naming a DIFFERENT episode
+       (Show S01E02.srt for an S01E03 request) slipped through. Fix: new fileNameEpisodes() detects
+       explicit episode markers (s01e02 / s1e2 / 1x02 / e02 / ep02 / episode 2); the lone-file
+       fallback now rejects the pick when the name proves a conflicting episode, mirroring the
+       season rule. Bare numbers remain non-evidence.
+
+    3. Title digits misread as a season (server result pick). fileNameSeasons() matched a bare 's'
+       anywhere, so "News2024.E03.srt" parsed as season 2024 and a valid result was rejected for
+       the wrong reason. Fix: the 'sNNN' arm now requires a non-letter (or string start) before the
+       's' — years and embedded digits are no longer season tokens (a standalone S2024 still is).
+
+    4. Short-form WebVTT cues never shifted (subtitle import). VTT_CUE_LINE_RE required the hours
+       group, so "00:01.000 --> 00:02.000" cues were skipped by -ss offsets and timing nudges.
+       Fix: hours made optional in the regex (absent hours read as 0); normalizeVttText() also
+       converts comma millisecond separators in short-form cues. Bonus, same class of bug: the
+       cue-block splitter now tolerates whitespace-only blank lines so a cue line can no longer
+       be glued onto the previous cue during shifting.
+
+    5. ASS dialogue kept trailing fields when Text was mid-line. assToVtt() joined Text and every
+       field after it, leaking e.g. MarginL/MarginV into the rendered dialogue. Fix: exactly the
+       declared trailing fields (Format length minus Text index) are sliced off; commas inside the
+       Text field are preserved.
+
+    6. Whitespace-only blank line merged SRT cues. srtToVtt() split cues on /\n{2,}/, which a line
+       of spaces is not — the next cue's number and timestamps were swallowed into the previous
+       cue's text. Fix: cues split on any all-whitespace line boundary; blocks reassemble identically.
+
+[i] Test evidence: 8 new tests — subtitle shift/short-form/whitespace-blank cues, SRT merge,
+    ASS trailing-field slice (both via window.CinelabSubtitle) and a deferred-download
+    episode-switch test that releases the download after the user switches to episode 2 and
+    asserts no track is attached + the "not attached" toast (jsdom, via the real modal path).
+    OpenSubtitles: lone-wrong-episode rejection, year-title season parsing, episode-marker
+    extraction. Suite 506 → 514/514 green (npm test).
+[!] Verification limits: function-level and jsdom tests only. No packaged app, real playback,
+    or live OpenSubtitles service was exercised — behavior there remains UNVERIFIED. Symptom
+    attribution remains open: issue 1 is the only finding that could attach a subtitle to a
+    different episode, but the owner's report has not been re-tested against this fix, and
+    which (if any) of these caused the reported previous-episode subtitle is still unconfirmed.
 
 DESKTOP 1.0.47 — Restart prompt no longer waits behind the completed-download message (Dec 19, 2026)
 Branch: arena/7ffc56f6-skystream · 505/505 tests green at release (npm test) · released as desktop-v1.0.47
