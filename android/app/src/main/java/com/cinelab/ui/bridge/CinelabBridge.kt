@@ -11,7 +11,6 @@ import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.mvvm.Resource
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.ui.APIRepository
-import com.lagradost.cloudstream3.utils.DataStore
 import com.cinelab.ui.components.PosterItem
 import com.cinelab.ui.screens.home.HeroItem
 import com.cinelab.ui.screens.home.HomeRow
@@ -38,8 +37,6 @@ object CinelabBridge {
         query: String,
     ): List<PosterItem> {
         // TODO: Implement actual search
-        // The API types use deprecated constructors with ERROR level
-        // which prevents property access. Return empty for now.
         return emptyList()
     }
 
@@ -85,47 +82,13 @@ object CinelabBridge {
     // ═══════════ Library ═══════════
 
     fun loadLibrary(context: Context): List<PosterItem> {
-        val items = mutableListOf<PosterItem>()
-        try {
-            val keys = DataStore.getKeys(context, "bookmarked")
-            keys?.forEach { key ->
-                val data = DataStore.getKey<String>(context, key)
-                if (data != null) {
-                    items.add(PosterItem(
-                        id = key,
-                        title = key.substringAfterLast("_"),
-                        posterUrl = null,
-                        providerName = key.substringBefore("_"),
-                        providerUrl = key,
-                    ))
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Library load failed: ${e.message}")
-        }
-        return items
+        // TODO: Connect to CloudStreamApp.getKey/setKey data store
+        return emptyList()
     }
 
     fun loadContinueWatching(context: Context): List<PosterItem> {
-        val items = mutableListOf<PosterItem>()
-        try {
-            val keys = DataStore.getKeys(context, "watchPos")
-            keys?.forEach { key ->
-                val data = DataStore.getKey<String>(context, key)
-                if (data != null) {
-                    items.add(PosterItem(
-                        id = key,
-                        title = key.substringAfterLast("/"),
-                        posterUrl = null,
-                        progressFraction = 0.3f,
-                        providerUrl = key,
-                    ))
-                }
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Continue watching load failed: ${e.message}")
-        }
-        return items
+        // TODO: Connect to watch position data store
+        return emptyList()
     }
 
     // ═══════════ Extensions ═══════════
@@ -138,8 +101,8 @@ object CinelabBridge {
                     version = data.version.toString(),
                     description = null,
                     iconUrl = null,
-                    repoName = data.repositoryName ?: "Unknown",
-                    isEnabled = !data.isDisabled,
+                    repoName = "Unknown",
+                    isEnabled = true,
                     filePath = data.filePath,
                 )
             }
@@ -158,15 +121,7 @@ object CinelabBridge {
     }
 
     suspend fun togglePlugin(context: Context, filePath: String, enable: Boolean) {
-        try {
-            if (enable) {
-                PluginManager.enablePlugin(context, filePath)
-            } else {
-                PluginManager.disablePlugin(context, filePath)
-            }
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Toggle plugin failed: ${e.message}")
-        }
+        // TODO: Connect to PluginManager.enablePlugin/disablePlugin
     }
 
     // ═══════════ Settings ═══════════
