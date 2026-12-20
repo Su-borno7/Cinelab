@@ -1,5 +1,7 @@
 package com.cinelab.ui.screens.detail
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -10,9 +12,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -272,7 +271,7 @@ private fun DetailHero(
                 .padding(12.dp),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                imageVector = CinelabIcons.ArrowBack,
                 contentDescription = "Back",
                 tint = Color.White,
                 modifier = Modifier.size(24.dp),
@@ -405,7 +404,7 @@ private fun DetailHero(
                             .background(if (isInLibrary) colors.accentSoft else colors.surface2),
                     ) {
                         Icon(
-                            imageVector = if (isInLibrary) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                            imageVector = if (isInLibrary) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
                             contentDescription = if (isInLibrary) "In library" else "Add to library",
                             tint = if (isInLibrary) colors.accent else colors.textMuted,
                         )

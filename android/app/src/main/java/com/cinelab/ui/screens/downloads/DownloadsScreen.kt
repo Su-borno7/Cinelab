@@ -1,12 +1,12 @@
 package com.cinelab.ui.screens.downloads
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -130,7 +130,7 @@ private fun DownloadRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.Download,
+                imageVector = CinelabIcons.Download,
                 contentDescription = null,
                 tint = colors.accent,
                 modifier = Modifier.size(22.dp),
@@ -186,13 +186,13 @@ private fun DownloadRow(
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             when (item.status) {
                 DownloadStatus.DOWNLOADING -> IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                    Icon(CinelabIcons.Close, contentDescription = "Cancel", tint = colors.textMuted, modifier = Modifier.size(16.dp))
                 }
                 DownloadStatus.ERROR, DownloadStatus.CANCELLED, DownloadStatus.INTERRUPTED -> IconButton(onClick = onRetry, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Retry", tint = colors.accent, modifier = Modifier.size(16.dp))
+                    Icon(CinelabIcons.Refresh, contentDescription = "Retry", tint = colors.accent, modifier = Modifier.size(16.dp))
                 }
                 DownloadStatus.DONE -> IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Filled.Delete, contentDescription = "Remove", tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                    Icon(CinelabIcons.Delete, contentDescription = "Remove", tint = colors.textMuted, modifier = Modifier.size(16.dp))
                 }
                 else -> {}
             }

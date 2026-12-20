@@ -1,5 +1,7 @@
 package com.cinelab.ui.screens.search
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,10 +11,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -226,7 +224,7 @@ private fun SearchBox(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Filled.Search,
+            imageVector = CinelabIcons.Search,
             contentDescription = null,
             tint = colors.textFaint,
             modifier = Modifier.size(20.dp),
@@ -260,7 +258,7 @@ private fun SearchBox(
         if (query.isNotEmpty()) {
             IconButton(onClick = onClear) {
                 Icon(
-                    imageVector = Icons.Filled.Close,
+                    imageVector = CinelabIcons.Close,
                     contentDescription = "Clear",
                     tint = colors.textMuted,
                     modifier = Modifier.size(18.dp),
@@ -302,7 +300,7 @@ private fun HistoryChip(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.Close,
+                imageVector = CinelabIcons.Close,
                 contentDescription = "Remove",
                 tint = colors.textFaint,
                 modifier = Modifier.size(12.dp),

@@ -1,5 +1,7 @@
 package com.cinelab.ui.screens.extensions
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -8,8 +10,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -431,7 +431,7 @@ private fun ExtensionCard(
             )
             IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
                 Icon(
-                    Icons.Filled.Delete,
+                    CinelabIcons.Delete,
                     contentDescription = "Remove",
                     tint = colors.textMuted,
                     modifier = Modifier.size(16.dp),
@@ -484,7 +484,7 @@ private fun RepositoryCard(
         }
         IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
             Icon(
-                Icons.Filled.Delete,
+                CinelabIcons.Delete,
                 contentDescription = "Remove",
                 tint = colors.textMuted,
                 modifier = Modifier.size(16.dp),

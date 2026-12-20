@@ -1,14 +1,13 @@
 package com.cinelab.ui.screens.player
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -65,7 +64,7 @@ fun PlayerOverlay(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Filled.PlayCircle,
+                imageVector = CinelabIcons.PlayCircle,
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.15f),
                 modifier = Modifier.size(80.dp),
@@ -109,7 +108,7 @@ fun PlayerOverlay(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        Icons.AutoMirrored.Filled.ArrowBack,
+                        CinelabIcons.ArrowBack,
                         contentDescription = "Back",
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(24.dp),
@@ -185,7 +184,7 @@ fun PlayerOverlay(
                     // Play/Pause
                     IconButton(onClick = { isPlaying = !isPlaying }) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            imageVector = if (isPlaying) CinelabIcons.Pause else CinelabIcons.PlayArrow,
                             contentDescription = if (isPlaying) "Pause" else "Play",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(28.dp),
@@ -227,7 +226,7 @@ fun PlayerOverlay(
                     // Mute
                     IconButton(onClick = { isMuted = !isMuted }) {
                         Icon(
-                            imageVector = if (isMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+                            imageVector = if (isMuted) CinelabIcons.VolumeOff else CinelabIcons.VolumeUp,
                             contentDescription = if (isMuted) "Unmute" else "Mute",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp),
@@ -237,7 +236,7 @@ fun PlayerOverlay(
                     // Download
                     IconButton(onClick = { /* Download stream */ }) {
                         Icon(
-                            Icons.Filled.Download,
+                            CinelabIcons.Download,
                             contentDescription = "Download",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp),
@@ -247,7 +246,7 @@ fun PlayerOverlay(
                     // Library
                     IconButton(onClick = { /* Toggle library */ }) {
                         Icon(
-                            Icons.Filled.BookmarkBorder,
+                            CinelabIcons.BookmarkBorder,
                             contentDescription = "Library",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp),
@@ -257,7 +256,7 @@ fun PlayerOverlay(
                     // Fullscreen
                     IconButton(onClick = { /* Toggle fullscreen */ }) {
                         Icon(
-                            Icons.Filled.Fullscreen,
+                            CinelabIcons.Fullscreen,
                             contentDescription = "Fullscreen",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp),
@@ -267,7 +266,7 @@ fun PlayerOverlay(
                     // PiP
                     IconButton(onClick = { /* Toggle PiP */ }) {
                         Icon(
-                            Icons.Filled.PictureInPictureAlt,
+                            CinelabIcons.PiP,
                             contentDescription = "Picture in picture",
                             tint = Color.White.copy(alpha = 0.85f),
                             modifier = Modifier.size(22.dp),

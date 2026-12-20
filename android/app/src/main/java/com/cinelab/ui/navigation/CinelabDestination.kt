@@ -1,21 +1,7 @@
 package com.cinelab.ui.navigation
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.Extension
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.cinelab.ui.theme.CinelabIcons
 
 /**
  * Navigation destinations matching the desktop app's top command bar:
@@ -34,51 +20,51 @@ sealed class CinelabDestination(
     data object Home : CinelabDestination(
         route = "home",
         label = "Home",
-        filledIcon = Icons.Filled.Home,
-        outlinedIcon = Icons.Outlined.Home,
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
     )
 
     data object Explore : CinelabDestination(
         route = "explore",
         label = "Explore",
-        filledIcon = Icons.Filled.Explore,
-        outlinedIcon = Icons.Outlined.Explore,
+        filledIcon = CinelabIcons.Explore,
+        outlinedIcon = CinelabIcons.ExploreOutlined,
     )
 
     data object Search : CinelabDestination(
         route = "search",
         label = "Search",
-        filledIcon = Icons.Filled.Search,
-        outlinedIcon = Icons.Outlined.Search,
+        filledIcon = CinelabIcons.Search,
+        outlinedIcon = CinelabIcons.Search,
     )
 
     data object Library : CinelabDestination(
         route = "library",
         label = "Library",
-        filledIcon = Icons.Filled.Bookmark,
-        outlinedIcon = Icons.Outlined.BookmarkBorder,
+        filledIcon = CinelabIcons.Bookmark,
+        outlinedIcon = CinelabIcons.BookmarkBorder,
     )
 
     data object Downloads : CinelabDestination(
         route = "downloads",
         label = "Downloads",
-        filledIcon = Icons.Filled.Download,
-        outlinedIcon = Icons.Outlined.Download,
+        filledIcon = CinelabIcons.Download,
+        outlinedIcon = CinelabIcons.DownloadOutlined,
     )
 
     data object Extensions : CinelabDestination(
         route = "extensions",
         label = "Extensions",
-        filledIcon = Icons.Filled.Extension,
-        outlinedIcon = Icons.Outlined.Extension,
+        filledIcon = CinelabIcons.Extension,
+        outlinedIcon = CinelabIcons.ExtensionOutlined,
         showInBottomNav = false,
     )
 
     data object Settings : CinelabDestination(
         route = "settings",
         label = "Settings",
-        filledIcon = Icons.Filled.Settings,
-        outlinedIcon = Icons.Outlined.Settings,
+        filledIcon = CinelabIcons.Settings,
+        outlinedIcon = CinelabIcons.SettingsOutlined,
         showInBottomNav = false,
     )
 
@@ -86,8 +72,8 @@ sealed class CinelabDestination(
     data object Detail : CinelabDestination(
         route = "detail/{providerName}/{providerUrl}",
         label = "Detail",
-        filledIcon = Icons.Filled.Home,
-        outlinedIcon = Icons.Outlined.Home,
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
         showInBottomNav = false,
     ) {
         fun createRoute(providerName: String, providerUrl: String): String =

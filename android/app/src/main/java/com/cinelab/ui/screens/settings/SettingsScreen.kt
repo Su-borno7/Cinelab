@@ -1,12 +1,12 @@
 package com.cinelab.ui.screens.settings
 
+import com.cinelab.ui.theme.CinelabIcons
+
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -339,7 +339,7 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Su-borno7/Cinelab",
                 ) {
                     Icon(
-                        Icons.Filled.OpenInNew,
+                        CinelabIcons.OpenInNew,
                         contentDescription = "Open",
                         tint = colors.textMuted,
                         modifier = Modifier.size(16.dp),
