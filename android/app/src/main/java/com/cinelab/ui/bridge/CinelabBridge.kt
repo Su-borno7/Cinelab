@@ -339,7 +339,7 @@ object CinelabBridge {
         return try {
             val repo = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepository(url)
             if (repo != null) {
-                val repoData = com.lagradost.cloudstream3.plugins.RepositoryData(
+                val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
                     name = repo.name,
                     url = url,
                 )
@@ -390,7 +390,7 @@ object CinelabBridge {
      */
     fun getKeyBool(context: Context, key: String, default: Boolean): Boolean {
         return try {
-            com.lagradost.cloudstream3.CloudStreamApp.getKey(context, key, default)
+            com.lagradost.cloudstream3.CloudStreamApp.getKey(key, default) ?: default
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "getKey failed: ${e.message}")
             default
@@ -399,7 +399,7 @@ object CinelabBridge {
 
     fun setKeyBool(context: Context, key: String, value: Boolean) {
         try {
-            com.lagradost.cloudstream3.CloudStreamApp.setKey(context, key, value)
+            com.lagradost.cloudstream3.CloudStreamApp.setKey(key, value)
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "setKey failed: ${e.message}")
         }
