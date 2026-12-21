@@ -1,0 +1,245 @@
+package com.cinelab.ui.screens.search
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import com.cinelab.ui.bridge.CinelabBridge
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import com.cinelab.ui.components.*
+import com.cinelab.ui.theme.CinelabThemeDefaults
+import com.cinelab.ui.theme.LocalCinelabColors
+import com.cinelab.ui.theme.CinelabIcons
+
+@Composable
+fun SearchScreen(navController: NavHostController) {
+    val colors = LocalCinelabColors.current
+    val context = LocalContext.current
+    var query by remember { mutableStateOf("") }
+    var selectedFilter by remember { mutableStateOf<String?>(null) }
+    val focusRequester = remember { FocusRequester() }
+
+    var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
+    var isSearching by remember { mutableStateOf(false) }
+    var hasSearched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .padding(horizontal = 16.dp),
+    ) {
+        Spacer(Modifier.height(16.dp))
+
+        // Search box
+        SearchBox(
+            query = query,
+            onQueryChange = { query = it },
+            onSearch = {
+                if (query.isNotBlank()) {
+                    isSearching = true
+                    hasSearched = true
+                    scope.launch {
+                        try {
+                            searchResults = CinelabBridge.searchAllProviders(context, query)
+                        } catch (e: Exception) {
+                            android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
+                        } finally {
+                            isSearching = false
+                        }
+                    }
+                }
+            },
+            onClear = {
+                query = ""
+                searchResults = emptyList()
+                hasSearched = false
+            },
+            focusRequester = focusRequester,
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        // Filter chips
+        if (hasSearched) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "Filter",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.textFaint,
+                    letterSpacing = 1.5.sp,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+                listOf("Movies", "Series", "Anime").forEach { filter ->
+                    FilterChip(
+                        label = filter,
+                        selected = selectedFilter == filter,
+                        onClick = {
+                            selectedFilter = if (selectedFilter == filter) null else filter
+                        },
+                    )
+                }
+                if (selectedFilter != null) {
+                    TextButton(onClick = { selectedFilter = null }) {
+                        Text(
+                            text = "Clear filters",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.accent,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        // Search status
+        if (hasSearched && !isSearching) {
+            Text(
+                text = "${searchResults.size} results",
+                fontSize = 11.sp,
+                color = colors.textFaint,
+                letterSpacing = 0.3.sp,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
+
+        // Results grid or loading skeletons
+        if (isSearching) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 128.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(8) { PosterSkeleton() }
+            }
+        } else if (hasSearched && searchResults.isEmpty()) {
+            EmptyState(
+                title = "No results found",
+                description = "Try a different search term or check your extensions.",
+            )
+        } else if (!hasSearched) {
+            EmptyState(
+                title = "Search for anything",
+                description = "Find movies, series, anime across all your enabled extensions.",
+            )
+        } else {
+            // Results
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 128.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                val currentFilter = selectedFilter
+                val filtered = if (currentFilter != null) {
+                    searchResults.filter { it.typeLabel?.lowercase() == currentFilter.lowercase() }
+                } else searchResults
+
+                items(filtered) { item ->
+                    PosterCard(
+                        title = item.title,
+                        posterUrl = item.posterUrl,
+                        onClick = {
+                            CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
+                        },
+                        typeLabel = item.typeLabel,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchBox(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onClear: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    val colors = LocalCinelabColors.current
+    val shape = RoundedCornerShape(CinelabThemeDefaults.pillRadius)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.border, shape)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = CinelabIcons.Search,
+            contentDescription = null,
+            tint = colors.textFaint,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        TextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = {
+                Text(
+                    text = "Search movies, series, anime…",
+                    color = colors.textFaint,
+                    fontSize = 15.sp,
+                )
+            },
+            singleLine = true,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
+                focusedTextColor = colors.text,
+                unfocusedTextColor = colors.text,
+                cursorColor = colors.accent,
+            ),
+            textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester),
+        )
+        if (query.isNotEmpty()) {
+            IconButton(onClick = onClear) {
+                Icon(
+                    imageVector = CinelabIcons.Close,
+                    contentDescription = "Clear",
+                    tint = colors.textMuted,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
