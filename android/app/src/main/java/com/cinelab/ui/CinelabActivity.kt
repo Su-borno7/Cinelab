@@ -7,10 +7,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.preference.PreferenceManager
 import com.cinelab.ui.navigation.CinelabNavShell
 import com.cinelab.ui.theme.CinelabTheme
 import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 
 /**
  * Cinelab — New Compose-based main activity.
@@ -33,6 +36,9 @@ class CinelabActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
+        // Initialize plugins — same logic as MainActivity
+        initializePlugins()
+
         setContent {
             CinelabTheme(
                 mode = CinelabThemeMode.Netflix,
@@ -43,6 +49,30 @@ class CinelabActivity : ComponentActivity() {
                 ) {
                     CinelabNavShell()
                 }
+            }
+        }
+    }
+
+    private fun initializePlugins() {
+        if (!PluginManager.checkSafeModeFile()) {
+            ioSafe {
+                val settingsManager = PreferenceManager.getDefaultSharedPreferences(this@CinelabActivity)
+                val autoUpdate = settingsManager.getBoolean(
+                    getString(com.lagradost.cloudstream3.R.string.auto_update_plugins_key),
+                    true
+                )
+                val now = System.currentTimeMillis()
+                val lastPluginUpdateCheck = settingsManager.getLong("plugin_update_check_last_key", 0L)
+                val isPluginUpdateCheckDue = now - lastPluginUpdateCheck > 3600000L // 1 hour
+
+                if (autoUpdate && isPluginUpdateCheckDue) {
+                    settingsManager.edit().putLong("plugin_update_check_last_key", now).apply()
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(this@CinelabActivity)
+                } else {
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
+                }
+
+                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
             }
         }
     }

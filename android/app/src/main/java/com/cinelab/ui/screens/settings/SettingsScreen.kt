@@ -44,7 +44,10 @@ fun SettingsScreen(navController: NavHostController) {
     var autoplayEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "autoplay_next_key", true)) }
     var rememberPos by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
     var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_plugins", true)) }
-    var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getPref(context, "jsdelivr_proxy_key", false)) }
+    var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getKeyBool(context, "jsdelivr_proxy_key", false)) }
+    var tmdbKey by remember { mutableStateOf(CinelabBridge.getPrefString(context, "tmdb_key", "")) }
+    var reduceMotion by remember { mutableStateOf(CinelabBridge.getPref(context, "reduce_motion", false)) }
+    var skipIntro by remember { mutableStateOf(CinelabBridge.getPrefString(context, "skip_intro_seconds", "85")) }
 
     LazyColumn(
         modifier = Modifier
@@ -123,8 +126,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Minimise animations",
                 ) {
                     Switch(
-                        checked = false,
-                        onCheckedChange = { /* Toggle reduce motion */ },
+                        checked = reduceMotion,
+                        onCheckedChange = { reduceMotion = it; CinelabBridge.setPref(context, "reduce_motion", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,
@@ -156,8 +159,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "Auto-seek at episode start",
                 ) {
                     OutlinedTextField(
-                        value = "85",
-                        onValueChange = {},
+                        value = skipIntro,
+                        onValueChange = { skipIntro = it; CinelabBridge.setPrefString(context, "skip_intro_seconds", it) },
                         singleLine = true,
                         modifier = Modifier.width(84.dp),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -251,8 +254,8 @@ fun SettingsScreen(navController: NavHostController) {
                     hint = "For Explore and recommendations",
                 ) {
                     OutlinedTextField(
-                        value = "",
-                        onValueChange = {},
+                        value = tmdbKey,
+                        onValueChange = { tmdbKey = it; CinelabBridge.setPrefString(context, "tmdb_key", it) },
                         placeholder = { Text("Paste key…", fontSize = 11.sp) },
                         singleLine = true,
                         modifier = Modifier.width(180.dp),
@@ -304,7 +307,7 @@ fun SettingsScreen(navController: NavHostController) {
                 ) {
                     Switch(
                         checked = jsDelivrProxy,
-                        onCheckedChange = { jsDelivrProxy = it; CinelabBridge.setPref(context, "jsdelivr_proxy_key", it) },
+                        onCheckedChange = { jsDelivrProxy = it; CinelabBridge.setKeyBool(context, "jsdelivr_proxy_key", it) },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = colors.accentContrast,
                             checkedTrackColor = colors.accent,

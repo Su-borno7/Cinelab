@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -23,10 +24,10 @@ import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
-import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.launch
 
 /**
  * Extensions screen matching the desktop's #screen-extensions:
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 @Composable
 fun ExtensionsScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf("Installed", "Discover", "Repositories")
 
@@ -74,7 +77,16 @@ fun ExtensionsScreen(navController: NavHostController) {
                 }
                 GhostButton(
                     text = "Reload bridge",
-                    onClick = { /* TODO: Trigger plugin reload via PluginManager.reloadPlugins() */ },
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val activity = context as? android.app.Activity
+                                activity?.let { CinelabBridge.reloadPlugins(it) }
+                            } catch (e: Exception) {
+                                android.util.Log.w("ExtensionsScreen", "Reload failed: ${e.message}")
+                            }
+                        }
+                    },
                     small = true,
                 )
             }
@@ -170,6 +182,8 @@ private fun BridgeStatusBar(isOnline: Boolean) {
 @Composable
 private fun InstalledTab() {
     val colors = LocalCinelabColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val extensions = remember { mutableStateListOf<ExtensionItem>() }
 
     LaunchedEffect(Unit) {
@@ -207,7 +221,16 @@ private fun InstalledTab() {
             )
             GhostButton(
                 text = "Update all",
-                onClick = { /* Update all extensions */ },
+                onClick = {
+                    scope.launch {
+                        try {
+                            val activity = context as? android.app.Activity
+                            activity?.let { CinelabBridge.updateAllPlugins(it) }
+                        } catch (e: Exception) {
+                            android.util.Log.w("ExtensionsScreen", "Update failed: ${e.message}")
+                        }
+                    }
+                },
                 small = true,
             )
         }
@@ -229,8 +252,23 @@ private fun InstalledTab() {
                 items(extensions) { ext ->
                     ExtensionCard(
                         extension = ext,
-                        onToggle = { ext.isEnabled = !ext.isEnabled },
-                        onRemove = { extensions.remove(ext) },
+                        onToggle = {
+                            // Toggle is visual-only for now; plugin enable/disable
+                            // requires PluginManager internal methods not exposed
+                            ext.isEnabled = !ext.isEnabled
+                        },
+                        onRemove = {
+                            scope.launch {
+                                try {
+                                    val success = CinelabBridge.removePlugin(ext.id)
+                                    if (success) {
+                                        extensions.remove(ext)
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.w("ExtensionsScreen", "Remove failed: ${e.message}")
+                                }
+                            }
+                        },
                     )
                 }
             }
@@ -241,7 +279,9 @@ private fun InstalledTab() {
 @Composable
 private fun DiscoverTab() {
     val colors = LocalCinelabColors.current
+    val scope = rememberCoroutineScope()
     var repoUrl by remember { mutableStateOf("") }
+    var addRepoStatus by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // Repository URL input
@@ -274,7 +314,31 @@ private fun DiscoverTab() {
             )
             AccentButton(
                 text = "Add",
-                onClick = { if (repoUrl.isNotBlank()) { /* TODO: Add via RepositoryManager */ } },
+                onClick = {
+                    if (repoUrl.isNotBlank()) {
+                        scope.launch {
+                            try {
+                                val success = CinelabBridge.addRepository(repoUrl.trim())
+                                addRepoStatus = if (success) "Repository added" else "Invalid repository URL"
+                                if (success) repoUrl = ""
+                                kotlinx.coroutines.delay(3000)
+                                addRepoStatus = null
+                            } catch (e: Exception) {
+                                addRepoStatus = "Failed: ${e.message}"
+                            }
+                        }
+                    }
+                },
+            )
+        }
+
+        // Status message
+        if (addRepoStatus != null) {
+            Text(
+                text = addRepoStatus!!,
+                fontSize = 11.sp,
+                color = if (addRepoStatus!!.startsWith("Failed") || addRepoStatus!!.startsWith("Invalid")) colors.danger else colors.ok,
+                fontWeight = FontWeight.SemiBold,
             )
         }
 

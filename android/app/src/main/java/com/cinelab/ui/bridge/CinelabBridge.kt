@@ -216,15 +216,43 @@ object CinelabBridge {
 
     // ═══════════ Library ═══════════
 
-    fun loadLibrary(context: Context): List<PosterItem> {
-        // Library uses CloudStreamApp.getKey/setKey which requires a Context
-        // from the Application. Return empty for now — the existing Fragment-based
-        // library screen is accessible via the old MainActivity.
-        return emptyList()
+    suspend fun loadLibrary(context: Context): List<PosterItem> {
+        return try {
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            favorites.map { fav ->
+                PosterItem(
+                    id = "fav_${fav.apiName}_${fav.url}",
+                    title = fav.name,
+                    posterUrl = fav.posterUrl,
+                    typeLabel = fav.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                    providerName = fav.apiName,
+                    providerUrl = fav.url,
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Library load failed: ${e.message}")
+            emptyList()
+        }
     }
 
-    fun loadContinueWatching(context: Context): List<PosterItem> {
-        return emptyList()
+    suspend fun loadContinueWatching(context: Context): List<PosterItem> {
+        return try {
+            val resumeWatching = com.lagradost.cloudstream3.ui.home.HomeViewModel.getResumeWatching()
+            resumeWatching?.map { resume ->
+                PosterItem(
+                    id = "resume_${resume.parentId}",
+                    title = resume.name,
+                    posterUrl = resume.posterUrl,
+                    typeLabel = resume.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                    providerName = resume.apiName,
+                    providerUrl = resume.url,
+                    progressFraction = if (resume.watchPos?.duration == 0L) null else resume.watchPos?.let { (it.position.toFloat() / it.duration.toFloat()).coerceIn(0f, 1f) },
+                )
+            } ?: emptyList()
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Continue watching load failed: ${e.message}")
+            emptyList()
+        }
     }
 
     // ═══════════ Extensions ═══════════
@@ -269,6 +297,63 @@ object CinelabBridge {
         }
     }
 
+    /**
+     * Reload all plugins (hot reload).
+     */
+    suspend fun reloadPlugins(activity: android.app.Activity) {
+        try {
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(activity as? androidx.fragment.app.FragmentActivity)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin reload failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Update all plugins from repositories.
+     */
+    suspend fun updateAllPlugins(activity: android.app.Activity) {
+        try {
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin update failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Remove a plugin by file path.
+     */
+    suspend fun removePlugin(filePath: String): Boolean {
+        return try {
+            val file = java.io.File(filePath)
+            PluginManager.deletePlugin(file)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin remove failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Add a repository from URL.
+     */
+    suspend fun addRepository(url: String): Boolean {
+        return try {
+            val repo = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepository(url)
+            if (repo != null) {
+                val repoData = com.lagradost.cloudstream3.plugins.RepositoryData(
+                    name = repo.name,
+                    url = url,
+                )
+                com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository(repoData)
+                true
+            } else {
+                false
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Add repository failed: ${e.message}")
+            false
+        }
+    }
+
     // ═══════════ Settings ═══════════
 
     /**
@@ -297,6 +382,27 @@ object CinelabBridge {
             .edit()
             .putString(key, value)
             .apply()
+    }
+
+    /**
+     * Read/write boolean preferences using CloudStreamApp.getKey/setKey store.
+     * This is DIFFERENT from SharedPreferences — used by RepositoryManager for jsDelivr proxy.
+     */
+    fun getKeyBool(context: Context, key: String, default: Boolean): Boolean {
+        return try {
+            com.lagradost.cloudstream3.CloudStreamApp.getKey(context, key, default)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "getKey failed: ${e.message}")
+            default
+        }
+    }
+
+    fun setKeyBool(context: Context, key: String, value: Boolean) {
+        try {
+            com.lagradost.cloudstream3.CloudStreamApp.setKey(context, key, value)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "setKey failed: ${e.message}")
+        }
     }
 }
 

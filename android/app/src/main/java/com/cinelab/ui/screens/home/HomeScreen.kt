@@ -23,6 +23,7 @@ import androidx.navigation.NavHostController
 import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
+import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +68,12 @@ fun HomeScreen(navController: NavHostController) {
                         CinelabBridge.playTitle(context, item.providerName ?: "", item.providerUrl ?: "")
                     },
                     onInfo = { item ->
-                        CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
+                        navController.navigate(
+                            CinelabDestination.Detail.createRoute(
+                                providerName = item.providerName ?: "",
+                                providerUrl = item.providerUrl ?: ""
+                            )
+                        )
                     },
                 )
             }
@@ -89,7 +95,12 @@ fun HomeScreen(navController: NavHostController) {
             HomeRowSection(
                 row = row,
                 onItemClick = { item ->
-                    CinelabBridge.openDetail(context, item.providerName ?: "", item.providerUrl ?: "")
+                    navController.navigate(
+                        CinelabDestination.Detail.createRoute(
+                            providerName = item.providerName ?: "",
+                            providerUrl = item.providerUrl ?: ""
+                        )
+                    )
                 },
             )
         }
