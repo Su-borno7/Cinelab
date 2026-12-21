@@ -406,7 +406,26 @@ private fun DiscoverTab() {
 @Composable
 private fun RepositoriesTab() {
     val colors = LocalCinelabColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val repositories = remember { mutableStateListOf<RepositoryItem>() }
+
+    // Load repositories from bridge
+    LaunchedEffect(Unit) {
+        try {
+            val repos = CinelabBridge.getRepositories()
+            repositories.clear()
+            repositories.addAll(repos.map { r ->
+                RepositoryItem(
+                    url = r.url,
+                    name = r.name,
+                    description = r.description,
+                )
+            })
+        } catch (e: Exception) {
+            android.util.Log.w("ExtensionsScreen", "Load repos failed: ${e.message}")
+        }
+    }
 
     if (repositories.isEmpty()) {
         EmptyState(
@@ -418,7 +437,18 @@ private fun RepositoriesTab() {
             items(repositories) { repo ->
                 RepositoryCard(
                     repository = repo,
-                    onRemove = { repositories.remove(repo) },
+                    onRemove = {
+                        scope.launch {
+                            try {
+                                val success = CinelabBridge.removeRepository(context, repo.url)
+                                if (success) {
+                                    repositories.remove(repo)
+                                }
+                            } catch (e: Exception) {
+                                android.util.Log.w("ExtensionsScreen", "Remove repo failed: ${e.message}")
+                            }
+                        }
+                    },
                 )
             }
         }

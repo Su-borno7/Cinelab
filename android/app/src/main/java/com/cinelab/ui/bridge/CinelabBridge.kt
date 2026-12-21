@@ -327,23 +327,69 @@ object CinelabBridge {
     }
 
     /**
-     * Add a repository from URL.
+     * Add a repository from URL or shortcode.
+     * Supports: https:// URLs, cloudstreamrepo:// URIs, cutt.ly shortcodes, !py.md shortcodes.
      */
     suspend fun addRepository(url: String): Boolean {
         return try {
-            val repo = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepository(url)
-            if (repo != null) {
-                val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
-                    name = repo.name,
-                    url = url,
-                )
-                com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository(repoData)
-                true
-            } else {
-                false
+            // Step 1: Resolve shortcodes / cloudstreamrepo:// URIs into real URLs
+            val resolvedUrl = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepoUrl(url.trim())
+            if (resolvedUrl.isNullOrBlank()) {
+                android.util.Log.w("CinelabBridge", "Could not resolve repo URL: $url")
+                return false
             }
+
+            // Step 2: Fetch and parse the repository manifest from the resolved URL
+            val repo = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepository(resolvedUrl)
+            if (repo == null) {
+                android.util.Log.w("CinelabBridge", "No repository found at: $resolvedUrl")
+                return false
+            }
+
+            // Step 3: Store using the resolved URL (not the original shortcode)
+            val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
+                iconUrl = repo.iconUrl,
+                name = repo.name,
+                url = resolvedUrl,
+                description = repo.description,
+            )
+            com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository(repoData)
+            true
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Add repository failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Get all installed repositories.
+     */
+    fun getRepositories(): List<RepoInfo> {
+        return try {
+            com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories().map { repo ->
+                RepoInfo(
+                    url = repo.url,
+                    name = repo.name,
+                    description = repo.description,
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Get repositories failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Remove a repository and its downloaded plugins.
+     */
+    suspend fun removeRepository(context: Context, url: String): Boolean {
+        return try {
+            val repos = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val target = repos.firstOrNull { it.url == url } ?: return false
+            com.lagradost.cloudstream3.plugins.RepositoryManager.removeRepository(context, target)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Remove repository failed: ${e.message}")
             false
         }
     }
@@ -408,4 +454,10 @@ data class PluginInfo(
     val repoName: String,
     var isEnabled: Boolean,
     val filePath: String,
+)
+
+data class RepoInfo(
+    val url: String,
+    val name: String,
+    val description: String?,
 )
