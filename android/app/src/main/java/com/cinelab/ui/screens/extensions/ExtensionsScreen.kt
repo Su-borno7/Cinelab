@@ -42,6 +42,7 @@ fun ExtensionsScreen(navController: NavHostController) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
+    var repoRefreshKey by remember { mutableIntStateOf(0) }
     val tabs = listOf("Installed", "Discover", "Repositories")
 
     LazyColumn(
@@ -144,8 +145,8 @@ fun ExtensionsScreen(navController: NavHostController) {
         // Tab content
         when (selectedTab) {
             0 -> item(key = "installed") { InstalledTab() }
-            1 -> item(key = "discover") { DiscoverTab() }
-            2 -> item(key = "repos") { RepositoriesTab() }
+            1 -> item(key = "discover") { DiscoverTab(onRepoAdded = { repoRefreshKey++ }) }
+            2 -> item(key = "repos") { RepositoriesTab(refreshKey = repoRefreshKey) }
         }
     }
 }
@@ -277,7 +278,7 @@ private fun InstalledTab() {
 }
 
 @Composable
-private fun DiscoverTab() {
+private fun DiscoverTab(onRepoAdded: () -> Unit = {}) {
     val colors = LocalCinelabColors.current
     val scope = rememberCoroutineScope()
     var repoUrl by remember { mutableStateOf("") }
@@ -321,7 +322,10 @@ private fun DiscoverTab() {
                             try {
                                 val (success, message) = CinelabBridge.addRepository(repoUrl.trim())
                                 addRepoStatus = message
-                                if (success) repoUrl = ""
+                                if (success) {
+                                    repoUrl = ""
+                                    onRepoAdded()
+                                }
                                 kotlinx.coroutines.delay(5000)
                                 addRepoStatus = null
                             } catch (e: Exception) {
@@ -412,14 +416,14 @@ private fun DiscoverTab() {
 }
 
 @Composable
-private fun RepositoriesTab() {
+private fun RepositoriesTab(refreshKey: Int = 0) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repositories = remember { mutableStateListOf<RepositoryItem>() }
 
-    // Load repositories from bridge
-    LaunchedEffect(Unit) {
+    // Load repositories from bridge (re-runs when refreshKey changes)
+    LaunchedEffect(refreshKey) {
         try {
             val repos = CinelabBridge.getRepositories()
             repositories.clear()

@@ -27,7 +27,10 @@ import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 
 @Composable
-fun SettingsScreen(navController: NavHostController) {
+fun SettingsScreen(
+    navController: NavHostController,
+    onThemeChanged: (com.cinelab.ui.theme.CinelabThemeMode, Int) -> Unit = { _, _ -> },
+) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
 
@@ -90,6 +93,13 @@ fun SettingsScreen(navController: NavHostController) {
                         onSelected = {
                             themeIndex = it
                             CinelabBridge.setPrefString(context, "theme_mode", it.toString())
+                            val mode = when (it) {
+                                0 -> com.cinelab.ui.theme.CinelabThemeMode.Netflix
+                                1 -> com.cinelab.ui.theme.CinelabThemeMode.AmoledBlack
+                                2 -> com.cinelab.ui.theme.CinelabThemeMode.LinenLight
+                                else -> com.cinelab.ui.theme.CinelabThemeMode.Netflix
+                            }
+                            onThemeChanged(mode, accentIndex)
                         },
                     )
                 }
@@ -114,6 +124,13 @@ fun SettingsScreen(navController: NavHostController) {
                                     .clickable {
                                         accentIndex = index
                                         CinelabBridge.setPrefString(context, "accent_index", index.toString())
+                                        val mode = when (themeIndex) {
+                                            0 -> com.cinelab.ui.theme.CinelabThemeMode.Netflix
+                                            1 -> com.cinelab.ui.theme.CinelabThemeMode.AmoledBlack
+                                            2 -> com.cinelab.ui.theme.CinelabThemeMode.LinenLight
+                                            else -> com.cinelab.ui.theme.CinelabThemeMode.Netflix
+                                        }
+                                        onThemeChanged(mode, index)
                                     },
                             )
                         }

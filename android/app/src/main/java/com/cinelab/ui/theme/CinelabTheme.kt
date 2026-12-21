@@ -165,10 +165,11 @@ fun CinelabTheme(
         if (systemDark) CinelabThemeMode.Netflix else CinelabThemeMode.LinenLight
     } else mode
 
+    val accentSoft = accent.copy(alpha = 0.16f)
     val colors = when (resolvedMode) {
-        CinelabThemeMode.AmoledBlack -> AmoledCinelabColors.copy(accent = accent)
-        CinelabThemeMode.LinenLight -> LightCinelabColors.copy(accent = accent)
-        else -> DarkCinelabColors.copy(accent = accent)
+        CinelabThemeMode.AmoledBlack -> AmoledCinelabColors.copy(accent = accent, accentSoft = accentSoft)
+        CinelabThemeMode.LinenLight -> LightCinelabColors.copy(accent = accent, accentSoft = accentSoft)
+        else -> DarkCinelabColors.copy(accent = accent, accentSoft = accentSoft)
     }
 
     val materialColors = if (colors.isLight) {

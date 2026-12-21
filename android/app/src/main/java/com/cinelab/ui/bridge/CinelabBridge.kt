@@ -371,7 +371,16 @@ object CinelabBridge {
                 description = repo.description,
             )
             com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository(repoData)
-            Pair(true, "Added \"${repo.name}\"")
+
+            // Verify the repo was actually stored
+            val stored = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val found = stored.any { it.url == url }
+            if (found) {
+                Pair(true, "Added \"${repo.name}\" — switch to Repositories tab to see it")
+            } else {
+                android.util.Log.w("CinelabBridge", "Repo add succeeded but not found in storage!")
+                Pair(true, "Added \"${repo.name}\" (restart app if not visible in Repositories tab)")
+            }
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Add repo direct failed: ${e.message}")
             Pair(false, "Failed to fetch repository: ${e.message ?: "Network error"}")

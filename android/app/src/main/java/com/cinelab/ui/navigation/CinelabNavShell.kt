@@ -40,6 +40,7 @@ import com.cinelab.ui.screens.settings.SettingsScreen
 import com.cinelab.ui.screens.explore.ExploreScreen
 import com.cinelab.ui.screens.detail.DetailScreen
 import com.cinelab.ui.theme.CinelabThemeDefaults
+import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
 
 /**
@@ -50,7 +51,9 @@ import com.cinelab.ui.theme.LocalCinelabColors
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CinelabNavShell() {
+fun CinelabNavShell(
+    onThemeChanged: (CinelabThemeMode, Int) -> Unit = { _, _ -> },
+) {
     val navController = rememberNavController()
     val colors = LocalCinelabColors.current
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -97,7 +100,7 @@ fun CinelabNavShell() {
             composable(CinelabDestination.Library.route) { LibraryScreen(navController) }
             composable(CinelabDestination.Downloads.route) { DownloadsScreen(navController) }
             composable(CinelabDestination.Extensions.route) { ExtensionsScreen(navController) }
-            composable(CinelabDestination.Settings.route) { SettingsScreen(navController) }
+            composable(CinelabDestination.Settings.route) { SettingsScreen(navController, onThemeChanged) }
             composable(CinelabDestination.Detail.route) { backStack ->
                 val nameArg = backStack.arguments?.getString("providerName") ?: ""
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
