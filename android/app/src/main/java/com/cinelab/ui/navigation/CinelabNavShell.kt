@@ -1,0 +1,294 @@
+package com.cinelab.ui.navigation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.cinelab.ui.screens.home.HomeScreen
+import com.cinelab.ui.screens.search.SearchScreen
+import com.cinelab.ui.screens.library.LibraryScreen
+import com.cinelab.ui.screens.downloads.DownloadsScreen
+import com.cinelab.ui.screens.extensions.ExtensionsScreen
+import com.cinelab.ui.screens.settings.SettingsScreen
+import com.cinelab.ui.screens.explore.ExploreScreen
+import com.cinelab.ui.screens.detail.DetailScreen
+import com.cinelab.ui.theme.CinelabThemeDefaults
+import com.cinelab.ui.theme.LocalCinelabColors
+
+/**
+ * Main application shell — mirrors the desktop's frameless window with
+ * a branded top bar + navigation, adapted for Android as:
+ * - Top app bar with Cinelab brand + extensions/settings icons
+ * - Bottom navigation bar for primary destinations
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CinelabNavShell() {
+    val navController = rememberNavController()
+    val colors = LocalCinelabColors.current
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+
+    // Determine if we should show the bottom bar (hide on detail/player screens)
+    val showBottomBar = CinelabDestination.bottomNavItems.any { dest ->
+        currentDestination?.hierarchy?.any { it.route == dest.route } == true
+    }
+
+    // Determine if we should show the top bar
+    val showTopBar = currentDestination?.route != CinelabDestination.Detail.route
+
+    Scaffold(
+        topBar = {
+            AnimatedVisibility(
+                visible = showTopBar,
+                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
+            ) {
+                CinelabTopBar(navController, currentDestination?.route)
+            }
+        },
+        bottomBar = {
+            AnimatedVisibility(
+                visible = showBottomBar,
+                enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
+            ) {
+                CinelabBottomBar(navController, currentDestination?.route)
+            }
+        },
+        containerColor = colors.background,
+        contentColor = colors.text,
+    ) { paddingValues ->
+        NavHost(
+            navController = navController,
+            startDestination = CinelabDestination.Home.route,
+            modifier = Modifier.padding(paddingValues),
+        ) {
+            composable(CinelabDestination.Home.route) { HomeScreen(navController) }
+            composable(CinelabDestination.Explore.route) { ExploreScreen(navController) }
+            composable(CinelabDestination.Search.route) { SearchScreen(navController) }
+            composable(CinelabDestination.Library.route) { LibraryScreen(navController) }
+            composable(CinelabDestination.Downloads.route) { DownloadsScreen(navController) }
+            composable(CinelabDestination.Extensions.route) { ExtensionsScreen(navController) }
+            composable(CinelabDestination.Settings.route) { SettingsScreen(navController) }
+            composable(CinelabDestination.Detail.route) { backStack ->
+                val nameArg = backStack.arguments?.getString("providerName") ?: ""
+                val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
+                DetailScreen(
+                    navController = navController,
+                    providerName = try { CinelabDestination.Detail.decodeName(nameArg) } catch (_: Exception) { nameArg },
+                    providerUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Top bar matching the desktop's command bar — brand mark on the left,
+ * Extensions & Settings icons on the right.
+ */
+@Composable
+private fun CinelabTopBar(
+    navController: NavHostController,
+    currentRoute: String?,
+) {
+    val colors = LocalCinelabColors.current
+
+    Surface(
+        color = colors.backgroundElevated,
+        shadowElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .height(56.dp)
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Brand mark — cinema-red "C" logo + wordmark
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.background),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "C",
+                        color = colors.accent,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "CINELAB",
+                    color = colors.accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 2.4.sp,
+                )
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            // Extensions button
+            TopBarIconButton(
+                icon = CinelabDestination.Extensions,
+                isActive = currentRoute == CinelabDestination.Extensions.route,
+                onClick = {
+                    navController.navigate(CinelabDestination.Extensions.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+            )
+
+            // Explore button
+            TopBarIconButton(
+                icon = CinelabDestination.Explore,
+                isActive = currentRoute == CinelabDestination.Explore.route,
+                onClick = {
+                    navController.navigate(CinelabDestination.Explore.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+            )
+
+            // Settings button
+            TopBarIconButton(
+                icon = CinelabDestination.Settings,
+                isActive = currentRoute == CinelabDestination.Settings.route,
+                onClick = {
+                    navController.navigate(CinelabDestination.Settings.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+            )
+        }
+    }
+
+    // Subtle bottom border
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(colors.borderSoft)
+    )
+}
+
+@Composable
+private fun TopBarIconButton(
+    icon: CinelabDestination,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalCinelabColors.current
+    val tint = if (isActive) colors.accent else colors.textMuted
+
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (isActive) icon.filledIcon else icon.outlinedIcon,
+            contentDescription = icon.label,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/**
+ * Bottom navigation bar — primary destinations as in the desktop's top nav,
+ * adapted for thumb-friendly mobile use.
+ */
+@Composable
+private fun CinelabBottomBar(
+    navController: NavHostController,
+    currentRoute: String?,
+) {
+    val colors = LocalCinelabColors.current
+
+    NavigationBar(
+        containerColor = colors.backgroundElevated,
+        contentColor = colors.text,
+        tonalElevation = 0.dp,
+    ) {
+        CinelabDestination.bottomNavItems.forEach { dest ->
+            val isSelected = currentRoute == dest.route
+
+            NavigationBarItem(
+                icon = {
+                    Icon(
+                        imageVector = if (isSelected) dest.filledIcon else dest.outlinedIcon,
+                        contentDescription = dest.label,
+                        modifier = Modifier.size(22.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = dest.label,
+                        fontSize = 10.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                        letterSpacing = 0.3.sp,
+                    )
+                },
+                selected = isSelected,
+                onClick = {
+                    navController.navigate(dest.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = colors.accent,
+                    selectedTextColor = colors.accent,
+                    unselectedIconColor = colors.textMuted,
+                    unselectedTextColor = colors.textMuted,
+                    indicatorColor = Color.Transparent,
+                ),
+            )
+        }
+    }
+}
