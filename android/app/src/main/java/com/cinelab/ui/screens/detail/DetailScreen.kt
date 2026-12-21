@@ -74,7 +74,7 @@ fun DetailScreen(
         }
     }
     var selectedSeason by remember { mutableIntStateOf(0) }
-    var isInLibrary by remember { mutableStateOf(false) }
+    var isInLibrary by remember { mutableStateOf(CinelabBridge.isInLibrary(providerUrl, providerName)) }
 
     LazyColumn(
         modifier = Modifier
@@ -97,7 +97,16 @@ fun DetailScreen(
                 onBack = { navController.popBackStack() },
                 onPlay = { CinelabBridge.playTitle(context, providerName, providerUrl) },
                 isInLibrary = isInLibrary,
-                onToggleLibrary = { isInLibrary = !isInLibrary },
+                onToggleLibrary = {
+                    val nowInLibrary = CinelabBridge.toggleLibrary(
+                        providerUrl = providerUrl,
+                        providerName = providerName,
+                        title = detailState.value?.title ?: "",
+                        posterUrl = detailState.value?.posterUrl,
+                        typeLabel = detailState.value?.typeLabel,
+                    )
+                    isInLibrary = nowInLibrary
+                },
             )
         }
 
@@ -155,19 +164,24 @@ fun DetailScreen(
         item(key = "episodes") {
             val episodes = detailState.value?.seasons?.getOrNull(selectedSeason)?.episodes ?: emptyList()
             if (episodes.isNotEmpty()) {
+                // Calculate grid dimensions properly: adaptive columns with ~52dp min
+                // Assume ~360dp usable width → ~6 columns. Use ceil for rows.
+                val estimatedCols = 6
+                val rowCount = (episodes.size + estimatedCols - 1) / estimatedCols
+                val gridHeight = (rowCount * 60 + (rowCount - 1) * 8).dp  // 60dp button + 8dp spacing
+
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 52.dp),
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(((episodes.size / 6 + 1) * 60).dp),
+                    modifier = Modifier.height(gridHeight.coerceAtMost(400.dp)),
                 ) {
                     items(episodes) { ep ->
                         EpisodeButton(
                             number = ep.number,
                             isWatched = ep.isWatched,
                             onClick = {
-                                // Play the specific episode URL, not the title URL
                                 val episodeUrl = ep.url ?: providerUrl
                                 CinelabBridge.playTitle(context, providerName, episodeUrl)
                             },

@@ -47,6 +47,28 @@ fun SearchScreen(navController: NavHostController) {
         focusRequester.requestFocus()
     }
 
+    // Debounced auto-search: waits 400ms after the user stops typing
+    LaunchedEffect(query) {
+        if (query.length >= 3) {
+            kotlinx.coroutines.delay(400)
+            isSearching = true
+            hasSearched = true
+            searchJob?.cancel()
+            searchJob = scope.launch {
+                try {
+                    searchResults = CinelabBridge.searchAllProviders(context, query)
+                } catch (e: Exception) {
+                    android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
+                } finally {
+                    isSearching = false
+                }
+            }
+        } else if (query.isEmpty()) {
+            searchResults = emptyList()
+            hasSearched = false
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()

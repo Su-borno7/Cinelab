@@ -394,6 +394,78 @@ object CinelabBridge {
         }
     }
 
+    // ═══════════ Library toggle ═══════════
+
+    /**
+     * Generate a stable ID for a title from its URL + provider, matching CloudStream3's logic.
+     */
+    private fun generateTitleId(url: String, apiName: String): Int {
+        return url.replace(
+            com.lagradost.cloudstream3.APIHolder.getApiFromNameNull(apiName)?.mainUrl ?: "", ""
+        ).replace("/", "").hashCode()
+    }
+
+    /**
+     * Check if a title is in the library (favorites).
+     */
+    fun isInLibrary(providerUrl: String, providerName: String): Boolean {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            favorites.any { it.id == id }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Toggle a title in/out of the library.
+     * Returns true if now in library, false if removed.
+     */
+    fun toggleLibrary(
+        providerUrl: String,
+        providerName: String,
+        title: String,
+        posterUrl: String?,
+        typeLabel: String?,
+    ): Boolean {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            val existing = favorites.firstOrNull { it.id == id }
+
+            if (existing != null) {
+                // Remove from library
+                com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(id)
+                false
+            } else {
+                // Add to library
+                val type = when (typeLabel?.lowercase()) {
+                    "movie" -> com.lagradost.cloudstream3.TvType.Movie
+                    "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
+                    "anime" -> com.lagradost.cloudstream3.TvType.Anime
+                    else -> null
+                }
+                val favData = com.lagradost.cloudstream3.utils.DataStoreHelper.FavoritesData(
+                    favoritesTime = System.currentTimeMillis(),
+                    id = id,
+                    latestUpdatedTime = System.currentTimeMillis(),
+                    name = title,
+                    url = providerUrl,
+                    apiName = providerName,
+                    type = type,
+                    posterUrl = posterUrl,
+                    year = null,
+                )
+                com.lagradost.cloudstream3.utils.DataStoreHelper.setFavoritesData(id, favData)
+                true
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Toggle library failed: ${e.message}")
+            false
+        }
+    }
+
     // ═══════════ Settings ═══════════
 
     /**

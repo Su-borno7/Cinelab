@@ -90,8 +90,20 @@ fun HomeScreen(navController: NavHostController) {
             }
         }
 
-        // Provider home rows
-        items(homeRows) { row ->
+        // Provider home rows (filtered by type if selected)
+        val typeLabels = listOf("All", "Movies", "Series", "Anime", "Live TV")
+        val selectedLabel = typeLabels.getOrNull(selectedTypeIndex) ?: "All"
+        val filteredRows = if (selectedLabel == "All") {
+            homeRows
+        } else {
+            homeRows.mapNotNull { row ->
+                val filtered = row.items.filter { item ->
+                    item.typeLabel?.equals(selectedLabel, ignoreCase = true) == true
+                }
+                if (filtered.isNotEmpty()) row.copy(items = filtered) else null
+            }
+        }
+        items(filteredRows) { row ->
             HomeRowSection(
                 row = row,
                 onItemClick = { item ->
@@ -133,7 +145,7 @@ fun HomeScreen(navController: NavHostController) {
                     title = "No extensions loaded yet",
                     description = "Install a community extension to start watching, then it will appear here.",
                     ctaText = "Browse extensions",
-                    onCta = { navController.navigate("extensions") },
+                    onCta = { navController.navigate(CinelabDestination.Extensions.route) },
                 )
             }
         }
