@@ -150,21 +150,26 @@ object CinelabBridge {
             val resp = repo.load(providerUrl)
             if (resp is Resource.Success) {
                 val lr = resp.value
-                // Extract episodes for series
+                // Extract episodes for series — TvSeriesLoadResponse has a flat
+                // list of Episode objects with season/episode numbers.
+                @Suppress("DEPRECATION_ERROR")
                 val seasons = if (lr is TvSeriesLoadResponse) {
-                    lr.seasons.map { season ->
-                        SeasonData(
-                            name = "Season ${season.season}",
-                            episodes = season.episodes.map { ep ->
-                                EpisodeData(
-                                    number = ep.episode,
-                                    title = ep.name,
-                                    isWatched = false,
-                                    url = ep.data,
-                                )
-                            }
-                        )
-                    }
+                    lr.episodes
+                        .groupBy { it.season ?: 1 }
+                        .toSortedMap()
+                        .map { (seasonNum, eps) ->
+                            SeasonData(
+                                name = "Season $seasonNum",
+                                episodes = eps.sortedBy { it.episode ?: 0 }.map { ep ->
+                                    EpisodeData(
+                                        number = ep.episode ?: 0,
+                                        title = ep.name,
+                                        isWatched = false,
+                                        url = ep.data,
+                                    )
+                                }
+                            )
+                        }
                 } else emptyList()
 
                 return DetailData(
