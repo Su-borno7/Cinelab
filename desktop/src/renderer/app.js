@@ -4170,7 +4170,7 @@ async function closePlayer() {
   saveProgressNow();
   if (pipActiveNow()) {
     // Keep the media alive in the PiP window instead of tearing it down — the
-    // teardown happens when the PiP window itself closes (see the PiP block).
+    // teardown happens only when the user explicitly closes the PiP window (see the PiP block).
     document.exitFullscreen?.().catch(() => {});
     $('#player-overlay').hidden = true;
     player.pipHold = true;
@@ -4232,7 +4232,8 @@ $('#pc-fullscreen').addEventListener('click', () => {
    render UNDER it regardless of z-index, so update prompts, subtitle dialogs and toasts
    would be invisible (and an invisible modal would own the keyboard). While fullscreen is
    active the shared toast/modal roots are parked inside the overlay; they travel back to
-   the body when fullscreen ends. Entering/exiting via Esc or F11 lands in fullscreenchange. */
+   the body when fullscreen ends. Fullscreen is driven by the button, and by F/F11. Esc lands
+   in fullscreenchange when the OS exits fullscreen. */
 const toastRootEl = $('#toast-root');
 const modalRootEl = $('#modal-root');
 let overlayLayersInside = false;
@@ -4277,11 +4278,12 @@ syncFullscreenButton(false); // markup defaults, re-asserted in case of drift
    which no-Range origins silently drop, and the ffmpeg sidecar stream reports
    Infinity duration, which reads as a “live TV” timeline in the native PiP window.
    Closing the player while PiP is open keeps the video running in the floating window;
-   the stream is torn down when the PiP window itself closes. */
+   the stream is torn down only when the user explicitly closes the PiP window (✕, Escape,
+   the pc-pip toggle) — an outsider closing the window (window-level fullscreen, browser or
+   OS) lands the user back in the in-app player instead of tearing the stream down. */
 let pipWindow = null;      // Document PiP window while open (null for the element-PiP fallback)
 let pipEls = null;         // HUD element refs inside the PiP document
 let pipUserClosed = false; // true when the user explicitly closes PiP (✕ button, Escape, pc-pip toggle)
-let pipRaiseAt = 0;        // epoch ms of the last “Back to app” raise — a PiP death right after it is a focus kill
 const docPipSupported = !!(window.documentPictureInPicture && typeof window.documentPictureInPicture.requestWindow === 'function');
 const elemPipSupported = !!(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
 const pipBtn = $('#pc-pip');
@@ -4295,6 +4297,17 @@ function pipHudTitle() { const ep = player.episode ? ` · ${episodeSummary(playe
 function restoreVideoFromPip() {
   const overlayEl = $('#player-overlay');
   if (video.parentElement !== overlayEl) overlayEl.insertBefore(video, overlayEl.firstChild);
+}
+/** Land the user back in the in-app player after the floating window is gone (browser/OS
+ *  kill, window-level fullscreen, or F/F11 from outside the player). Restores the video and
+ *  re-shows the overlay — it never tears the stream down. */
+function restorePlayerFromPip({ fullscreen = false, toastIt = true } = {}) {
+  restoreVideoFromPip();
+  player.pipHold = false;
+  const overlay = $('#player-overlay');
+  if (overlay) overlay.hidden = false;
+  if (toastIt) toast('Back in the player.', 'info');
+  if (fullscreen && overlay && overlay.requestFullscreen) overlay.requestFullscreen().catch(() => {});
 }
 function updatePipHud() {
   if (!pipEls) return;
@@ -4356,8 +4369,7 @@ function buildPipHud(doc) {
     // hides (like closing the player) so the app doesn't sit on an empty black frame;
     // the main process raises the app window since window.focus() from inside the PiP
     // document would focus the PiP window itself. Closing the player this way arms
-    // pipHold — tearing down happens when the PiP window closes.
-    pipRaiseAt = Date.now();
+    // pipHold — the teardown happens only when the user explicitly closes the PiP window.
     player.pipHold = true;
     $('#player-overlay').hidden = true;
     try {
@@ -4380,27 +4392,19 @@ async function openDocumentPip() {
   pipWindow = pip;
   pipEls = buildPipHud(pip.document);
   pip.addEventListener('pagehide', () => {
-    // A PiP death in the wake of a “Back to app” raise is the browser/OS killing the
-    // floating window, not the user asking to stop — bring the media back into the
-    // player instead of losing the stream.
-    const focusKill = !pipUserClosed && pipRaiseAt > 0 && (Date.now() - pipRaiseAt) < 5000;
-    pipRaiseAt = 0;
+    // Only an explicit close (✕ button, Escape, pc-pip toggle) ends the session.
+    // Anything else — the browser/OS closing the floating window, a window-level
+    // fullscreen — brings the media back into the in-app player instead of losing it.
+    const userClosed = pipUserClosed;
     pipUserClosed = false;
     restoreVideoFromPip();
     pipWindow = null;
     pipEls = null;
     syncPip(false);
-    // The overlay was closed while PiP kept the media alive — PiP closing ends playback
-    // (explicit ✕/Escape only); an unexpected kill lands the user back in the player.
     if (player.pipHold) {
       player.pipHold = false;
-      if (focusKill) {
-        const overlay = $('#player-overlay');
-        if (overlay) overlay.hidden = false;
-        toast('Back in the player.', 'info');
-      } else {
-        teardownPlayerMedia();
-      }
+      if (userClosed) teardownPlayerMedia();
+      else restorePlayerFromPip({ toastIt: true });
     }
   });
   syncPip(true);
@@ -4431,22 +4435,15 @@ if (!docPipSupported && !elemPipSupported) {
 video.addEventListener('enterpictureinpicture', () => syncPip(true));
 video.addEventListener('leavepictureinpicture', () => {
   syncPip(false);
-  // Element-PiP fallback: the overlay was closed while PiP was up — explicit close
-  // tears the stream down; an unexpected leave (e.g. fullscreen) lands in the player.
+  // Element-PiP fallback: explicit close tears the stream down; an unexpected leave
+  // (e.g. fullscreen) lands in the player.
+  const userClosed = pipUserClosed;
+  pipUserClosed = false;
   if (player.pipHold) {
     player.pipHold = false;
-    const focusKill = !pipUserClosed && pipRaiseAt > 0 && (Date.now() - pipRaiseAt) < 5000;
-    pipRaiseAt = 0;
-    pipUserClosed = false;
-    if (focusKill) {
-      const overlay = $('#player-overlay');
-      if (overlay) overlay.hidden = false;
-      toast('Back in the player.', 'info');
-    } else {
-      teardownPlayerMedia();
-    }
+    if (userClosed) teardownPlayerMedia();
+    else restorePlayerFromPip({ toastIt: true });
   }
-  pipUserClosed = false;
 });
 const SPEED_STEPS = [1, 1.25, 1.5, 2, 0.5];
 let speedIndex = 0;
@@ -4740,7 +4737,22 @@ async function playNextEpisode(fromAuto = false) {
 
 /* playback keyboard shortcuts */
 document.addEventListener('keydown', (e) => {
-  if ($('#player-overlay').hidden) return;
+  if ($('#player-overlay').hidden) {
+    // The player is minimized into the floating PiP window — F/F11 brings it back, in fullscreen.
+    const k0 = (e.key || '').toLowerCase();
+    const tag0 = (e.target && e.target.tagName) || '';
+    if ((k0 === 'f' || k0 === 'f11') && player.pipHold && pipActiveNow() && $('#modal-root').hidden
+        && !/INPUT|SELECT|TEXTAREA/.test(tag0)) {
+      e.preventDefault();
+      restorePlayerFromPip({ fullscreen: true, toastIt: false });
+      const pip = pipWindow;
+      if (pip) { try { pip.close(); } catch { /* pagehide already restored the video */ } }
+      else if (document.pictureInPictureElement === video && document.exitPictureInPicture) {
+        document.exitPictureInPicture().catch(() => {});
+      }
+    }
+    return;
+  }
   // A modal dialog owns the keyboard until it closes — never hijack keys behind it.
   if (!$('#modal-root').hidden) return;
   const tag = (e.target && e.target.tagName) || '';
@@ -4751,7 +4763,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key.toLowerCase();
   if (k === 'escape') { e.preventDefault(); closePlayer(); }
   else if (k === ' ' || k === 'k') { if (k === ' ' && interactive) return; e.preventDefault(); togglePlay(); }
-  else if (k === 'f') { e.preventDefault(); $('#pc-fullscreen').click(); }
+  else if (k === 'f' || k === 'f11') { e.preventDefault(); $('#pc-fullscreen').click(); }
   else if (k === 'm') { e.preventDefault(); toggleMute(); }
   else if (k === 's') { e.preventDefault(); $('#player-panel').hidden = !$('#player-panel').hidden; }
   else if (k === 'n') { e.preventDefault(); playNextEpisode(); }

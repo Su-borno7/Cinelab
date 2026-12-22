@@ -1,7 +1,37 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.48)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.49)
   Branch history desktop-only, from the JVM bridge to the unreleased fullscreen-icon fix (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.49 — Minimized (floating) player no longer closes when fullscreen is triggered from outside the player (Dec 20, 2026)
+Branch: arena/7ffc56f6-skystream · 516/516 tests green at release (npm test) · released as desktop-v1.0.49
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Owner-reported: with the player minimized into the floating “still playing” window (PiP + overlay hidden,
+    pipHold), trying to fullscreen from outside the player closed the floating player and killed the stream.
+    NOT reproduced in the packaged app — the mechanism below is the code path that produces that outcome;
+    packaged behavior UNVERIFIED.
+
+[!] Root-cause (function-level): when the floating window dies for any reason other than an explicit user
+    close (✕ / Escape / the pc-pip toggle — e.g. the browser or OS closing it, which is what window-level
+    fullscreen does to a PiP window), the pagehide/leavepictureinpicture handlers tore the stream down
+    (teardownPlayerMedia) whenever it happened more than 5 s after the last “Back to app” raise. The
+    handler’s own comment named fullscreen as the example cause — but the code sent it to teardown anyway.
+[!] Fix (app.js) — only an explicit close ends the session. Any other PiP death while minimized lands the
+    user back in the in-app player: the video element returns to the overlay, the overlay re-shows, playback
+    continues, and a “Back in the player.” toast is shown. The 5-second “focus kill” heuristic and the
+    pipRaiseAt bookkeeping were removed entirely.
+[!] Bonus — fullscreen from outside the player now works while minimized: F and F11 (previously dead
+    while the overlay was hidden — F key returned early, and F11 was wired to nothing at all; a stale comment
+    claimed it “lands in fullscreenchange”). While the player is minimized, F or F11 re-opens the player in
+    fullscreen (requestFullscreen is called inside the key gesture); the floating window is closed and its
+    video element comes back into the overlay. F11 is also wired in the normal (overlay visible) player.
+[i] Test evidence: 2 new tests — an outsider kill long after the raise lands back in the player (overlay
+    re-shown, stream URL untouched, toast shown), and F-while-minimized re-opens fullscreen in the user
+    gesture (overlay shown, exit-fullscreen state, same media URL, floating window closed). The existing
+    teardown test now simulates the real explicit-close path (✕ button). One pre-existing 5-second timing
+    assumption is gone. Suite 514 → 516/516 green (npm test). No packaged app tested — packaged behavior
+    remains UNVERIFIED, including whatever the owner’s fullscreen gesture actually is (F11? title bar? OS
+    window gesture?) — the fix covers every route that kills the PiP window, not just the one they hit.
 
 DESKTOP 1.0.48 — Fullscreen player button state fix + six subtitle-integrity fixes from a code review of the release (Dec 19–20, 2026)
 Branch: arena/7ffc56f6-skystream · 514/514 tests green at release (npm test) · released as desktop-v1.0.48

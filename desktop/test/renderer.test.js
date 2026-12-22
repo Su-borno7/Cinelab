@@ -2914,8 +2914,8 @@ test('PiP window keeps the video alive when the player closes; closing PiP tears
   assert.ok(pipVideo.parentElement, 'video still attached inside the PiP window');
   assert.ok(pipVideo.getAttribute('src'), 'stream not torn down while PiP is open');
   assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'true');
-  // Closing the PiP window ends playback for real
-  fakePip.close();
+  // The user explicitly closing the PiP window ends playback for real
+  fakePip.document.querySelector('#pip-hud button[aria-label="Close picture in picture"]').click();
   await flush(); await flush();
   assert.equal(pipVideo.getAttribute('src'), null, 'stream torn down after PiP closed');
   assert.equal(doc.querySelector('#player-overlay').hidden, true, 'player stays closed');
@@ -2955,6 +2955,63 @@ test('Back to app raises the app; if the browser then kills PiP, playback falls 
   assert.ok(pipVideo.getAttribute('src'), 'stream not torn down — playback survives');
   assert.equal(doc.querySelector('#player-video'), pipVideo, 'video element restored into the player overlay');
   assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
+});
+
+test('Outsider kill of the floating player (e.g. window-level fullscreen) lands back in the player — stream not torn down', async () => {
+  let fakePip = null;
+  const { window } = await boot({ prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  const pipVideo = fakePip.document.querySelector('#player-video');
+  assert.ok(pipVideo, 'video moved into the PiP window');
+  // Minimize the player — back-to-app semantics: playback continues in the floating window.
+  doc.querySelector('#player-back').click();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'overlay hidden, PiP holding the stream');
+  // Well after the raise race window, the browser/OS kills the floating window — this is not
+  // the user asking to stop (e.g. window-level fullscreen makes Chromium drop the PiP window).
+  fakePip.close();
+  await flush(); await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'the player comes back instead of closing');
+  assert.ok(pipVideo.getAttribute('src'), 'stream NOT torn down');
+  assert.equal(doc.querySelector('#player-video'), pipVideo, 'video restored into the overlay');
+  assert.equal(doc.querySelector('#pc-pip').getAttribute('aria-pressed'), 'false');
+  assert.match($toastRootText(doc), /Back in the player/, 'user is told the player came back');
+});
+
+test('F while the player is minimized brings it back in fullscreen', async () => {
+  let fakePip = null;
+  const { window } = await boot({ prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); } });
+  const doc = window.document;
+  const overlay = doc.querySelector('#player-overlay');
+  let fullscreenRequested = false;
+  overlay.requestFullscreen = async () => { fullscreenRequested = true; setFakeFullscreen(window, true); };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  const pipVideo = fakePip.document.querySelector('#player-video');
+  const srcBefore = pipVideo.getAttribute('src');
+  doc.querySelector('#player-back').click();
+  await flush(); await flush();
+  assert.equal(overlay.hidden, true, 'minimized');
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'f', bubbles: true }));
+  await flush(); await flush();
+  assert.equal(fullscreenRequested, true, 'fullscreen requested inside the user gesture');
+  assert.equal(overlay.hidden, false, 'player is back on screen');
+  assert.equal(doc.querySelector('#player-video'), pipVideo, 'video returned from the floating window');
+  assert.equal(fakePip.closed, true, 'the floating window was closed with the player back');
+  assert.equal(doc.querySelector('#pc-fullscreen-exit').hidden, false, 'button shows the exit-fullscreen state');
+  assert.equal(pipVideo.getAttribute('src'), srcBefore, 'stream not torn down — same media URL');
 });
 
 test('PiP timeline seeks through the ffmpeg restart; the back button restores the player', async () => {
