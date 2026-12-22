@@ -537,6 +537,82 @@ object CinelabBridge {
     }
 
     /**
+     * Get available plugins from a specific repository.
+     */
+    suspend fun getRepoAvailablePlugins(repoUrl: String): List<RepoPluginInfo> {
+        return try {
+            val repos = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val target = repos.firstOrNull { it.url == repoUrl } ?: return emptyList()
+            val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
+                name = target.name,
+                url = target.url,
+                keyHash = null
+            )
+            val plugins = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins(repoData)
+            plugins?.map { wrapper ->
+                RepoPluginInfo(
+                    name = wrapper.plugin.name,
+                    internalName = wrapper.plugin.internalName,
+                    version = wrapper.plugin.version,
+                    url = wrapper.plugin.url,
+                    description = wrapper.plugin.description,
+                    iconUrl = wrapper.plugin.iconUrl,
+                )
+            } ?: emptyList()
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Get repo plugins failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Download all plugins from a specific repository.
+     * Returns the number of plugins successfully downloaded.
+     */
+    suspend fun downloadAllPluginsFromRepo(context: Context, activity: android.app.Activity, repoUrl: String): Int {
+        return try {
+            val repos = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val target = repos.firstOrNull { it.url == repoUrl } ?: return 0
+            val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
+                name = target.name,
+                url = target.url,
+                keyHash = null
+            )
+            val plugins = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins(repoData) ?: return 0
+            
+            var downloaded = 0
+            for (wrapper in plugins) {
+                try {
+                    val sitePlugin = wrapper.plugin
+                    if (sitePlugin.url.isBlank()) continue
+                    
+                    val success = com.lagradost.cloudstream3.plugins.PluginManager.downloadPlugin(
+                        activity,
+                        sitePlugin.url,
+                        null, // pluginHash
+                        sitePlugin.internalName,
+                        repoUrl,
+                        false // don't load yet, we'll reload all at the end
+                    )
+                    if (success) downloaded++
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Download plugin ${wrapper.plugin.name} failed: ${e.message}")
+                }
+            }
+            
+            // Reload all plugins after downloading
+            if (downloaded > 0) {
+                com.lagradost.cloudstream3.plugins.PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
+            }
+            
+            downloaded
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Download all plugins failed: ${e.message}")
+            0
+        }
+    }
+
+    /**
      * Remove a repository and its downloaded plugins.
      */
     suspend fun removeRepository(context: Context, url: String): Boolean {
@@ -717,6 +793,15 @@ data class RepoInfo(
     val url: String,
     val name: String,
     val description: String?,
+)
+
+data class RepoPluginInfo(
+    val name: String,
+    val internalName: String,
+    val version: Int,
+    val url: String,
+    val description: String?,
+    val iconUrl: String?,
 )
 
 data class DownloadInfo(

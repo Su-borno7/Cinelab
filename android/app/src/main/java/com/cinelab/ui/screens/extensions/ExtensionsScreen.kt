@@ -480,6 +480,9 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
         )
     }
 
+    // Track download state per repo
+    val downloadingRepos = remember { mutableStateMapOf<String, Boolean>() }
+
     if (repositories.isEmpty()) {
         EmptyState(
             title = "No repositories added",
@@ -493,6 +496,28 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
                 RepositoryCard(
                     repository = repo,
                     onRemove = { repoToRemove = repo },
+                    onDownloadAll = {
+                        val activity = context as? android.app.Activity
+                        if (activity != null && downloadingRepos[repo.url] != true) {
+                            downloadingRepos[repo.url] = true
+                            scope.launch {
+                                try {
+                                    val count = CinelabBridge.downloadAllPluginsFromRepo(context, activity, repo.url)
+                                    if (count > 0) {
+                                        android.widget.Toast.makeText(context, "Downloaded $count extensions from ${repo.name}", android.widget.Toast.LENGTH_LONG).show()
+                                    } else {
+                                        android.widget.Toast.makeText(context, "No extensions found to download", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                } catch (e: Exception) {
+                                    android.util.Log.w("ExtensionsScreen", "Download all failed: ${e.message}")
+                                    android.widget.Toast.makeText(context, "Download failed: ${e.message ?: "Unknown error"}", android.widget.Toast.LENGTH_SHORT).show()
+                                } finally {
+                                    downloadingRepos[repo.url] = false
+                                }
+                            }
+                        }
+                    },
+                    isDownloading = downloadingRepos[repo.url] == true,
                 )
             }
         }
@@ -606,6 +631,8 @@ private fun ExtensionCard(
 private fun RepositoryCard(
     repository: RepositoryItem,
     onRemove: () -> Unit,
+    onDownloadAll: () -> Unit = {},
+    isDownloading: Boolean = false,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
@@ -643,6 +670,25 @@ private fun RepositoryCard(
                 )
             }
         }
+        // Download all button
+        if (isDownloading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = colors.accent,
+            )
+            Spacer(Modifier.width(8.dp))
+        } else {
+            IconButton(onClick = onDownloadAll, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    CinelabIcons.Download,
+                    contentDescription = "Download all extensions",
+                    tint = colors.accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        // Remove button
         IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
             Icon(
                 CinelabIcons.Delete,
