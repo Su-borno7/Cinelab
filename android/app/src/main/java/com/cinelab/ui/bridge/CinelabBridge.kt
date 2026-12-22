@@ -350,7 +350,7 @@ object CinelabBridge {
 
     // ═══════════ Extensions ═══════════
 
-    fun getInstalledPlugins(): List<PluginInfo> {
+    suspend fun getInstalledPlugins(): List<PluginInfo> {
         return try {
             val online = PluginManager.getPluginsOnline()
             
