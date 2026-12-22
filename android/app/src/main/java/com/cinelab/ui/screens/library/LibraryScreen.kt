@@ -171,11 +171,20 @@ fun LibraryScreen(navController: NavHostController) {
                 SectionHeader(title = if (selectedCollection == null) "Bookmarks" else selectedCollection!!)
             }
             item(key = "bookmarks") {
+                // Calculate grid height with proper ceiling division to avoid clipping
+                val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
+                val usableWidth = screenWidthDp - 32.dp // 16dp padding on each side
+                val colWidth = 128.dp + 12.dp // minSize + spacing
+                val estimatedCols = (usableWidth / colWidth).toInt().coerceAtLeast(2)
+                val rowCount = (filteredBookmarks.size + estimatedCols - 1) / estimatedCols
+                val rowHeight = 210.dp // poster height + spacing
+                val gridHeight = (rowCount * rowHeight.value).dp.coerceAtLeast(200.dp)
+
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 128.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.height((filteredBookmarks.size / 3 * 210).dp.coerceAtLeast(200.dp)),
+                    modifier = Modifier.height(gridHeight.coerceAtMost(600.dp)),
                 ) {
                     items(filteredBookmarks) { item ->
                         PosterCard(
