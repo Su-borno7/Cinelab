@@ -27,6 +27,7 @@ import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @Composable
@@ -40,23 +41,27 @@ fun HomeScreen(navController: NavHostController) {
     var isLoading by remember { mutableStateOf(true) }
     var selectedTypeIndex by remember { mutableIntStateOf(0) }
 
-    // Load content from bridge — auto-retry up to 2 times if empty,
-    // since plugins may still be initializing asynchronously.
-    // Manual retry (via empty state button) sets loadKey to a large value to force reload.
+    // Load content from bridge — wait for plugins to be initialized first,
+    // then auto-retry up to 3 times if empty.
     var loadKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(loadKey) {
         isLoading = true
         try {
+            // Wait for plugins to be initialized (up to 30 seconds)
+            kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                com.cinelab.ui.CinelabActivity.pluginsInitialized.first { it }
+            }
+            
             val (rows, heroes) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                kotlinx.coroutines.withTimeoutOrNull(10_000L) { // 10 second timeout
+                kotlinx.coroutines.withTimeoutOrNull(15_000L) { // 15 second timeout
                     CinelabBridge.loadHomeContent(context)
                 } ?: Pair(emptyList(), emptyList())
             }
             homeRows = rows
             heroItems = heroes
             // Auto-retry: if nothing loaded and we haven't retried too many times
-            if (rows.isEmpty() && heroes.isEmpty() && loadKey < 2) {
-                kotlinx.coroutines.delay(1000L * (loadKey + 1))
+            if (rows.isEmpty() && heroes.isEmpty() && loadKey < 3) {
+                kotlinx.coroutines.delay(2000L * (loadKey + 1))
                 loadKey++
                 return@LaunchedEffect  // Don't set isLoading = false yet
             }
@@ -64,7 +69,7 @@ fun HomeScreen(navController: NavHostController) {
             android.util.Log.w("HomeScreen", "Failed to load home: ${e.message}")
         } finally {
             // Always set isLoading to false after max retries or success
-            if (loadKey >= 2 || homeRows.isNotEmpty() || heroItems.isNotEmpty()) {
+            if (loadKey >= 3 || homeRows.isNotEmpty() || heroItems.isNotEmpty()) {
                 isLoading = false
             }
         }

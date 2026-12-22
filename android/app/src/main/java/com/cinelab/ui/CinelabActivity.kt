@@ -21,8 +21,17 @@ import com.cinelab.ui.theme.LocalCinelabColors
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 class CinelabActivity : ComponentActivity() {
+
+    companion object {
+        // StateFlow to track when plugins are initialized
+        private val _pluginsInitialized = MutableStateFlow(false)
+        val pluginsInitialized: StateFlow<Boolean> = _pluginsInitialized.asStateFlow()
+    }
 
     // Theme state — read from SharedPreferences, updated when settings change
     private var themeMode by mutableStateOf(CinelabThemeMode.Netflix)
@@ -103,6 +112,9 @@ class CinelabActivity : ComponentActivity() {
 
                 PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
             }
+            
+            // Notify that plugins are initialized
+            _pluginsInitialized.value = true
         }
     }
 }
