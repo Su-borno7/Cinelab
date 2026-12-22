@@ -284,22 +284,22 @@ object CinelabBridge {
                     >(key)
                 }
             }.map { header ->
-                val dt = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType
                 val status = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus[header.id]
+                val statusLabel = when (status?.name) {
+                    "IsDone" -> "Done"
+                    "IsDownloading" -> "Downloading"
+                    "IsPaused" -> "Paused"
+                    "IsFailed" -> "Failed"
+                    "IsStopped" -> "Stopped"
+                    else -> "Downloaded"
+                }
                 DownloadInfo(
                     id = header.id.toString(),
                     name = header.name,
                     apiName = header.apiName,
                     posterUrl = header.poster,
                     typeLabel = header.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
-                    statusText = when (status) {
-                        dt.IsDone -> "Done"
-                        dt.IsDownloading -> "Downloading"
-                        dt.IsPaused -> "Paused"
-                        dt.IsFailed -> "Failed"
-                        dt.IsStopped -> "Stopped"
-                        else -> "Downloaded"
-                    },
+                    statusText = statusLabel,
                 )
             }
         } catch (e: Exception) {
