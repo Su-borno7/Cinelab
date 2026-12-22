@@ -284,20 +284,20 @@ object CinelabBridge {
                     >(key)
                 }
             }.map { header ->
-                // Check current download status
-                val status = com.lagradost.cloudstream3.utils.downloader.DownloadManager.downloadStatus[header.id]
+                val dt = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType
+                val status = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus[header.id]
                 DownloadInfo(
                     id = header.id.toString(),
                     name = header.name,
                     apiName = header.apiName,
                     posterUrl = header.poster,
-                    typeLabel = header.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                    typeLabel = header.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
                     statusText = when (status) {
-                        com.lagradost.cloudstream3.utils.downloader.DownloadType.IsDone -> "Done"
-                        com.lagradost.cloudstream3.utils.downloader.DownloadType.IsDownloading -> "Downloading"
-                        com.lagradost.cloudstream3.utils.downloader.DownloadType.IsPaused -> "Paused"
-                        com.lagradost.cloudstream3.utils.downloader.DownloadType.IsFailed -> "Failed"
-                        com.lagradost.cloudstream3.utils.downloader.DownloadType.IsStopped -> "Stopped"
+                        dt.IsDone -> "Done"
+                        dt.IsDownloading -> "Downloading"
+                        dt.IsPaused -> "Paused"
+                        dt.IsFailed -> "Failed"
+                        dt.IsStopped -> "Stopped"
                         else -> "Downloaded"
                     },
                 )
@@ -386,7 +386,7 @@ object CinelabBridge {
                 // Enable: reload the plugin from file
                 val file = java.io.File(filePath)
                 if (!file.exists()) return null
-                val pluginData = getPluginsOnline().firstOrNull { it.filePath == filePath }
+                val pluginData = PluginManager.getPluginsOnline().firstOrNull { p -> p.filePath == filePath }
                     ?: return null
                 PluginManager.loadPlugin(
                     com.lagradost.cloudstream3.CloudStreamApp.context ?: return null,
