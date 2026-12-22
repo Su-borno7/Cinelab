@@ -82,9 +82,15 @@ fun ExtensionsScreen(navController: NavHostController) {
                         scope.launch {
                             try {
                                 val activity = context as? android.app.Activity
-                                activity?.let { CinelabBridge.reloadPlugins(it) }
+                                if (activity != null) {
+                                    CinelabBridge.reloadPlugins(activity)
+                                    android.widget.Toast.makeText(context, "Extensions reloaded", android.widget.Toast.LENGTH_SHORT).show()
+                                } else {
+                                    android.widget.Toast.makeText(context, "Reload failed: no activity", android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             } catch (e: Exception) {
                                 android.util.Log.w("ExtensionsScreen", "Reload failed: ${e.message}")
+                                android.widget.Toast.makeText(context, "Reload failed: ${e.message ?: "Unknown error"}", android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     },

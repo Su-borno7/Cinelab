@@ -116,37 +116,45 @@ object CinelabBridge {
         context: Context,
         query: String,
     ): List<PosterItem> {
-        val results = mutableListOf<PosterItem>()
-        if (query.isBlank()) return results
+        if (query.isBlank()) return emptyList()
 
-        try {
+        return try {
             val providers = APIHolder.apis
 
-            for (api in providers) {
-                try {
-                    val repo = APIRepository(api)
-                    val searchResp = repo.search(query, 1)
-                    if (searchResp is Resource.Success) {
-                        searchResp.value.items.forEach { sr ->
-                            results.add(PosterItem(
-                                id = "${api.name}_${sr.url}",
-                                title = sr.name,
-                                posterUrl = sr.posterUrl,
-                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                providerName = api.name,
-                                providerUrl = sr.url,
-                            ))
+            // Search providers in parallel for faster results
+            val results = kotlinx.coroutines.coroutineScope {
+                providers.map { api ->
+                    kotlinx.coroutines.async {
+                        try {
+                            val repo = APIRepository(api)
+                            val searchResp = repo.search(query, 1)
+                            if (searchResp is Resource.Success) {
+                                searchResp.value.items.map { sr ->
+                                    PosterItem(
+                                        id = "${api.name}_${sr.url}",
+                                        title = sr.name,
+                                        posterUrl = sr.posterUrl,
+                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                        providerName = api.name,
+                                        providerUrl = sr.url,
+                                    )
+                                }
+                            } else {
+                                emptyList()
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message ?: "Unknown error"}")
+                            emptyList()
                         }
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message}")
-                }
+                }.awaitAll().flatten()
             }
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Search failed: ${e.message}")
-        }
 
-        return results
+            results
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Search failed: ${e.message ?: "Unknown error"}")
+            emptyList()
+        }
     }
 
     // ═══════════ Detail / Playback ═══════════
