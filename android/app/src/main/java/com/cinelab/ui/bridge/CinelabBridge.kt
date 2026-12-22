@@ -38,60 +38,72 @@ object CinelabBridge {
         try {
             val providers = APIHolder.apis.filter { it.hasMainPage }
 
-            for (api in providers) {
-                try {
-                    val repo = APIRepository(api)
-                    // getMainPage returns Resource<List<HomePageResponse?>>
-                    val homeResp = repo.getMainPage(1)
-                    if (homeResp is Resource.Success) {
-                        val pages = homeResp.value
-                        for (page in pages) {
-                            if (page == null) continue
-                            for (section in page.items) {
-                                if (section == null) continue
-                                val items = section.list.map { sr ->
-                                    PosterItem(
-                                        id = "${api.name}_${sr.url}",
-                                        title = sr.name,
-                                        posterUrl = sr.posterUrl,
-                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                        subtitle = api.name,
-                                        providerName = api.name,
-                                        providerUrl = sr.url,
-                                    )
-                                }
-                                if (items.isNotEmpty()) {
-                                    rows.add(HomeRow(
-                                        title = section.name,
-                                        providerName = api.name,
-                                        items = items,
-                                    ))
-                                }
-                                // Collect hero items from first section
-                                if (heroes.size < 5) {
-                                    section.list.take(5).forEach { sr ->
-                                        heroes.add(HeroItem(
-                                            title = sr.name,
-                                            backdropUrl = sr.posterUrl,
-                                            posterUrl = sr.posterUrl,
-                                            plot = null,
-                                            year = null,
-                                            rating = null,
-                                            typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                            providerName = api.name,
-                                            providerUrl = sr.url,
-                                        ))
-                                    }
-                                }
+            // Load providers in parallel using coroutines for faster startup
+            val results = kotlinx.coroutines.coroutineScope {
+                providers.map { api ->
+                    kotlinx.coroutines.async {
+                        try {
+                            val repo = APIRepository(api)
+                            val homeResp = repo.getMainPage(1)
+                            if (homeResp is Resource.Success) {
+                                api to homeResp.value
+                            } else {
+                                api to null
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
+                            api to null
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            // Process results sequentially
+            for ((api, pages) in results) {
+                if (pages == null) continue
+                for (page in pages) {
+                    if (page == null) continue
+                    for (section in page.items) {
+                        if (section == null) continue
+                        val items = section.list.map { sr ->
+                            PosterItem(
+                                id = "${api.name}_${sr.url}",
+                                title = sr.name,
+                                posterUrl = sr.posterUrl,
+                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                subtitle = api.name,
+                                providerName = api.name,
+                                providerUrl = sr.url,
+                            )
+                        }
+                        if (items.isNotEmpty()) {
+                            rows.add(HomeRow(
+                                title = section.name,
+                                providerName = api.name,
+                                items = items,
+                            ))
+                        }
+                        // Collect hero items from first section
+                        if (heroes.size < 5) {
+                            section.list.take(5).forEach { sr ->
+                                heroes.add(HeroItem(
+                                    title = sr.name,
+                                    backdropUrl = sr.posterUrl,
+                                    posterUrl = sr.posterUrl,
+                                    plot = null,
+                                    year = null,
+                                    rating = null,
+                                    typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                    providerName = api.name,
+                                    providerUrl = sr.url,
+                                ))
                             }
                         }
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Home load failed: ${e.message}")
+            android.util.Log.w("CinelabBridge", "Home load failed: ${e.message ?: "Unknown error"}")
         }
 
         return Pair(rows, heroes)

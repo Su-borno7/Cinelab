@@ -98,15 +98,19 @@ fun DetailScreen(
                 onPlay = { CinelabBridge.playTitle(context, providerName, providerUrl) },
                 isInLibrary = isInLibrary,
                 onToggleLibrary = {
-                    val nowInLibrary = CinelabBridge.toggleLibrary(
-                        providerUrl = providerUrl,
-                        providerName = providerName,
-                        title = detailState.value?.title ?: "",
-                        posterUrl = detailState.value?.posterUrl,
-                        typeLabel = detailState.value?.typeLabel,
-                    )
-                    isInLibrary = nowInLibrary
+                    // Only allow bookmarking after details are loaded
+                    if (detailState.value != null) {
+                        val nowInLibrary = CinelabBridge.toggleLibrary(
+                            providerUrl = providerUrl,
+                            providerName = providerName,
+                            title = detailState.value?.title ?: "",
+                            posterUrl = detailState.value?.posterUrl,
+                            typeLabel = detailState.value?.typeLabel,
+                        )
+                        isInLibrary = nowInLibrary
+                    }
                 },
+                isLoading = isLoading.value,
             )
         }
 
@@ -297,6 +301,7 @@ private fun DetailHero(
     onPlay: () -> Unit,
     isInLibrary: Boolean,
     onToggleLibrary: () -> Unit,
+    isLoading: Boolean = false,
 ) {
     val colors = LocalCinelabColors.current
 
@@ -479,6 +484,7 @@ private fun DetailHero(
                     AccentButton(text = "▶ Play", onClick = onPlay)
                     IconButton(
                         onClick = onToggleLibrary,
+                        enabled = !isLoading,
                         modifier = Modifier
                             .size(40.dp)
                             .clip(CircleShape)

@@ -59,13 +59,20 @@ fun SearchScreen(navController: NavHostController) {
                     searchResults = CinelabBridge.searchAllProviders(context, query)
                 } catch (e: Exception) {
                     android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
+                    searchResults = emptyList()
                 } finally {
                     isSearching = false
                 }
             }
         } else if (query.isEmpty()) {
+            searchJob?.cancel()
             searchResults = emptyList()
             hasSearched = false
+        }
+        // When query is shortened (1-2 chars), clear old results
+        else if (query.length in 1..2) {
+            searchJob?.cancel()
+            searchResults = emptyList()
         }
     }
 
@@ -82,20 +89,8 @@ fun SearchScreen(navController: NavHostController) {
             query = query,
             onQueryChange = { query = it },
             onSearch = {
-                if (query.isNotBlank()) {
-                    isSearching = true
-                    hasSearched = true
-                    searchJob?.cancel()
-                    searchJob = scope.launch {
-                        try {
-                            searchResults = CinelabBridge.searchAllProviders(context, query)
-                        } catch (e: Exception) {
-                            android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
-                        } finally {
-                            isSearching = false
-                        }
-                    }
-                }
+                // No-op: search is already triggered by LaunchedEffect debouncer.
+                // This prevents duplicate searches when user presses Enter.
             },
             onClear = {
                 searchJob?.cancel()  // Cancel in-flight search to prevent stale results
