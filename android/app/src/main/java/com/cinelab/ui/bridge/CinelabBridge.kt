@@ -36,19 +36,37 @@ object CinelabBridge {
         val heroes = mutableListOf<HeroItem>()
 
         try {
+            android.util.Log.d("CinelabBridge", "=== Starting loadHomeContent ===")
+            android.util.Log.d("CinelabBridge", "Total apis: ${APIHolder.apis.size}, allProviders: ${APIHolder.allProviders.size}")
+            
             val providers = APIHolder.apis.filter { it.hasMainPage }
+            android.util.Log.d("CinelabBridge", "Providers with hasMainPage: ${providers.size}")
+            
+            if (providers.isEmpty()) {
+                android.util.Log.w("CinelabBridge", "No providers with hasMainPage found!")
+                android.util.Log.d("CinelabBridge", "All providers: ${APIHolder.apis.map { "${it.name} (hasMainPage=${it.hasMainPage})" }}")
+            }
 
             // Load providers sequentially (parallel loading had compilation issues)
             for (api in providers) {
                 try {
+                    android.util.Log.d("CinelabBridge", "Loading main page for: ${api.name}")
                     val repo = APIRepository(api)
                     val homeResp = repo.getMainPage(1)
+                    android.util.Log.d("CinelabBridge", "Response for ${api.name}: ${homeResp::class.simpleName}")
+                    
                     if (homeResp is Resource.Success) {
                         val pages = homeResp.value
+                        android.util.Log.d("CinelabBridge", "Got ${pages.size} pages from ${api.name}")
+                        
                         for (page in pages) {
                             if (page == null) continue
+                            android.util.Log.d("CinelabBridge", "Page has ${page.items.size} sections")
+                            
                             for (section in page.items) {
                                 if (section == null) continue
+                                android.util.Log.d("CinelabBridge", "Section '${section.name}' has ${section.list.size} items")
+                                
                                 val items = section.list.map { sr ->
                                     PosterItem(
                                         id = "${api.name}_${sr.url}",
@@ -85,13 +103,20 @@ object CinelabBridge {
                                 }
                             }
                         }
+                    } else {
+                        android.util.Log.w("CinelabBridge", "Provider ${api.name} returned non-success: $homeResp")
                     }
                 } catch (e: Exception) {
                     android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
+                    e.printStackTrace()
                 }
             }
+            
+            android.util.Log.d("CinelabBridge", "Final result: ${rows.size} rows, ${heroes.size} heroes")
+            android.util.Log.d("CinelabBridge", "=== loadHomeContent complete ===")
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Home load failed: ${e.message ?: "Unknown error"}")
+            e.printStackTrace()
         }
 
         return Pair(rows, heroes)

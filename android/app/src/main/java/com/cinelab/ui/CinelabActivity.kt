@@ -44,6 +44,9 @@ class CinelabActivity : ComponentActivity() {
         // Read saved theme preferences
         loadThemePrefs()
 
+        // Initialize common activity components (required for plugin system)
+        com.lagradost.cloudstream3.CommonActivity.init(this)
+
         initializePlugins()
 
         setContent {
@@ -87,11 +90,16 @@ class CinelabActivity : ComponentActivity() {
 
     private fun initializePlugins() {
         ioSafe {
+            android.util.Log.d("CinelabActivity", "=== Starting plugin initialization ===")
+            
             // Initialize built-in providers first (registers them with APIHolder)
             // This is critical — without it, APIHolder.apis is empty and no content loads.
             APIHolder.initAll()
+            android.util.Log.d("CinelabActivity", "After initAll() - allProviders: ${APIHolder.allProviders.size}, apis: ${APIHolder.apis.size}")
+            
             // Remove duplicates (which can happen by registerMainAPI)
             APIHolder.apis = APIHolder.allProviders.distinctBy { it }
+            android.util.Log.d("CinelabActivity", "After distinctBy - apis: ${APIHolder.apis.size}")
 
             if (!PluginManager.checkSafeModeFile()) {
                 val settingsManager = PreferenceManager.getDefaultSharedPreferences(this@CinelabActivity)
@@ -105,13 +113,20 @@ class CinelabActivity : ComponentActivity() {
 
                 if (autoUpdate && isPluginUpdateCheckDue) {
                     settingsManager.edit().putLong("plugin_update_check_last_key", now).apply()
+                    android.util.Log.d("CinelabActivity", "Updating all online plugins...")
                     PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(this@CinelabActivity)
                 } else {
+                    android.util.Log.d("CinelabActivity", "Loading all online plugins...")
                     PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
                 }
 
+                android.util.Log.d("CinelabActivity", "Loading all local plugins...")
                 PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
             }
+            
+            android.util.Log.d("CinelabActivity", "After loading plugins - allProviders: ${APIHolder.allProviders.size}, apis: ${APIHolder.apis.size}")
+            android.util.Log.d("CinelabActivity", "Providers with hasMainPage: ${APIHolder.apis.count { it.hasMainPage }}")
+            android.util.Log.d("CinelabActivity", "=== Plugin initialization complete ===")
             
             // Notify that plugins are initialized
             _pluginsInitialized.value = true
