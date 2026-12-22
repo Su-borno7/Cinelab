@@ -131,7 +131,7 @@ class CinelabActivity : ComponentActivity() {
                 }
 
                 android.util.Log.d("CinelabActivity", "Loading all local plugins...")
-                PluginManager.___DO_NOT_CALL_FROM_APLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
+                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
             }
 
             // Now that plugins are loaded, call initAll() to initialize all providers
