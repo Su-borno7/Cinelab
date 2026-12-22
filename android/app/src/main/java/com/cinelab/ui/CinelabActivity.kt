@@ -18,6 +18,7 @@ import com.cinelab.ui.theme.CinemaRed
 import com.cinelab.ui.theme.CinelabTheme
 import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
 
@@ -76,8 +77,14 @@ class CinelabActivity : ComponentActivity() {
     }
 
     private fun initializePlugins() {
-        if (!PluginManager.checkSafeModeFile()) {
-            ioSafe {
+        ioSafe {
+            // Initialize built-in providers first (registers them with APIHolder)
+            // This is critical — without it, APIHolder.apis is empty and no content loads.
+            APIHolder.initAll()
+            // Remove duplicates (which can happen by registerMainAPI)
+            APIHolder.apis = APIHolder.allProviders.distinctBy { it }
+
+            if (!PluginManager.checkSafeModeFile()) {
                 val settingsManager = PreferenceManager.getDefaultSharedPreferences(this@CinelabActivity)
                 val autoUpdate = settingsManager.getBoolean(
                     getString(com.lagradost.cloudstream3.R.string.auto_update_plugins_key),
