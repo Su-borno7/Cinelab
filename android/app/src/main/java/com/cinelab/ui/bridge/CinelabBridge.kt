@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.MainAPI
@@ -145,32 +146,71 @@ object CinelabBridge {
         providerUrl: String,
     ): DetailData? {
         try {
-            val api = APIHolder.apis.firstOrNull { it.name == providerName } ?: return null
+            val api = APIHolder.apis.firstOrNull { it.name == providerName }
+                ?: return null.also { android.util.Log.w("CinelabBridge", "Provider not found: $providerName") }
             val repo = APIRepository(api)
             val resp = repo.load(providerUrl)
             if (resp is Resource.Success) {
                 val lr = resp.value
-                // Extract episodes for series — TvSeriesLoadResponse has a flat
-                // list of Episode objects with season/episode numbers.
+                
+                // Extract episodes for series — handle both TvSeriesLoadResponse and AnimeLoadResponse
                 @Suppress("DEPRECATION_ERROR")
-                val seasons = if (lr is TvSeriesLoadResponse) {
-                    lr.episodes
-                        .groupBy { it.season ?: 1 }
-                        .toSortedMap()
-                        .map { (seasonNum, eps) ->
-                            SeasonData(
-                                name = "Season $seasonNum",
-                                episodes = eps.sortedBy { it.episode ?: 0 }.map { ep ->
-                                    EpisodeData(
-                                        number = ep.episode ?: 0,
-                                        title = ep.name,
-                                        isWatched = false,
-                                        url = ep.data,
-                                    )
-                                }
-                            )
-                        }
-                } else emptyList()
+                val seasons = when (lr) {
+                    is TvSeriesLoadResponse -> {
+                        lr.episodes
+                            .groupBy { it.season ?: 1 }
+                            .toSortedMap()
+                            .map { (seasonNum, eps) ->
+                                SeasonData(
+                                    name = "Season $seasonNum",
+                                    episodes = eps.sortedBy { it.episode ?: 0 }.map { ep ->
+                                        EpisodeData(
+                                            number = ep.episode ?: 0,
+                                            title = ep.name,
+                                            isWatched = false, // TODO: Check resume state when API available
+                                            url = ep.data,
+                                        )
+                                    }
+                                )
+                            }
+                    }
+                    is AnimeLoadResponse -> {
+                        // AnimeLoadResponse has episodes as Map<EpisodeIndexer, List<ResultEpisode>>
+                        lr.episodes.entries
+                            .groupBy { it.key.id }
+                            .toSortedMap()
+                            .map { (dubIndex, entries) ->
+                                val dubLabel = if (dubIndex == 0) "Episodes" else "Dub"
+                                val allEps = entries.flatMap { it.value }
+                                SeasonData(
+                                    name = dubLabel,
+                                    episodes = allEps.sortedBy { it.episode ?: 0 }.map { ep ->
+                                        EpisodeData(
+                                            number = ep.episode ?: 0,
+                                            title = ep.name,
+                                            isWatched = false, // TODO: Check resume state when API available
+                                            url = ep.data,
+                                        )
+                                    }
+                                )
+                            }
+                    }
+                    else -> emptyList()
+                }
+
+                // Extract recommendations from the response
+                val recommendations = lr.recommendations?.mapNotNull { rec ->
+                    if (rec != null) {
+                        PosterItem(
+                            id = "rec_${rec.apiName}_${rec.url}",
+                            title = rec.name,
+                            posterUrl = rec.posterUrl,
+                            typeLabel = rec.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                            providerName = rec.apiName,
+                            providerUrl = rec.url,
+                        )
+                    } else null
+                } ?: emptyList()
 
                 return DetailData(
                     title = lr.name,
@@ -185,11 +225,11 @@ object CinelabBridge {
                     tags = lr.tags ?: emptyList(),
                     cast = lr.actors?.map { DetailActorData(it.actor.name, it.roleString, it.actor.image) } ?: emptyList(),
                     seasons = seasons,
-                    recommendations = emptyList(),
+                    recommendations = recommendations,
                 )
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Detail load failed: ${e.message}")
+            android.util.Log.w("CinelabBridge", "Detail load failed: ${e.message ?: "Unknown error"}")
         }
         return null
     }
@@ -355,7 +395,10 @@ object CinelabBridge {
      */
     suspend fun reloadPlugins(activity: android.app.Activity) {
         try {
-            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(activity as? androidx.fragment.app.FragmentActivity)
+            // Use manuallyReloadAndUpdatePlugins which accepts any Activity,
+            // not hotReloadAllLocalPlugins which requires FragmentActivity
+            // (CinelabActivity is ComponentActivity, not FragmentActivity).
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Plugin reload failed: ${e.message}")
         }

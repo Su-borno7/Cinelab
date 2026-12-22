@@ -444,8 +444,10 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
             description = "Add a repository URL in the Discover tab to browse extensions.",
         )
     } else {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(repositories) { repo ->
+        // Use Column (not LazyColumn) — this is already inside the parent LazyColumn,
+        // and nesting vertical LazyLists causes an infinite-height crash in Compose.
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            repositories.forEach { repo ->
                 RepositoryCard(
                     repository = repo,
                     onRemove = {
