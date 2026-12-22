@@ -420,6 +420,7 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val repositories = remember { mutableStateListOf<RepositoryItem>() }
+    var repoToRemove by remember { mutableStateOf<RepositoryItem?>(null) }
 
     // Load repositories from bridge (re-runs when refreshKey changes)
     LaunchedEffect(refreshKey) {
@@ -438,6 +439,41 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
         }
     }
 
+    // Confirmation dialog for repository removal
+    repoToRemove?.let { repo ->
+        AlertDialog(
+            onDismissRequest = { repoToRemove = null },
+            title = { Text("Remove Repository", fontWeight = FontWeight.Bold) },
+            text = { Text("Remove \"${repo.name}\"? Extensions from this repository will be disabled.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        try {
+                            val success = CinelabBridge.removeRepository(context, repo.url)
+                            if (success) {
+                                repositories.remove(repo)
+                            }
+                        } catch (e: Exception) {
+                            android.util.Log.w("ExtensionsScreen", "Remove repo failed: ${e.message}")
+                        } finally {
+                            repoToRemove = null
+                        }
+                    }
+                }) {
+                    Text("Remove", color = Color(0xFFE53935))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { repoToRemove = null }) {
+                    Text("Cancel")
+                }
+            },
+            containerColor = colors.surface,
+            titleContentColor = colors.text,
+            textContentColor = colors.textMuted,
+        )
+    }
+
     if (repositories.isEmpty()) {
         EmptyState(
             title = "No repositories added",
@@ -450,18 +486,7 @@ private fun RepositoriesTab(refreshKey: Int = 0) {
             repositories.forEach { repo ->
                 RepositoryCard(
                     repository = repo,
-                    onRemove = {
-                        scope.launch {
-                            try {
-                                val success = CinelabBridge.removeRepository(context, repo.url)
-                                if (success) {
-                                    repositories.remove(repo)
-                                }
-                            } catch (e: Exception) {
-                                android.util.Log.w("ExtensionsScreen", "Remove repo failed: ${e.message}")
-                            }
-                        }
-                    },
+                    onRemove = { repoToRemove = repo },
                 )
             }
         }
