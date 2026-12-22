@@ -1,0 +1,101 @@
+package com.cinelab.ui
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.preference.PreferenceManager
+import com.cinelab.ui.navigation.CinelabNavShell
+import com.cinelab.ui.theme.AccentSwatches
+import com.cinelab.ui.theme.CinemaRed
+import com.cinelab.ui.theme.CinelabTheme
+import com.cinelab.ui.theme.CinelabThemeMode
+import com.cinelab.ui.theme.LocalCinelabColors
+import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.utils.Coroutines.ioSafe
+
+class CinelabActivity : ComponentActivity() {
+
+    // Theme state — read from SharedPreferences, updated when settings change
+    private var themeMode by mutableStateOf(CinelabThemeMode.Netflix)
+    private var accentIndex by mutableIntStateOf(0)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        // Read saved theme preferences
+        loadThemePrefs()
+
+        initializePlugins()
+
+        setContent {
+            val accent = AccentSwatches.getOrNull(accentIndex) ?: CinemaRed
+
+            CinelabTheme(
+                mode = themeMode,
+                accent = accent,
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = LocalCinelabColors.current.background,
+                ) {
+                    CinelabNavShell(
+                        onThemeChanged = { mode, accent ->
+                            themeMode = mode
+                            accentIndex = accent
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Re-read theme prefs in case settings changed
+        loadThemePrefs()
+    }
+
+    private fun loadThemePrefs() {
+        val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        themeMode = when (prefs.getString("theme_mode", "0")?.toIntOrNull() ?: 0) {
+            0 -> CinelabThemeMode.Netflix
+            1 -> CinelabThemeMode.AmoledBlack
+            2 -> CinelabThemeMode.LinenLight
+            else -> CinelabThemeMode.Netflix
+        }
+        accentIndex = prefs.getString("accent_index", "0")?.toIntOrNull()?.coerceIn(0, AccentSwatches.size - 1) ?: 0
+    }
+
+    private fun initializePlugins() {
+        if (!PluginManager.checkSafeModeFile()) {
+            ioSafe {
+                val settingsManager = PreferenceManager.getDefaultSharedPreferences(this@CinelabActivity)
+                val autoUpdate = settingsManager.getBoolean(
+                    getString(com.lagradost.cloudstream3.R.string.auto_update_plugins_key),
+                    true
+                )
+                val now = System.currentTimeMillis()
+                val lastPluginUpdateCheck = settingsManager.getLong("plugin_update_check_last_key", 0L)
+                val isPluginUpdateCheckDue = now - lastPluginUpdateCheck > 3600000L
+
+                if (autoUpdate && isPluginUpdateCheckDue) {
+                    settingsManager.edit().putLong("plugin_update_check_last_key", now).apply()
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(this@CinelabActivity)
+                } else {
+                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
+                }
+
+                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllLocalPlugins(this@CinelabActivity, false)
+            }
+        }
+    }
+}
