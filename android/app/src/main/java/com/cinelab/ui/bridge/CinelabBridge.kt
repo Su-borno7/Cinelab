@@ -1,0 +1,561 @@
+package com.cinelab.ui.bridge
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.preference.PreferenceManager
+import com.lagradost.cloudstream3.APIHolder
+import com.lagradost.cloudstream3.HomePageList
+import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.MainActivity
+import com.lagradost.cloudstream3.MainAPI
+import com.lagradost.cloudstream3.SearchResponse
+import com.lagradost.cloudstream3.TvSeriesLoadResponse
+import com.lagradost.cloudstream3.mvvm.Resource
+import com.lagradost.cloudstream3.plugins.PluginManager
+import com.lagradost.cloudstream3.ui.APIRepository
+import com.cinelab.ui.components.PosterItem
+import com.cinelab.ui.screens.home.HeroItem
+import com.cinelab.ui.screens.home.HomeRow
+import com.cinelab.ui.screens.detail.ActorData as DetailActorData
+import com.cinelab.ui.screens.detail.DetailData
+import com.cinelab.ui.screens.detail.EpisodeData
+import com.cinelab.ui.screens.detail.SeasonData
+
+/**
+ * Bridge between the new Compose UI and the existing CloudStream3 backend.
+ */
+object CinelabBridge {
+
+    // ═══════════ Home ═══════════
+
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
+        val rows = mutableListOf<HomeRow>()
+        val heroes = mutableListOf<HeroItem>()
+
+        try {
+            val providers = APIHolder.apis.filter { it.hasMainPage }
+
+            for (api in providers) {
+                try {
+                    val repo = APIRepository(api)
+                    // getMainPage returns Resource<List<HomePageResponse?>>
+                    val homeResp = repo.getMainPage(1)
+                    if (homeResp is Resource.Success) {
+                        val pages = homeResp.value
+                        for (page in pages) {
+                            if (page == null) continue
+                            for (section in page.items) {
+                                if (section == null) continue
+                                val items = section.list.map { sr ->
+                                    PosterItem(
+                                        id = "${api.name}_${sr.url}",
+                                        title = sr.name,
+                                        posterUrl = sr.posterUrl,
+                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                        subtitle = api.name,
+                                        providerName = api.name,
+                                        providerUrl = sr.url,
+                                    )
+                                }
+                                if (items.isNotEmpty()) {
+                                    rows.add(HomeRow(
+                                        title = section.name,
+                                        providerName = api.name,
+                                        items = items,
+                                    ))
+                                }
+                                // Collect hero items from first section
+                                if (heroes.size < 5) {
+                                    section.list.take(5).forEach { sr ->
+                                        heroes.add(HeroItem(
+                                            title = sr.name,
+                                            backdropUrl = sr.posterUrl,
+                                            posterUrl = sr.posterUrl,
+                                            plot = null,
+                                            year = null,
+                                            rating = null,
+                                            typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                            providerName = api.name,
+                                            providerUrl = sr.url,
+                                        ))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Home load failed: ${e.message}")
+        }
+
+        return Pair(rows, heroes)
+    }
+
+    // ═══════════ Search ═══════════
+
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun searchAllProviders(
+        context: Context,
+        query: String,
+    ): List<PosterItem> {
+        val results = mutableListOf<PosterItem>()
+        if (query.isBlank()) return results
+
+        try {
+            val providers = APIHolder.apis
+
+            for (api in providers) {
+                try {
+                    val repo = APIRepository(api)
+                    val searchResp = repo.search(query, 1)
+                    if (searchResp is Resource.Success) {
+                        searchResp.value.items.forEach { sr ->
+                            results.add(PosterItem(
+                                id = "${api.name}_${sr.url}",
+                                title = sr.name,
+                                posterUrl = sr.posterUrl,
+                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                providerName = api.name,
+                                providerUrl = sr.url,
+                            ))
+                        }
+                    }
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Search failed: ${e.message}")
+        }
+
+        return results
+    }
+
+    // ═══════════ Detail / Playback ═══════════
+
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun loadDetail(
+        context: Context,
+        providerName: String,
+        providerUrl: String,
+    ): DetailData? {
+        try {
+            val api = APIHolder.apis.firstOrNull { it.name == providerName } ?: return null
+            val repo = APIRepository(api)
+            val resp = repo.load(providerUrl)
+            if (resp is Resource.Success) {
+                val lr = resp.value
+                // Extract episodes for series — TvSeriesLoadResponse has a flat
+                // list of Episode objects with season/episode numbers.
+                @Suppress("DEPRECATION_ERROR")
+                val seasons = if (lr is TvSeriesLoadResponse) {
+                    lr.episodes
+                        .groupBy { it.season ?: 1 }
+                        .toSortedMap()
+                        .map { (seasonNum, eps) ->
+                            SeasonData(
+                                name = "Season $seasonNum",
+                                episodes = eps.sortedBy { it.episode ?: 0 }.map { ep ->
+                                    EpisodeData(
+                                        number = ep.episode ?: 0,
+                                        title = ep.name,
+                                        isWatched = false,
+                                        url = ep.data,
+                                    )
+                                }
+                            )
+                        }
+                } else emptyList()
+
+                return DetailData(
+                    title = lr.name,
+                    backdropUrl = lr.backgroundPosterUrl ?: lr.posterUrl,
+                    posterUrl = lr.posterUrl,
+                    year = lr.year?.toString(),
+                    duration = lr.duration?.let { "${it}m" },
+                    contentRating = null,
+                    score = null,
+                    typeLabel = lr.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                    plot = lr.plot,
+                    tags = lr.tags ?: emptyList(),
+                    cast = lr.actors?.map { DetailActorData(it.actor.name, it.roleString, it.actor.image) } ?: emptyList(),
+                    seasons = seasons,
+                    recommendations = emptyList(),
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Detail load failed: ${e.message}")
+        }
+        return null
+    }
+
+    /**
+     * Launch the existing MainActivity with a data URI so it processes the navigation.
+     * MainActivity requires dataString to be non-null to handle the intent.
+     */
+    fun playTitle(context: Context, providerName: String, providerUrl: String) {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            data = Uri.parse("cloudstreamplayer://${Uri.encode(providerUrl)}?name=${Uri.encode(providerName)}")
+        }
+        context.startActivity(intent)
+    }
+
+
+
+    // ═══════════ Library ═══════════
+
+    suspend fun loadLibrary(context: Context): List<PosterItem> {
+        return try {
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            favorites.map { fav ->
+                PosterItem(
+                    id = "fav_${fav.apiName}_${fav.url}",
+                    title = fav.name,
+                    posterUrl = fav.posterUrl,
+                    typeLabel = fav.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                    providerName = fav.apiName,
+                    providerUrl = fav.url,
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Library load failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    suspend fun loadContinueWatching(context: Context): List<PosterItem> {
+        return try {
+            val resumeWatching = com.lagradost.cloudstream3.ui.home.HomeViewModel.getResumeWatching()
+            resumeWatching?.map { resume ->
+                PosterItem(
+                    id = "resume_${resume.parentId}",
+                    title = resume.name,
+                    posterUrl = resume.posterUrl,
+                    typeLabel = resume.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                    providerName = resume.apiName,
+                    providerUrl = resume.url,
+                    progressFraction = if (resume.watchPos?.duration == 0L) null else resume.watchPos?.let { (it.position.toFloat() / it.duration.toFloat()).coerceIn(0f, 1f) },
+                )
+            } ?: emptyList()
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Continue watching load failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    // ═══════════ Extensions ═══════════
+
+    fun getInstalledPlugins(): List<PluginInfo> {
+        return try {
+            val online = PluginManager.getPluginsOnline()
+            online.map { data ->
+                PluginInfo(
+                    name = data.internalName,
+                    version = data.version.toString(),
+                    description = null,
+                    iconUrl = null,
+                    repoName = "Repository",
+                    isEnabled = data.isOnline,
+                    filePath = data.filePath,
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin list failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Bridge is online when plugins are loaded (not in safe mode).
+     * An installation with no plugins is still "online" — it just has no content.
+     */
+    fun isBridgeOnline(): Boolean {
+        return try {
+            !PluginManager.isSafeMode()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun getPluginCount(): Int {
+        return try {
+            PluginManager.getPluginsOnline().size
+        } catch (e: Exception) {
+            0
+        }
+    }
+
+    /**
+     * Reload all plugins (hot reload).
+     */
+    suspend fun reloadPlugins(activity: android.app.Activity) {
+        try {
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_hotReloadAllLocalPlugins(activity as? androidx.fragment.app.FragmentActivity)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin reload failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Update all plugins from repositories.
+     */
+    suspend fun updateAllPlugins(activity: android.app.Activity) {
+        try {
+            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin update failed: ${e.message}")
+        }
+    }
+
+    /**
+     * Remove a plugin by file path.
+     */
+    suspend fun removePlugin(filePath: String): Boolean {
+        return try {
+            val file = java.io.File(filePath)
+            PluginManager.deletePlugin(file)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Plugin remove failed: ${e.message}")
+            false
+        }
+    }
+
+    /**
+     * Add a repository from URL or shortcode.
+     * Supports: https:// URLs, cloudstreamrepo:// URIs, cutt.ly shortcodes, !py.md shortcodes.
+     * Returns a Pair(success, message) for detailed feedback.
+     */
+    suspend fun addRepository(url: String): Pair<Boolean, String> {
+        return try {
+            val trimmed = url.trim()
+
+            // Step 1: Resolve shortcodes / cloudstreamrepo:// URIs into real URLs
+            val resolvedUrl = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepoUrl(trimmed)
+            if (resolvedUrl.isNullOrBlank()) {
+                // If the input looks like a URL, use it directly
+                val fallbackUrl = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                    trimmed
+                } else {
+                    return Pair(false, "Could not resolve shortcode. Use a full https:// URL instead.")
+                }
+                android.util.Log.w("CinelabBridge", "parseRepoUrl returned null, trying URL directly: $fallbackUrl")
+                return addRepositoryDirect(fallbackUrl)
+            }
+
+            addRepositoryDirect(resolvedUrl)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Add repository failed: ${e.message}")
+            Pair(false, "Error: ${e.message ?: "Unknown error"}")
+        }
+    }
+
+    private suspend fun addRepositoryDirect(url: String): Pair<Boolean, String> {
+        return try {
+            // Fetch and parse the repository manifest
+            val repo = com.lagradost.cloudstream3.plugins.RepositoryManager.parseRepository(url)
+            if (repo == null) {
+                return Pair(false, "No repository found at this URL. Make sure it points to a valid repository JSON.")
+            }
+
+            // Store using the resolved URL
+            val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
+                iconUrl = repo.iconUrl,
+                name = repo.name,
+                url = url,
+                description = repo.description,
+            )
+            com.lagradost.cloudstream3.plugins.RepositoryManager.addRepository(repoData)
+
+            // Verify the repo was actually stored
+            val stored = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val found = stored.any { it.url == url }
+            if (found) {
+                Pair(true, "Added \"${repo.name}\" — switch to Repositories tab to see it")
+            } else {
+                android.util.Log.w("CinelabBridge", "Repo add succeeded but not found in storage!")
+                Pair(true, "Added \"${repo.name}\" (restart app if not visible in Repositories tab)")
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Add repo direct failed: ${e.message}")
+            Pair(false, "Failed to fetch repository: ${e.message ?: "Network error"}")
+        }
+    }
+
+    /**
+     * Get all installed repositories.
+     */
+    fun getRepositories(): List<RepoInfo> {
+        return try {
+            com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories().map { repo ->
+                RepoInfo(
+                    url = repo.url,
+                    name = repo.name,
+                    description = repo.description,
+                )
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Get repositories failed: ${e.message}")
+            emptyList()
+        }
+    }
+
+    /**
+     * Remove a repository and its downloaded plugins.
+     */
+    suspend fun removeRepository(context: Context, url: String): Boolean {
+        return try {
+            val repos = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepositories()
+            val target = repos.firstOrNull { it.url == url } ?: return false
+            com.lagradost.cloudstream3.plugins.RepositoryManager.removeRepository(context, target)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Remove repository failed: ${e.message}")
+            false
+        }
+    }
+
+    // ═══════════ Library toggle ═══════════
+
+    /**
+     * Generate a stable ID for a title from its URL + provider.
+     * Uses the same centralized function as the detail page to guarantee
+     * bookmark consistency across home, detail, and library screens.
+     */
+    private fun generateTitleId(url: String, apiName: String): Int {
+        return com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl(url, apiName)
+    }
+
+    /**
+     * Check if a title is in the library (favorites).
+     */
+    fun isInLibrary(providerUrl: String, providerName: String): Boolean {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            favorites.any { it.id == id }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Toggle a title in/out of the library.
+     * Returns true if now in library, false if removed.
+     */
+    fun toggleLibrary(
+        providerUrl: String,
+        providerName: String,
+        title: String,
+        posterUrl: String?,
+        typeLabel: String?,
+    ): Boolean {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
+            val existing = favorites.firstOrNull { it.id == id }
+
+            if (existing != null) {
+                // Remove from library
+                com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(id)
+                false
+            } else {
+                // Add to library
+                val type = when (typeLabel?.lowercase()) {
+                    "movie" -> com.lagradost.cloudstream3.TvType.Movie
+                    "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
+                    "anime" -> com.lagradost.cloudstream3.TvType.Anime
+                    else -> null
+                }
+                val favData = com.lagradost.cloudstream3.utils.DataStoreHelper.FavoritesData(
+                    favoritesTime = System.currentTimeMillis(),
+                    id = id,
+                    latestUpdatedTime = System.currentTimeMillis(),
+                    name = title,
+                    url = providerUrl,
+                    apiName = providerName,
+                    type = type,
+                    posterUrl = posterUrl,
+                    year = null,
+                )
+                com.lagradost.cloudstream3.utils.DataStoreHelper.setFavoritesData(id, favData)
+                true
+            }
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Toggle library failed: ${e.message}")
+            false
+        }
+    }
+
+    // ═══════════ Settings ═══════════
+
+    /**
+     * Read a boolean preference using the SAME mechanism as the existing backend.
+     * The existing code uses PreferenceManager.getDefaultSharedPreferences.
+     */
+    fun getPref(context: Context, key: String, default: Boolean): Boolean {
+        return PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(key, default)
+    }
+
+    fun setPref(context: Context, key: String, value: Boolean) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putBoolean(key, value)
+            .apply()
+    }
+
+    fun getPrefString(context: Context, key: String, default: String): String {
+        return PreferenceManager.getDefaultSharedPreferences(context)
+            .getString(key, default) ?: default
+    }
+
+    fun setPrefString(context: Context, key: String, value: String) {
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putString(key, value)
+            .apply()
+    }
+
+    /**
+     * Read/write boolean preferences using CloudStreamApp.getKey/setKey store.
+     * This is DIFFERENT from SharedPreferences — used by RepositoryManager for jsDelivr proxy.
+     */
+    fun getKeyBool(context: Context, key: String, default: Boolean): Boolean {
+        return try {
+            com.lagradost.cloudstream3.CloudStreamApp.getKey(key, default) ?: default
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "getKey failed: ${e.message}")
+            default
+        }
+    }
+
+    fun setKeyBool(context: Context, key: String, value: Boolean) {
+        try {
+            com.lagradost.cloudstream3.CloudStreamApp.setKey(key, value)
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "setKey failed: ${e.message}")
+        }
+    }
+}
+
+data class PluginInfo(
+    val name: String,
+    val version: String,
+    val description: String?,
+    val iconUrl: String?,
+    val repoName: String,
+    var isEnabled: Boolean,
+    val filePath: String,
+)
+
+data class RepoInfo(
+    val url: String,
+    val name: String,
+    val description: String?,
+)
