@@ -693,6 +693,34 @@ object CinelabBridge {
             android.util.Log.w("CinelabBridge", "setKey failed: ${e.message}")
         }
     }
+
+    /**
+     * Compare two semantic version strings (e.g., "1.0.42" vs "1.0.43").
+     * Returns: negative if v1 < v2, 0 if equal, positive if v1 > v2
+     */
+    fun compareVersions(v1: String, v2: String): Int {
+        val parts1 = v1.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val parts2 = v2.removePrefix("v").split(".").mapNotNull { it.toIntOrNull() }
+        val maxLen = maxOf(parts1.size, parts2.size)
+        for (i in 0 until maxLen) {
+            val p1 = parts1.getOrElse(i) { 0 }
+            val p2 = parts2.getOrElse(i) { 0 }
+            if (p1 != p2) return p1 - p2
+        }
+        return 0
+    }
+
+    /**
+     * Get the current app version name.
+     */
+    fun getAppVersion(context: Context): String {
+        return try {
+            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+            pInfo.versionName ?: "1.0.0"
+        } catch (e: Exception) {
+            "1.0.0"
+        }
+    }
 }
 
 data class PluginInfo(

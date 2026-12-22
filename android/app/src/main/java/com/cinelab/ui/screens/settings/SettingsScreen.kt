@@ -300,11 +300,13 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsRow(label = "Check for updates", hint = "GitHub releases") {
+                SettingsRow(label = "Check for updates", hint = "v${CinelabBridge.getAppVersion(context)}") {
                     GhostButton(
                         text = "Check now",
                         onClick = {
                             try {
+                                val currentVersion = CinelabBridge.getAppVersion(context)
+                                android.widget.Toast.makeText(context, "Current version: $currentVersion\nOpening releases page...", android.widget.Toast.LENGTH_LONG).show()
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Su-borno7/Cinelab/releases"))
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(intent)
