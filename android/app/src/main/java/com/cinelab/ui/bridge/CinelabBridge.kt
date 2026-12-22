@@ -545,8 +545,7 @@ object CinelabBridge {
             val target = repos.firstOrNull { it.url == repoUrl } ?: return emptyList()
             val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
                 name = target.name,
-                url = target.url,
-                keyHash = null
+                url = target.url
             )
             val plugins = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins(repoData)
             plugins?.map { wrapper ->
@@ -575,8 +574,7 @@ object CinelabBridge {
             val target = repos.firstOrNull { it.url == repoUrl } ?: return 0
             val repoData = com.lagradost.cloudstream3.ui.settings.extensions.RepositoryData(
                 name = target.name,
-                url = target.url,
-                keyHash = null
+                url = target.url
             )
             val plugins = com.lagradost.cloudstream3.plugins.RepositoryManager.getRepoPlugins(repoData) ?: return 0
             
