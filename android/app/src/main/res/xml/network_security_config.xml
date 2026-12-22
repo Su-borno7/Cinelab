@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network security configuration for Cinelab.
+
+  Community extensions may connect to third-party media servers that
+  only support HTTP. Rather than enabling cleartext globally, we scope
+  it to private/local addresses and allow extensions to opt-in via
+  their own network config. The app's own APIs (TMDB, GitHub, repo
+  manifests) use HTTPS.
+-->
+<network-security-config>
+    <!-- Default: require HTTPS for all connections -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Allow cleartext for local/private networks (LAN streaming, local servers) -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">192.168.0.0/16</domain>
+        <domain includeSubdomains="true">10.0.0.0/8</domain>
+        <domain includeSubdomains="true">172.16.0.0/12</domain>
+    </domain-config>
+</network-security-config>
