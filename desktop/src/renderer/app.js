@@ -4309,6 +4309,73 @@ function restorePlayerFromPip({ fullscreen = false, toastIt = true } = {}) {
   if (toastIt) toast('Back in the player.', 'info');
   if (fullscreen && overlay && overlay.requestFullscreen) overlay.requestFullscreen().catch(() => {});
 }
+/* Subtitles in Document PiP: native text-track cues do not reliably paint inside the PiP window,
+   so the PiP shell carries a mirror overlay fed from the video's active TextTrack cues. While
+   PiP is open the showing tracks are flipped to 'hidden' — hidden tracks still process cues
+   (activeCues stays populated) but never paint — so the user sees exactly one subtitle either way.
+   The element-PiP fallback is left on native cues (we don't own its DOM). */
+const PIP_SUB_POLL_MS = 200;
+let pipSubTimer = null;
+let pipHiddenTracks = [];
+function hideNativeCuesForPip() {
+  pipHiddenTracks = [];
+  try {
+    const list = video.textTracks; if (!list) return;
+    for (let i = 0; i < list.length; i += 1) {
+      const t = list[i];
+      if (t && t.mode === 'showing') {
+        pipHiddenTracks.push({ track: t, prevMode: t.mode });
+        try { t.mode = 'hidden'; } catch { /* leave native rendering as-is for this track */ }
+      }
+    }
+  } catch { /* textTracks unavailable — mirror simply finds nothing */ }
+}
+function restoreNativeCuesFromPip() {
+  const stash = pipHiddenTracks;
+  pipHiddenTracks = [];
+  for (const { track, prevMode } of stash) {
+    try { track.mode = prevMode; } catch { /* track may be detached already — harmless */ }
+  }
+}
+function collectPipCueText() {
+  try {
+    const list = video.textTracks; if (!list) return '';
+    const parts = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const t = list[i];
+      if (!t || (t.mode !== 'hidden' && t.mode !== 'showing')) continue; // 'hidden' = ours (muted native)
+      const cues = t.activeCues; if (!cues) continue;
+      for (let j = 0; j < cues.length; j += 1) {
+        const txt = cues[j] && cues[j].text;
+        if (txt) parts.push(String(txt));
+      }
+    }
+    return parts.join('\n').replace(/<[^>]*>/g, '').trim();
+  } catch { return ''; }
+}
+function startPipSubtitleMirror() {
+  stopPipSubtitleMirror();
+  const render = () => {
+    const subsEl = pipEls && pipEls.subs;
+    if (!subsEl) return;
+    let text = '';
+    try { text = collectPipCueText(); } catch { text = ''; }
+    const doc = subsEl.ownerDocument;
+    if (text) {
+      let span = subsEl.firstElementChild;
+      if (!span) { span = doc.createElement('span'); subsEl.appendChild(span); }
+      if (span.textContent !== text) span.textContent = text;
+      subsEl.style.display = 'block';
+    } else {
+      subsEl.style.display = 'none';
+    }
+  };
+  render();
+  pipSubTimer = setInterval(render, PIP_SUB_POLL_MS);
+}
+function stopPipSubtitleMirror() {
+  if (pipSubTimer) { clearInterval(pipSubTimer); pipSubTimer = null; }
+}
 function updatePipHud() {
   if (!pipEls) return;
   const dur = absoluteDurationSec();
@@ -4335,12 +4402,15 @@ function buildPipHud(doc) {
     '#pip-time{font-size:11px;min-width:78px;text-align:center;color:#e5e5e5;font-variant-numeric:tabular-nums;white-space:nowrap}',
     '#pip-seek{flex:1;min-width:0;accent-color:#4ade80;cursor:pointer}',
     '#pip-seek:disabled{cursor:default;opacity:.35}',
+    '#pip-subs{position:absolute;left:8px;right:8px;bottom:52px;display:none;text-align:center;pointer-events:none}',
+    '#pip-subs span{display:inline;background:rgba(0,0,0,.72);color:#fff;padding:2px 8px;border-radius:4px;font-size:15px;line-height:1.45;white-space:pre-line;box-decoration-break:clone;-webkit-box-decoration-break:clone}',
   ].join('\n');
   doc.head.appendChild(style);
   const shell = doc.createElement('div'); shell.id = 'pip-shell';
   const slot = doc.createElement('div'); slot.id = 'pip-video-slot';
   const top = doc.createElement('div'); top.id = 'pip-top'; top.textContent = pipHudTitle();
   const hud = doc.createElement('div'); hud.id = 'pip-hud';
+  const subs = doc.createElement('div'); subs.id = 'pip-subs'; subs.setAttribute('aria-hidden', 'true');
   const focusBtn = doc.createElement('button'); focusBtn.type = 'button';
   focusBtn.title = 'Back to app (keep PiP open)'; focusBtn.setAttribute('aria-label', 'Back to app'); focusBtn.innerHTML = PIP_BACK_SVG;
   const closeBtn = doc.createElement('button'); closeBtn.type = 'button';
@@ -4351,7 +4421,7 @@ function buildPipHud(doc) {
   const seek = doc.createElement('input'); seek.id = 'pip-seek'; seek.type = 'range'; seek.min = '0'; seek.max = '1000'; seek.value = '0';
   seek.setAttribute('aria-label', 'Seek');
   hud.append(focusBtn, playBtn, time, seek, closeBtn);
-  shell.append(slot, top, hud);
+  shell.append(slot, top, subs, hud);
   doc.body.appendChild(shell);
   slot.appendChild(video); // move the live element into the PiP window — media keeps playing
   playBtn.addEventListener('click', () => togglePlay());
@@ -4385,16 +4455,20 @@ function buildPipHud(doc) {
     const w = pipWindow; if (w) w.close();
   });
   doc.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); pipUserClosed = true; if (pipWindow) pipWindow.close(); } });
-  return { playBtn, time, seek, top };
+  return { playBtn, time, seek, top, subs };
 }
 async function openDocumentPip() {
   const pip = await window.documentPictureInPicture.requestWindow({ width: 480, height: 270 });
   pipWindow = pip;
   pipEls = buildPipHud(pip.document);
+  hideNativeCuesForPip(); // mute native painting — the mirror overlay renders instead
+  startPipSubtitleMirror();
   pip.addEventListener('pagehide', () => {
     // Only an explicit close (✕ button, Escape, pc-pip toggle) ends the session.
     // Anything else — the browser/OS closing the floating window, a window-level
     // fullscreen — brings the media back into the in-app player instead of losing it.
+    stopPipSubtitleMirror();
+    restoreNativeCuesFromPip();
     const userClosed = pipUserClosed;
     pipUserClosed = false;
     restoreVideoFromPip();

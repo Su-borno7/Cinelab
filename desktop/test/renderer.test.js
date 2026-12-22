@@ -3014,6 +3014,37 @@ test('F while the player is minimized brings it back in fullscreen', async () =>
   assert.equal(pipVideo.getAttribute('src'), srcBefore, 'stream not torn down — same media URL');
 });
 
+test('Document PiP mirrors the active subtitle cue inside the floating window', async () => {
+  let fakePip = null;
+  const { window, fake } = await boot({ prepareWindow: (w) => { fakePip = attachFakeDocumentPip(w); } });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush(); await flush(); await flush();
+  // jsdom's textTracks is an inert empty list — stub one track with an active cue.
+  const videoEl = doc.querySelector('#player-video');
+  const fakeTrack = { mode: 'showing', activeCues: [{ text: 'Hello from PiP' }] };
+  const tracksList = [fakeTrack];
+  Object.defineProperty(videoEl, 'textTracks', { configurable: true, get: () => tracksList });
+  doc.querySelector('#pc-pip').click();
+  await flush(); await flush();
+  assert.ok(fakePip, 'document PiP window opened');
+  assert.equal(fakeTrack.mode, 'hidden', 'native cues muted while PiP is open — the mirror renders instead');
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const pipSubs = fakePip.document.querySelector('#pip-subs');
+  assert.ok(pipSubs, 'mirror overlay exists in the PiP document');
+  assert.match(pipSubs.textContent, /Hello from PiP/, 'the active cue is mirrored into the floating window');
+  assert.equal(pipSubs.style.display, 'block');
+  fakeTrack.activeCues = [];
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal(pipSubs.style.display, 'none', 'mirror hides when no cue is active');
+  fakePip.close();
+  await flush(); await flush();
+  assert.equal(fakeTrack.mode, 'showing', 'native cue rendering restored when PiP closes');
+});
+
 test('PiP timeline seeks through the ffmpeg restart; the back button restores the player', async () => {
   let fakePip = null;
   const { window, fake } = await boot({

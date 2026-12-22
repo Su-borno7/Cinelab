@@ -1,7 +1,31 @@
 ================================================================================
-  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.49)
+  CINELAB DESKTOP — ALL BUGS FIXED & UPGRADES (desktop 1.0.0 → 1.0.50)
   Branch history desktop-only, from the JVM bridge to the unreleased fullscreen-icon fix (2026-12-19)
 ================================================================================
+
+DESKTOP 1.0.50 — Floating (Document PiP) player now shows the active subtitle (Dec 22, 2026)
+Branch: arena/7ffc56f6-skystream · 517/517 tests green at release (npm test) · released as desktop-v1.0.50
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+[i] Owner-reported: picture-in-picture does not show subtitles. NOT reproduced in a packaged build —
+    the mechanism and fix below are function-level; packaged behavior UNVERIFIED.
+
+[!] Root cause (function-level): subtitles in this app are native <track> elements; there is no custom
+    subtitle DOM. When the <video> element moves into the Document Picture-in-Picture window, its text
+    tracks go with it — but cues do not reliably paint inside the PiP document, so the floating window
+    shows video with no subtitle text. (The element-PiP fallback path paints through the browser itself
+    and is unaffected by anything we can do in-page.)
+[!] Fix (app.js) — the PiP shell now carries a mirrored subtitle strip (#pip-subs, bottom-centered above
+    the HUD, pre-line wrapping, dim rounded background). While Document PiP is open the showing text
+    tracks are flipped to 'hidden' — hidden tracks still declare cues active (activeCues populated) but
+    never paint — so exactly one copy of each cue is visible. A 200 ms poll reads activeCues from the
+    (muted or showing) tracks, strips VTT tags, and mirrors the text into the PiP document; the strip
+    hides itself when no cue is active. On PiP close (pagehide) the native track modes are restored and
+    the poll stops. Commas/newlines inside cues are preserved; markup in cue text is never injected as
+    HTML (textContent only). Element-PiP fallback: unchanged (no DOM access to that window).
+[i] Test evidence: 1 new test — textTracks stubbed with an active cue (jsdom's TextTrack list is inert);
+    the mirror strip in the fake PiP document shows the cue, hides when the cue clears, native track mode
+    flips to 'hidden' while PiP is open and back to 'showing' after close. Suite 516 → 517/517 green
+    (npm test). No packaged app tested — packaged behavior remains UNVERIFIED.
 
 DESKTOP 1.0.49 — Minimized (floating) player no longer closes when fullscreen is triggered from outside the player (Dec 20, 2026)
 Branch: arena/7ffc56f6-skystream · 516/516 tests green at release (npm test) · released as desktop-v1.0.49
