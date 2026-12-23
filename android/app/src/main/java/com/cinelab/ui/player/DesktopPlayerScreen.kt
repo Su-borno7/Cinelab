@@ -175,6 +175,23 @@ fun DesktopPlayerScreen(
         android.util.Log.d("DesktopPlayer", "Found ${media3SubtitleTracks.size} Media3 subtitle tracks")
     }
 
+    // Function to get currently selected track from Media3
+    fun getSelectedTrackFormatId(): String? {
+        val tracks = exoPlayer.currentTracks
+        for (group in tracks.groups) {
+            if (group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && group.isSelected) {
+                // Find the selected track within the group
+                for (trackIndex in 0 until group.length) {
+                    if (group.isTrackSelected(trackIndex)) {
+                        val format = group.getTrackFormat(trackIndex)
+                        return format.id ?: "subtitle_${tracks.groups.indexOf(group)}_${trackIndex}_${format.language ?: "unknown"}"
+                    }
+                }
+            }
+        }
+        return null // No track selected
+    }
+
     // Function to rebuild source without subtitles (fallback for period mismatch)
     fun rebuildSourceVideoOnly(seekPositionMs: Long, wasPlaying: Boolean) {
         if (links.isEmpty()) {
@@ -700,7 +717,8 @@ fun DesktopPlayerScreen(
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 // "Off" option
                                 item {
-                                    val isSelected = selectedTrackFormatId == null
+                                    // Derive selected state from Media3's actual selected tracks
+                                    val isSelected = getSelectedTrackFormatId() == null
                                     Surface(
                                         onClick = {
                                             selectedTrackFormatId = null
@@ -730,13 +748,14 @@ fun DesktopPlayerScreen(
                                 // Media3 subtitle tracks (both embedded and external)
                                 items(media3SubtitleTracks.size) { index ->
                                     val track = media3SubtitleTracks[index]
-                                    val isSelected = track.formatId == selectedTrackFormatId
+                                    // Derive selected state from Media3's actual selected tracks
+                                    val isSelected = getSelectedTrackFormatId() == track.formatId
                                     Surface(
                                         onClick = {
-                                            // Validate track group exists before applying override
+                                            // Validate both track group exists AND track index is valid
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.getOrNull(track.trackGroupIndex)
-                                            if (group != null) {
+                                            if (group != null && track.trackIndex < group.length) {
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     group.mediaTrackGroup,
@@ -747,10 +766,12 @@ fun DesktopPlayerScreen(
                                                     .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                                                     .addOverride(override)
                                                     .build()
-                                                // Only update UI state after successful application
+                                                // Update UI state - will be verified by getSelectedTrackFormatId()
                                                 selectedTrackFormatId = track.formatId
                                             } else {
-                                                android.util.Log.w("DesktopPlayer", "Track group not found for ${track.language}")
+                                                android.util.Log.w("DesktopPlayer", "Track group or index invalid for ${track.language}, refreshing track list")
+                                                // Refresh the track list since it's stale
+                                                updateMedia3SubtitleTracks()
                                             }
                                             showSubtitlesPanel = false
                                         },
