@@ -36,9 +36,10 @@ object CinelabBridge {
      * Loads from all providers (not just 3) with max 5 concurrent requests.
      * Each provider has a 10-second timeout.
      */
-    suspend fun loadHomeContentOptimized(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
-        val allRows = java.util.Collections.synchronizedList(mutableListOf<HomeRow>())
-        val allHeroes = java.util.Collections.synchronizedList(mutableListOf<HeroItem>())
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun loadHomeContentOptimized(context: Context): Pair<List<HomeRow>, List<HeroItem>> = kotlinx.coroutines.coroutineScope {
+        val allRows = mutableListOf<HomeRow>()
+        val allHeroes = mutableListOf<HeroItem>()
 
         try {
             val providers = APIHolder.apis.filter { it.hasMainPage }
@@ -46,7 +47,7 @@ object CinelabBridge {
 
             if (providers.isEmpty()) {
                 android.util.Log.w("CinelabBridge", "No providers with hasMainPage!")
-                return Pair(emptyList(), emptyList())
+                return@coroutineScope Pair(emptyList(), emptyList())
             }
 
             // Use semaphore for bounded concurrency (max 5 parallel requests)
@@ -54,33 +55,61 @@ object CinelabBridge {
             
             // Load from all providers in parallel with bounded concurrency
             val deferredResults = providers.map { api ->
-                kotlinx.coroutines.async {
+                async {
                     semaphore.withPermit {
                         loadProviderHome(api)
                     }
                 }
             }
             
-            // Wait for all providers to complete (or timeout)
-            val results = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                kotlinx.coroutines.awaitAll(*deferredResults.toTypedArray())
-            } ?: run {
-                android.util.Log.w("CinelabBridge", "Overall timeout reached, returning partial results")
-                emptyList()
+            // Wait for all providers with overall timeout
+            // On timeout, collect whatever has completed so far
+            val completed = mutableListOf<Pair<List<HomeRow>, List<HeroItem>>>()
+            val timedOut = try {
+                kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                    deferredResults.awaitAll()
+                } == null
+            } catch (e: Exception) {
+                android.util.Log.w("CinelabBridge", "awaitAll failed: ${e.message}")
+                true
             }
             
-            // Collect successful results
-            results.forEach { (rows, heroes) ->
+            if (timedOut) {
+                android.util.Log.w("CinelabBridge", "Overall timeout reached, collecting completed results")
+                // Collect whatever completed before timeout
+                deferredResults.forEach { deferred ->
+                    if (deferred.isCompleted) {
+                        try {
+                            completed.add(deferred.getCompleted())
+                        } catch (e: Exception) {
+                            android.util.Log.w("CinelabBridge", "Completed deferred failed: ${e.message}")
+                        }
+                    } else {
+                        deferred.cancel()
+                    }
+                }
+            } else {
+                // All completed successfully - awaitAll returned the list
+                try {
+                    val all = deferredResults.map { it.await() }
+                    completed.addAll(all)
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "Collecting results failed: ${e.message}")
+                }
+            }
+            
+            // Collect results
+            completed.forEach { (rows, heroes) ->
                 allRows.addAll(rows)
                 allHeroes.addAll(heroes)
             }
 
-            android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes")
+            android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (from ${completed.size}/${providers.size} providers)")
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "loadHomeContentOptimized failed: ${e.message}")
         }
 
-        return Pair(allRows.toList(), allHeroes.toList().take(10)) // Limit heroes to 10
+        Pair(allRows.toList(), allHeroes.toList().take(10))
     }
     
     /**
@@ -305,6 +334,15 @@ object CinelabBridge {
     }
 
     /**
+     * Data class representing a subtitle track.
+     */
+    data class SubtitleTrack(
+        val url: String,
+        val language: String,
+        val headers: Map<String, String>?,
+    )
+
+    /**
      * Data class representing a fully extracted video link with all metadata.
      */
     data class ExtractedLink(
@@ -314,6 +352,7 @@ object CinelabBridge {
         val quality: Int,
         val headers: Map<String, String>,
         val type: String,
+        val subtitles: List<SubtitleTrack> = emptyList(),
     )
 
     /**
@@ -339,6 +378,7 @@ object CinelabBridge {
 
             val lr = resp.value
             val links = mutableListOf<com.lagradost.cloudstream3.utils.ExtractorLink>()
+            val subtitles = mutableListOf<SubtitleTrack>()
             
             android.util.Log.d("CinelabBridge", "LoadResponse type: ${lr::class.simpleName}")
             
@@ -363,14 +403,21 @@ object CinelabBridge {
             repo.loadLinks(
                 dataUrl,
                 isCasting = false,
-                subtitleCallback = {},
+                subtitleCallback = { subtitleFile ->
+                    android.util.Log.d("CinelabBridge", "Got subtitle: ${subtitleFile.lang}")
+                    subtitles.add(SubtitleTrack(
+                        url = subtitleFile.url,
+                        language = subtitleFile.lang,
+                        headers = subtitleFile.headers,
+                    ))
+                },
                 callback = { link -> 
                     android.util.Log.d("CinelabBridge", "Got link: ${link.name} q=${link.quality} type=${link.type}")
                     links.add(link) 
                 }
             )
             
-            android.util.Log.d("CinelabBridge", "Extracted ${links.size} links for $providerName")
+            android.util.Log.d("CinelabBridge", "Extracted ${links.size} links, ${subtitles.size} subtitles for $providerName")
             
             if (links.isEmpty()) return null
 
@@ -383,6 +430,7 @@ object CinelabBridge {
                     quality = link.quality,
                     headers = link.headers,
                     type = link.type.name,
+                    subtitles = subtitles.toList(),
                 )
             }
         } catch (e: Exception) {

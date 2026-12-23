@@ -29,6 +29,7 @@ import com.cinelab.ui.components.*
 import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun HomeScreen(navController: NavHostController) {

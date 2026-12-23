@@ -111,6 +111,37 @@ fun DesktopPlayerScreen(
         ExoPlayer.Builder(context).build()
     }
 
+    // Add listener once, not on every source change
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                isLoading = state == Player.STATE_BUFFERING
+                if (state == Player.STATE_READY) hasError = false
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: ${error.message}")
+                
+                // Try next source on failure
+                if (currentLinkIndex < links.size - 1) {
+                    android.util.Log.d("DesktopPlayer", "Trying next source...")
+                    currentLinkIndex++
+                } else {
+                    hasError = true
+                    errorMessage = "All sources failed. Last error: ${error.errorCodeName}"
+                }
+            }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+        }
+    }
+
     // Load video when link changes
     LaunchedEffect(currentLinkIndex, links) {
         if (links.isEmpty()) return@LaunchedEffect
@@ -139,29 +170,6 @@ fun DesktopPlayerScreen(
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             
-            exoPlayer.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) {
-                    isLoading = state == Player.STATE_BUFFERING
-                    if (state == Player.STATE_READY) hasError = false
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: ${error.message}")
-                    
-                    // Try next source on failure
-                    if (currentLinkIndex < links.size - 1) {
-                        android.util.Log.d("DesktopPlayer", "Trying next source...")
-                        currentLinkIndex++
-                    } else {
-                        hasError = true
-                        errorMessage = "All sources failed. Last error: ${error.errorCodeName}"
-                    }
-                }
-
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                }
-            })
         } catch (e: Exception) {
             android.util.Log.e("DesktopPlayer", "Failed to load", e)
             hasError = true
