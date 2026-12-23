@@ -1,18 +1,6 @@
 package com.cinelab.ui.player
 
 import android.app.Activity
-
-/**
- * Data class to hold Media3 track information for subtitle selection.
- */
-data class TrackInfo(
-    val trackGroupIndex: Int,
-    val trackIndex: Int,
-    val language: String?,
-    val label: String?,
-    val isEmbedded: Boolean,
-    val formatId: String? // Stable identifier for the track
-)
 import android.content.pm.ActivityInfo
 import android.os.Build
 import android.view.ViewGroup
@@ -61,6 +49,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/**
+ * Data class to hold Media3 track information for subtitle selection.
+ */
+data class TrackInfo(
+    val trackGroupIndex: Int,
+    val trackIndex: Int,
+    val language: String?,
+    val label: String?,
+    val formatId: String? // Stable identifier for the track
+)
 
 /**
  * Desktop-style player for Cinelab Android.
@@ -255,18 +254,25 @@ fun DesktopPlayerScreen(
             // Create subtitle media sources with error handling
             val subtitleMediaSources = providerSubtitleTracks.mapNotNull { subtitle ->
                 try {
-                    // Detect MIME type from URL extension
+                    // Parse URL and extract path for MIME type detection
+                    val uri = android.net.Uri.parse(subtitle.url)
+                    val path = uri.path?.lowercase() ?: ""
+                    
+                    // Detect MIME type from path extension (not query parameters)
                     val mimeType = when {
-                        subtitle.url.contains(".vtt", ignoreCase = true) -> "text/vtt"
-                        subtitle.url.contains(".srt", ignoreCase = true) -> "application/x-subrip"
-                        subtitle.url.contains(".ass", ignoreCase = true) -> "text/x-ssa"
-                        subtitle.url.contains(".ssa", ignoreCase = true) -> "text/x-ssa"
-                        subtitle.url.contains(".ttml", ignoreCase = true) -> "application/ttml+xml"
-                        subtitle.url.contains(".xml", ignoreCase = true) -> "application/ttml+xml"
-                        else -> "text/vtt" // Default to VTT
+                        path.endsWith(".vtt") -> "text/vtt"
+                        path.endsWith(".srt") -> "application/x-subrip"
+                        path.endsWith(".ass") -> "text/x-ssa"
+                        path.endsWith(".ssa") -> "text/x-ssa"
+                        path.endsWith(".ttml") -> "application/ttml+xml"
+                        path.endsWith(".xml") -> "application/ttml+xml"
+                        else -> {
+                            android.util.Log.w("DesktopPlayer", "Unknown subtitle format for ${subtitle.language}, skipping")
+                            return@mapNotNull null // Skip unknown formats
+                        }
                     }
                     
-                    val subtitleConfig = SubtitleConfiguration.Builder(android.net.Uri.parse(subtitle.url))
+                    val subtitleConfig = SubtitleConfiguration.Builder(uri)
                         .setLanguage(subtitle.language)
                         .setMimeType(mimeType)
                         .build()
@@ -279,8 +285,10 @@ fun DesktopPlayerScreen(
                     
                     SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
                         .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    android.util.Log.w("DesktopPlayer", "Failed to create subtitle source for ${subtitle.language}: ${e.message}")
+                    android.util.Log.w("DesktopPlayer", "Failed to create subtitle source: ${e.javaClass.simpleName}")
                     null // Skip this subtitle track
                 }
             }
@@ -615,11 +623,11 @@ fun DesktopPlayerScreen(
                                     val isSelected = track.formatId == selectedTrackFormatId
                                     Surface(
                                         onClick = {
-                                            selectedTrackFormatId = track.formatId
-                                            // Enable subtitle tracks and select this specific track using override
+                                            // Validate track group exists before applying override
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.getOrNull(track.trackGroupIndex)
                                             if (group != null) {
+                                                // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     group.mediaTrackGroup,
                                                     listOf(track.trackIndex)
@@ -629,6 +637,10 @@ fun DesktopPlayerScreen(
                                                     .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                                                     .addOverride(override)
                                                     .build()
+                                                // Only update UI state after successful application
+                                                selectedTrackFormatId = track.formatId
+                                            } else {
+                                                android.util.Log.w("DesktopPlayer", "Track group not found for ${track.language}")
                                             }
                                             showSubtitlesPanel = false
                                         },
