@@ -72,11 +72,14 @@ fun CinelabNavShell(
         }
         navController.addOnDestinationChangedListener(listener)
         
-        // Also set initial route
-        com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(currentDestination?.route)
+        // Set initial route from NavController's actual state, not Compose snapshot
+        // This avoids overwriting with potentially stale snapshot data
+        com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(navController.currentDestination?.route)
         
         onDispose {
             navController.removeOnDestinationChangedListener(listener)
+            // Clear route when navigation owner is disposed to avoid stale state
+            com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(null)
         }
     }
 
