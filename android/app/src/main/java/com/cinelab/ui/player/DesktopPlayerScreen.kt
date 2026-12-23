@@ -38,6 +38,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.SingleSampleMediaSource
+import androidx.media3.common.MediaItem.SubtitleConfiguration
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.cinelab.ui.bridge.CinelabBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -83,6 +89,22 @@ fun DesktopPlayerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
+    
+    // Subtitle state - tracks from provider (for creating MediaSources)
+    var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
+    // Actual Media3 subtitle tracks (from player after preparation)
+    var media3SubtitleTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
+    var selectedTrackIndex by remember { mutableIntStateOf(-1) } // -1 = off
+    var showSubtitlesPanel by remember { mutableStateOf(false) }
+    
+    // Data class to hold Media3 track info
+    data class TrackInfo(
+        val trackGroupIndex: Int,
+        val trackIndex: Int,
+        val language: String?,
+        val label: String?,
+        val isEmbedded: Boolean
+    )
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -104,14 +126,18 @@ fun DesktopPlayerScreen(
         } else {
             links = extractedLinks.sortedByDescending { it.quality }
             currentLinkIndex = 0
+            providerSubtitleTracks = links.first().subtitles
             isExtracting = false
-            android.util.Log.d("DesktopPlayer", "Got ${links.size} links, best: ${links.first().name} q=${links.first().quality}")
+            android.util.Log.d("DesktopPlayer", "Got ${links.size} links, ${providerSubtitleTracks.size} provider subtitle tracks")
         }
     }
 
-    // Create ExoPlayer with headers from current link
+    // Create ExoPlayer with track selector for subtitle/audio selection
+    val trackSelector = remember { DefaultTrackSelector(context) }
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build()
+        ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
+            .build()
     }
 
     // Add listener once, not on every source change
@@ -119,7 +145,11 @@ fun DesktopPlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isLoading = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) hasError = false
+                if (state == Player.STATE_READY) {
+                    hasError = false
+                    // Query actual Media3 subtitle tracks
+                    updateMedia3SubtitleTracks()
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -139,11 +169,43 @@ fun DesktopPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
+            
+            override fun onTracksChanged(tracks: Tracks) {
+                // Update subtitle tracks when they change
+                updateMedia3SubtitleTracks()
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
         }
+    }
+    
+    // Function to query actual Media3 subtitle tracks
+    fun updateMedia3SubtitleTracks() {
+        val tracks = exoPlayer.currentTracks
+        val subtitleTracksList = mutableListOf<TrackInfo>()
+        
+        for (groupIndex in 0 until tracks.groups.size) {
+            val group = tracks.groups[groupIndex]
+            if (group.type == androidx.media3.common.C.TRACK_TYPE_TEXT) {
+                for (trackIndex in 0 until group.length) {
+                    val format = group.getTrackFormat(trackIndex)
+                    subtitleTracksList.add(
+                        TrackInfo(
+                            trackGroupIndex = groupIndex,
+                            trackIndex = trackIndex,
+                            language = format.language,
+                            label = format.label,
+                            isEmbedded = format.sampleMimeType != null // External tracks have null mimeType initially
+                        )
+                    )
+                }
+            }
+        }
+        
+        media3SubtitleTracks = subtitleTracksList
+        android.util.Log.d("DesktopPlayer", "Found ${media3SubtitleTracks.size} Media3 subtitle tracks")
     }
 
     // Load video when link changes
@@ -152,6 +214,17 @@ fun DesktopPlayerScreen(
         
         val link = links[currentLinkIndex]
         android.util.Log.d("DesktopPlayer", "Playing: ${link.name} (url redacted)")
+        
+        // Update subtitle tracks from new source
+        providerSubtitleTracks = link.subtitles
+        selectedTrackIndex = -1 // Reset subtitle selection
+        media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
+        
+        // Disable subtitles by default on source change
+        trackSelector.parameters = trackSelector.buildUponParameters()
+            .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+            .build()
         
         hasError = false
         isLoading = true
@@ -168,9 +241,44 @@ fun DesktopPlayerScreen(
             
             val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
             
+            // Create video media source
             val mediaItem = MediaItem.fromUri(link.url)
-            val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
-            exoPlayer.setMediaSource(mediaSource)
+            val videoMediaSource = mediaSourceFactory.createMediaSource(mediaItem)
+            
+            // Create subtitle media sources with error handling
+            val subtitleMediaSources = providerSubtitleTracks.mapNotNull { subtitle ->
+                try {
+                    val subtitleConfig = SubtitleConfiguration.Builder(android.net.Uri.parse(subtitle.url))
+                        .setLanguage(subtitle.language)
+                        .setMimeType("text/vtt") // Assume VTT, can be improved
+                        .build()
+                    
+                    val subtitleDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+                        subtitle.headers?.let { headers ->
+                            if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                        }
+                    }
+                    
+                    SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
+                        .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
+                } catch (e: Exception) {
+                    android.util.Log.w("DesktopPlayer", "Failed to create subtitle source for ${subtitle.language}: ${e.message}")
+                    null // Skip this subtitle track
+                }
+            }
+            
+            android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
+            
+            // Merge video and subtitle sources
+            val mergedSource = if (subtitleMediaSources.isNotEmpty()) {
+                MergingMediaSource(
+                    listOf(videoMediaSource) + subtitleMediaSources
+                )
+            } else {
+                videoMediaSource
+            }
+            
+            exoPlayer.setMediaSource(mergedSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             
@@ -355,10 +463,28 @@ fun DesktopPlayerScreen(
                     // Sources button
                     if (links.size > 1) {
                         TextButton(
-                            onClick = { showSourcesPanel = !showSourcesPanel },
+                            onClick = { 
+                                showSourcesPanel = !showSourcesPanel
+                                if (showSourcesPanel) showSubtitlesPanel = false
+                            },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
                             Text("${links.size} sources", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        }
+                    }
+                    
+                    // Subtitles button
+                    if (media3SubtitleTracks.isNotEmpty()) {
+                        TextButton(
+                            onClick = { 
+                                showSubtitlesPanel = !showSubtitlesPanel
+                                if (showSubtitlesPanel) showSourcesPanel = false
+                            },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                        ) {
+                            val subtitleLabel = if (selectedTrackIndex == -1) "Subtitles: Off" 
+                                               else "Subtitles: ${media3SubtitleTracks.getOrNull(selectedTrackIndex)?.language?.uppercase() ?: "On"}"
+                            Text(subtitleLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         }
                     }
                 }
@@ -409,6 +535,101 @@ fun DesktopPlayerScreen(
                                                     color = Color.White.copy(alpha = 0.5f),
                                                     fontSize = 11.sp
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Subtitles panel
+                AnimatedVisibility(
+                    visible = showSubtitlesPanel,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 70.dp, end = 18.dp),
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+                ) {
+                    Card(
+                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("Subtitles", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                // "Off" option
+                                item {
+                                    val isSelected = selectedTrackIndex == -1
+                                    Surface(
+                                        onClick = {
+                                            selectedTrackIndex = -1
+                                            // Disable all subtitle tracks by clearing overrides and disabling track type
+                                            trackSelector.parameters = trackSelector.buildUponParameters()
+                                                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+                                                .build()
+                                            showSubtitlesPanel = false
+                                        },
+                                        color = if (isSelected) Color(0x38E50914) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(CinelabIcons.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                            }
+                                            Text("Off", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                                
+                                // Media3 subtitle tracks (both embedded and external)
+                                items(media3SubtitleTracks.size) { index ->
+                                    val track = media3SubtitleTracks[index]
+                                    val isSelected = index == selectedTrackIndex
+                                    Surface(
+                                        onClick = {
+                                            selectedTrackIndex = index
+                                            // Enable subtitle tracks and select this specific track using override
+                                            val tracks = exoPlayer.currentTracks
+                                            val group = tracks.groups.getOrNull(track.trackGroupIndex)
+                                            if (group != null) {
+                                                val override = TrackSelectionOverride(
+                                                    group.mediaTrackGroup,
+                                                    listOf(track.trackIndex)
+                                                )
+                                                trackSelector.parameters = trackSelector.buildUponParameters()
+                                                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
+                                                    .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                                                    .addOverride(override)
+                                                    .build()
+                                            }
+                                            showSubtitlesPanel = false
+                                        },
+                                        color = if (isSelected) Color(0x38E50914) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(CinelabIcons.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                val trackLabel = track.label ?: track.language?.uppercase() ?: "Unknown"
+                                                Text(trackLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                if (track.isEmbedded) {
+                                                    Text("Embedded", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
+                                                }
                                             }
                                         }
                                     }
