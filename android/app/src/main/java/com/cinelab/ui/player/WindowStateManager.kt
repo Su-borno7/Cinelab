@@ -38,8 +38,17 @@ object WindowStateManager {
     /**
      * Save Home screen's intended window state.
      * Call this when Home becomes active/visible.
+     * 
+     * Important: If restoration is pending, this preserves the existing snapshot
+     * to avoid overwriting it with potentially altered state.
      */
     fun saveHomeWindowState(activity: Activity) {
+        // Don't overwrite existing snapshot while restoration is pending
+        // This prevents capturing altered state (e.g., hidden bars) as the baseline
+        if (restorationNeeded && homeWindowState != null) {
+            return
+        }
+        
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val cutoutMode = activity.window.attributes.layoutInDisplayCutoutMode
             
@@ -74,7 +83,14 @@ object WindowStateManager {
      * Returns true if restoration succeeded, false if it should be retried later.
      */
     fun restoreWindowState(activity: Activity): Boolean {
-        val state = homeWindowState ?: return true // No state to restore
+        val state = homeWindowState
+        
+        // If no snapshot exists, we can't restore - mark as needing retry
+        // This can happen if initial capture lacked insets or controller
+        if (state == null) {
+            restorationNeeded = true
+            return false
+        }
         
         var success = true
         

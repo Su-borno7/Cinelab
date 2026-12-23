@@ -94,6 +94,19 @@ class CinelabActivity : AppCompatActivity() {
         super.onResume()
         // Re-read theme prefs in case settings changed
         loadThemePrefs()
+        
+        // Check and restore window state if needed (fallback for player exit)
+        // This handles cases where the player couldn't restore on exit
+        com.cinelab.ui.player.WindowStateManager.checkAndRestore(this)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Also check on window focus change for better coverage
+        // This handles cases where onResume isn't called during in-activity navigation
+        if (hasFocus) {
+            com.cinelab.ui.player.WindowStateManager.checkAndRestore(this)
+        }
     }
 
     private fun loadThemePrefs() {
