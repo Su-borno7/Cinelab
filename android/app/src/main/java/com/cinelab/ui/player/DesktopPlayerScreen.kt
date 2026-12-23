@@ -58,6 +58,7 @@ fun DesktopPlayerScreen(
     providerUrl: String,
     title: String = "",
     subtitle: String = "",
+    isEpisode: Boolean = false,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -86,13 +87,17 @@ fun DesktopPlayerScreen(
     var showSourcesPanel by remember { mutableStateOf(false) }
 
     // Extract links on mount
-    LaunchedEffect(providerName, providerUrl) {
-        android.util.Log.d("DesktopPlayer", "Extracting links for $providerName: $providerUrl")
+    LaunchedEffect(providerName, providerUrl, isEpisode) {
+        android.util.Log.d("DesktopPlayer", "Extracting links for $providerName (isEpisode=$isEpisode)")
         isExtracting = true
         extractionError = null
         
         val extractedLinks = withContext(Dispatchers.IO) {
-            CinelabBridge.extractVideoLinks(providerName, providerUrl)
+            if (isEpisode) {
+                CinelabBridge.extractEpisodeLinks(providerName, providerUrl)
+            } else {
+                CinelabBridge.extractVideoLinks(providerName, providerUrl)
+            }
         }
         
         if (extractedLinks.isNullOrEmpty()) {

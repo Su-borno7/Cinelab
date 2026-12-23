@@ -200,12 +200,13 @@ fun DetailScreen(
                             number = ep.number,
                             isWatched = ep.isWatched,
                             onClick = {
-                                val episodeUrl = ep.url ?: providerUrl
+                                val episodeData = ep.url ?: return@EpisodeCard
                                 navController.navigate(
                                     CinelabDestination.Player.createRoute(
                                         providerName = providerName,
-                                        providerUrl = episodeUrl,
-                                        title = "${detailState.value?.title ?: ""} - ${ep.title ?: "Episode ${ep.number}"}"
+                                        providerUrl = episodeData,
+                                        title = "${detailState.value?.title ?: ""} - ${ep.title ?: "Episode ${ep.number}"}",
+                                        isEpisode = true
                                     )
                                 )
                             },

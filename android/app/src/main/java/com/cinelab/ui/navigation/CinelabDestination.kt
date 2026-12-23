@@ -104,13 +104,13 @@ sealed class CinelabDestination(
     }
 
     data object Player : CinelabDestination(
-        route = "player/{providerName}/{providerUrl}/{title}",
+        route = "player/{providerName}/{providerUrl}/{title}/{isEpisode}",
         label = "Player",
         filledIcon = CinelabIcons.Home,
         outlinedIcon = CinelabIcons.HomeOutlined,
         showInBottomNav = false,
     ) {
-        fun createRoute(providerName: String, providerUrl: String, title: String = ""): String {
+        fun createRoute(providerName: String, providerUrl: String, title: String = "", isEpisode: Boolean = false): String {
             val nameEncoded = Base64.encodeToString(
                 providerName.toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
@@ -123,7 +123,11 @@ sealed class CinelabDestination(
                 title.toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
-            return "player/$nameEncoded/$urlEncoded/$titleEncoded"
+            val episodeEncoded = Base64.encodeToString(
+                isEpisode.toString().toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            return "player/$nameEncoded/$urlEncoded/$titleEncoded/$episodeEncoded"
         }
 
         fun decodeName(encoded: String): String =
@@ -134,6 +138,9 @@ sealed class CinelabDestination(
 
         fun decodeTitle(encoded: String): String =
             String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+
+        fun decodeIsEpisode(encoded: String): Boolean =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8).toBoolean()
     }
 
     companion object {

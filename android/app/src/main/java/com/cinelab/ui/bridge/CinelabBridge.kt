@@ -373,9 +373,73 @@ object CinelabBridge {
     )
 
     /**
+     * Extract video links for a specific episode with full metadata preservation.
+     * Use this when you already have episode data (e.g., from a detail page).
+     * @param providerName The provider name
+     * @param episodeData The episode's data field (from Episode.data, not a URL)
+     */
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun extractEpisodeLinks(
+        providerName: String,
+        episodeData: String,
+    ): List<ExtractedLink>? {
+        return try {
+            val api = APIHolder.apis.firstOrNull { it.name == providerName }
+                ?: return null.also { android.util.Log.w("CinelabBridge", "Provider not found: $providerName") }
+            
+            val repo = APIRepository(api)
+            val links = mutableListOf<com.lagradost.cloudstream3.utils.ExtractorLink>()
+            val subtitles = mutableListOf<SubtitleTrack>()
+            
+            android.util.Log.d("CinelabBridge", "Extracting episode links directly from episode data")
+            
+            // Call loadLinks directly with episode data (no need to call repo.load)
+            repo.loadLinks(
+                episodeData,
+                isCasting = false,
+                subtitleCallback = { subtitleFile ->
+                    android.util.Log.d("CinelabBridge", "Got subtitle: ${subtitleFile.lang}")
+                    subtitles.add(SubtitleTrack(
+                        url = subtitleFile.url,
+                        language = subtitleFile.lang,
+                        headers = subtitleFile.headers,
+                    ))
+                },
+                callback = { link -> 
+                    android.util.Log.d("CinelabBridge", "Got link: ${link.name} q=${link.quality} type=${link.type}")
+                    links.add(link) 
+                }
+            )
+            
+            android.util.Log.d("CinelabBridge", "Extracted ${links.size} links, ${subtitles.size} subtitles for episode")
+            
+            if (links.isEmpty()) return null
+
+            // Convert to ExtractedLink preserving ALL metadata
+            links.map { link ->
+                ExtractedLink(
+                    url = link.url,
+                    name = link.name,
+                    referer = link.referer,
+                    quality = link.quality,
+                    headers = link.headers,
+                    type = link.type.name,
+                    subtitles = subtitles.toList(),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("CinelabBridge", "Failed to extract episode links: ${e.message}")
+            null
+        }
+    }
+
+    /**
      * Extract video links from a provider with full metadata preservation.
      * Returns all available links so the player can offer source switching.
      * Does NOT strip headers, referer, or any other metadata.
+     * For movies, pass the detail page URL. For episodes, use extractEpisodeLinks instead.
      */
     @Suppress("DEPRECATION_ERROR")
     suspend fun extractVideoLinks(
@@ -389,7 +453,7 @@ object CinelabBridge {
             val repo = APIRepository(api)
             val resp = repo.load(providerUrl)
             if (resp !is Resource.Success) {
-                android.util.Log.w("CinelabBridge", "Failed to load: $providerUrl")
+                android.util.Log.w("CinelabBridge", "Failed to load: [REDACTED]")
                 return null
             }
 
@@ -718,7 +782,7 @@ object CinelabBridge {
                 } else {
                     return Pair(false, "Could not resolve shortcode. Use a full https:// URL instead.")
                 }
-                android.util.Log.w("CinelabBridge", "parseRepoUrl returned null, trying URL directly: $fallbackUrl")
+                android.util.Log.w("CinelabBridge", "parseRepoUrl returned null, trying URL directly: [REDACTED]")
                 return addRepositoryDirect(fallbackUrl)
             }
 

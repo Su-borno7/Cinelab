@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * ViewModel for HomeScreen that persists state across navigation
@@ -98,6 +99,8 @@ class HomeViewModel : ViewModel() {
                     
                     _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
                 }
+            } catch (e: CancellationException) {
+                throw e  // Propagate cancellation
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load home content", e)
                 
@@ -136,6 +139,8 @@ class HomeViewModel : ViewModel() {
                         _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e  // Propagate cancellation
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Background refresh failed", e)
                 // Keep showing cached data

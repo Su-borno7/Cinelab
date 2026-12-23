@@ -117,13 +117,16 @@ fun CinelabNavShell(
                 val nameArg = backStack.arguments?.getString("providerName") ?: ""
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
                 val titleArg = backStack.arguments?.getString("title") ?: ""
+                val episodeArg = backStack.arguments?.getString("isEpisode") ?: "false"
                 val providerName = try { CinelabDestination.Player.decodeName(nameArg) } catch (_: Exception) { nameArg }
                 val providerUrl = try { CinelabDestination.Player.decodeUrl(urlArg) } catch (_: Exception) { urlArg }
                 val title = try { CinelabDestination.Player.decodeTitle(titleArg) } catch (_: Exception) { titleArg }
+                val isEpisode = try { CinelabDestination.Player.decodeIsEpisode(episodeArg) } catch (_: Exception) { false }
                 DesktopPlayerScreen(
                     providerName = providerName,
                     providerUrl = providerUrl,
                     title = title,
+                    isEpisode = isEpisode,
                     onBack = { navController.popBackStack() }
                 )
             }
