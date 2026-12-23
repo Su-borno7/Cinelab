@@ -442,7 +442,7 @@ fun DesktopPlayerScreen(
             val videoMediaSource = mediaSourceFactory.createMediaSource(mediaItem)
             
             // Create subtitle media sources with error handling
-            val subtitleMediaSources = providerSubtitleTracks.mapNotNull { subtitle ->
+            val subtitleMediaSources = providerSubtitleTracks.mapIndexedNotNull { index, subtitle ->
                 try {
                     // Parse URL and extract path for MIME type detection
                     val uri = android.net.Uri.parse(subtitle.url)
@@ -459,13 +459,13 @@ fun DesktopPlayerScreen(
                         path.endsWith(".xml") -> "application/ttml+xml"
                         else -> {
                             android.util.Log.w("DesktopPlayer", "Unknown subtitle format for ${subtitle.language}, skipping")
-                            return@mapNotNull null // Skip unknown formats
+                            return@mapIndexedNotNull null // Skip unknown formats
                         }
                     }
                     
                     // Generate a distinct ID for each external subtitle to help Media3 distinguish them
-                    // Use index and URL hash to ensure uniqueness even for same-language tracks
-                    val subtitleId = "ext_subtitle_${subtitleTracks.indexOf(subtitle)}_${uri.toString().hashCode()}"
+                    // Use mapIndexedNotNull index to ensure uniqueness even for duplicate entries
+                    val subtitleId = "ext_subtitle_$index"
                     
                     val subtitleConfig = SubtitleConfiguration.Builder(uri)
                         .setId(subtitleId)
