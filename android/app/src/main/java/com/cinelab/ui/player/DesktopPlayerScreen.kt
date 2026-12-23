@@ -473,6 +473,9 @@ fun DesktopPlayerScreen(
                         .setMimeType(mimeType)
                         .build()
                     
+                    // Log subtitle ID for testing (privacy-safe: no URLs or sensitive data)
+                    android.util.Log.d("DesktopPlayer", "External subtitle: id=$subtitleId, language=${subtitle.language}, mimeType=$mimeType")
+                    
                     val subtitleDataSourceFactory = DefaultHttpDataSource.Factory().apply {
                         subtitle.headers?.let { headers ->
                             if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
