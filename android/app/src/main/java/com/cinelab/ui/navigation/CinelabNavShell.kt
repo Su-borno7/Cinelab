@@ -62,10 +62,22 @@ fun CinelabNavShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
-    // Update WindowStateManager with current route for fallback route guard
-    // This ensures Activity callbacks (without route parameter) still benefit from route protection
-    LaunchedEffect(currentDestination) {
+    // Synchronously update WindowStateManager route on navigation changes
+    // Uses NavController listener to update BEFORE Activity callbacks fire
+    // This closes the timing gap where playerActive isn't set yet
+    DisposableEffect(navController) {
+        val listener = androidx.navigation.NavController.OnDestinationChangedListener { _, destination, _ ->
+            // Update route synchronously to protect against Activity callbacks
+            com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(destination.route)
+        }
+        navController.addOnDestinationChangedListener(listener)
+        
+        // Also set initial route
         com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(currentDestination?.route)
+        
+        onDispose {
+            navController.removeOnDestinationChangedListener(listener)
+        }
     }
 
     // Check window state restoration on navigation changes
