@@ -6,9 +6,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,6 +24,7 @@ import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
 import com.cinelab.ui.navigation.CinelabDestination
+import com.cinelab.ui.theme.CinelabIcons
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.flow.first
@@ -227,7 +225,7 @@ fun HomeScreen(navController: NavHostController) {
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Icon(
-                            Icons.Default.Warning,
+                            CinelabIcons.Warning,
                             contentDescription = null,
                             tint = Color(0xFFE50914),
                             modifier = Modifier.size(24.dp)
@@ -262,7 +260,7 @@ fun HomeScreen(navController: NavHostController) {
         contentColor = Color.White
     ) {
         Icon(
-            Icons.Default.Refresh,
+            CinelabIcons.Refresh,
             contentDescription = "Refresh",
             modifier = Modifier.size(24.dp)
         )

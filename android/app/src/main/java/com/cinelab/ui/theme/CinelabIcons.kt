@@ -487,4 +487,16 @@ object CinelabIcons {
             }
         }.build()
     }
+
+    val Warning: ImageVector by lazy {
+        ImageVector.Builder(name = "Warning", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(1f, 21f); horizontalLineTo(23f); lineTo(12f, 2f); close()
+                moveTo(13f, 18f); horizontalLineTo(11f); verticalLineTo(16f)
+                horizontalLineTo(13f); verticalLineTo(18f); close()
+                moveTo(13f, 14f); horizontalLineTo(11f); verticalLineTo(10f)
+                horizontalLineTo(13f); verticalLineTo(14f); close()
+            }
+        }.build()
+    }
 }
