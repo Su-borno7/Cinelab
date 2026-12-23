@@ -109,6 +109,7 @@ fun DesktopPlayerScreen(
     var selectedTrackFormatId by remember { mutableStateOf<String?>(null) } // null = off, otherwise formatId
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
+    var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -192,8 +193,9 @@ fun DesktopPlayerScreen(
         android.util.Log.d("DesktopPlayer", "Rebuilding source without subtitles")
         
         try {
-            // Disable text tracks via trackSelector
+            // Disable text tracks via trackSelector (clear overrides first)
             trackSelector.parameters = trackSelector.buildUponParameters()
+                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                 .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
                 .build()
             
@@ -263,15 +265,15 @@ fun DesktopPlayerScreen(
                     cause = cause.cause
                 }
                 
-                // If period mismatch and we have subtitles and haven't tried fallback yet, rebuild without subtitles
-                if (isPeriodMismatch && providerSubtitleTracks.isNotEmpty() && !hasTriedVideoOnlyFallback) {
+                // If period mismatch and subtitles were actually added to merge and haven't tried fallback yet, rebuild without subtitles
+                if (isPeriodMismatch && hasActiveSubtitleSources && !hasTriedVideoOnlyFallback) {
                     android.util.Log.w("DesktopPlayer", "Period count mismatch detected, falling back to video-only")
                     hasTriedVideoOnlyFallback = true
                     selectedTrackFormatId = null // Disable subtitles in UI
                     
-                    // Preserve current position and play/pause state
+                    // Preserve current position and play/pause intent (not actual playing state)
                     val currentPositionMs = exoPlayer.currentPosition
-                    val wasPlaying = exoPlayer.isPlaying
+                    val wasPlaying = exoPlayer.playWhenReady
                     
                     // Rebuild source without subtitles
                     rebuildSourceVideoOnly(currentPositionMs, wasPlaying)
@@ -316,6 +318,7 @@ fun DesktopPlayerScreen(
         selectedTrackFormatId = null // Reset subtitle selection to "Off"
         media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
         hasTriedVideoOnlyFallback = false // Reset fallback flag for new source
+        hasActiveSubtitleSources = false // Will be set true if subtitles are successfully merged
         
         // Disable subtitles by default on source change
         trackSelector.parameters = trackSelector.buildUponParameters()
@@ -393,12 +396,16 @@ fun DesktopPlayerScreen(
                 try {
                     MergingMediaSource(
                         *(listOf(videoMediaSource) + subtitleMediaSources).toTypedArray()
-                    )
+                    ).also {
+                        hasActiveSubtitleSources = true // Subtitles were successfully added to merge
+                    }
                 } catch (e: Exception) {
                     android.util.Log.w("DesktopPlayer", "Failed to merge subtitle sources, using video-only: ${e.javaClass.simpleName}")
+                    hasActiveSubtitleSources = false // Merge failed, no active subtitle sources
                     videoMediaSource
                 }
             } else {
+                hasActiveSubtitleSources = false // No subtitle sources created
                 videoMediaSource
             }
             
