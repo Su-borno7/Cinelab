@@ -45,6 +45,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.cinelab.ui.bridge.CinelabBridge
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -161,7 +162,6 @@ fun DesktopPlayerScreen(
                             trackIndex = trackIndex,
                             language = format.language,
                             label = format.label,
-                            isEmbedded = format.sampleMimeType != null, // External tracks have null mimeType initially
                             formatId = formatId
                         )
                     )
@@ -259,6 +259,7 @@ fun DesktopPlayerScreen(
                     val path = uri.path?.lowercase() ?: ""
                     
                     // Detect MIME type from path extension (not query parameters)
+                    // For extensionless URLs, default to VTT (most common web format)
                     val mimeType = when {
                         path.endsWith(".vtt") -> "text/vtt"
                         path.endsWith(".srt") -> "application/x-subrip"
@@ -267,8 +268,8 @@ fun DesktopPlayerScreen(
                         path.endsWith(".ttml") -> "application/ttml+xml"
                         path.endsWith(".xml") -> "application/ttml+xml"
                         else -> {
-                            android.util.Log.w("DesktopPlayer", "Unknown subtitle format for ${subtitle.language}, skipping")
-                            return@mapNotNull null // Skip unknown formats
+                            android.util.Log.d("DesktopPlayer", "No extension for ${subtitle.language}, defaulting to VTT")
+                            "text/vtt" // Default to VTT for extensionless URLs
                         }
                     }
                     
@@ -308,6 +309,8 @@ fun DesktopPlayerScreen(
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
             android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
@@ -658,9 +661,6 @@ fun DesktopPlayerScreen(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 val trackLabel = track.label ?: track.language?.uppercase() ?: "Unknown"
                                                 Text(trackLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                                if (track.isEmbedded) {
-                                                    Text("Embedded", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp)
-                                                }
                                             }
                                         }
                                     }
