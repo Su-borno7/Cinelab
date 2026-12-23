@@ -124,7 +124,7 @@ fun DesktopPlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
-    var previousCutoutMode by remember { mutableIntStateOf(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT) }
+    var previousCutoutMode by remember { mutableStateOf<Int?>(null) }
     var previousSystemUiVisibility by remember { mutableIntStateOf(0) }
     var previousStatusBarVisible by remember { mutableStateOf<Boolean?>(null) }
     var previousNavBarVisible by remember { mutableStateOf<Boolean?>(null) }
@@ -561,13 +561,14 @@ fun DesktopPlayerScreen(
     LaunchedEffect(isFullscreen, initialStateCaptured) {
         activity?.let { act ->
             // Update cutout mode and reapply window attributes
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            // Only change if we captured the original value (prevent race with DisposableEffect)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && previousCutoutMode != null) {
                 val attrs = act.window.attributes
                 attrs.layoutInDisplayCutoutMode =
                     if (isFullscreen) {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     } else {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                        previousCutoutMode!! // Restore to captured value
                     }
                 act.window.attributes = attrs
             }
@@ -689,18 +690,21 @@ fun DesktopPlayerScreen(
         onDispose {
             exoPlayer.release()
             // Restore all previous state when player closes
+            // Limitation: If insetsController is unavailable on exit, bar visibility
+            // and behavior cannot be restored. Home screen should implement its own
+            // window state management in onResume/onWindowFocusChanged as a fallback.
             activity?.let { act ->
                 // Restore orientation
                 act.requestedOrientation = previousOrientation
                 
-                // Restore cutout mode and reapply window attributes
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                // Restore cutout mode and reapply window attributes (only if captured)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && previousCutoutMode != null) {
                     val attrs = act.window.attributes
-                    attrs.layoutInDisplayCutoutMode = previousCutoutMode
+                    attrs.layoutInDisplayCutoutMode = previousCutoutMode!!
                     act.window.attributes = attrs
                 }
                 
-                // Restore system UI state
+                // Restore system UI state (requires controller availability)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     act.window.insetsController?.let { controller ->
                         // Restore systemBarsBehavior only if captured
