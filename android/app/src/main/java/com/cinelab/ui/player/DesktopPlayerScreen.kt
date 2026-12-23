@@ -130,6 +130,7 @@ fun DesktopPlayerScreen(
     var previousNavBarVisible by remember { mutableStateOf<Boolean?>(null) }
     var previousCaptionBarVisible by remember { mutableStateOf<Boolean?>(null) }
     var previousSystemBarsBehavior by remember { mutableStateOf<Int?>(null) }
+    var initialStateCaptured by remember { mutableStateOf(false) }
     
     // Subtitle state - tracks from provider (for creating MediaSources)
     var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
@@ -557,7 +558,7 @@ fun DesktopPlayerScreen(
     }
 
     // Fullscreen handling - controls immersive mode and display cutout, orientation is always landscape
-    LaunchedEffect(isFullscreen) {
+    LaunchedEffect(isFullscreen, initialStateCaptured) {
         activity?.let { act ->
             // Update cutout mode and reapply window attributes
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -631,35 +632,45 @@ fun DesktopPlayerScreen(
         }
     }
 
+    // Helper function to capture initial system UI state
+    fun captureInitialState(act: Activity): Boolean {
+        // Save orientation
+        previousOrientation = act.requestedOrientation
+        
+        // Save cutout mode
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
+        }
+        
+        // Save system UI state
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // For Android 11+, check if status, navigation, and caption bars are visible separately
+            val insets = act.window.decorView.rootWindowInsets
+            if (insets != null) {
+                previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
+                previousCaptionBarVisible = insets.isVisible(android.view.WindowInsets.Type.captionBar())
+            }
+            // Save systemBarsBehavior
+            act.window.insetsController?.let { controller ->
+                previousSystemBarsBehavior = controller.systemBarsBehavior
+            }
+            
+            // Check if we successfully captured all required state
+            return insets != null && act.window.insetsController != null
+        } else {
+            // For older versions, save systemUiVisibility flags
+            @Suppress("DEPRECATION")
+            previousSystemUiVisibility = act.window.decorView.systemUiVisibility
+            return true // Older versions don't need insets/controller
+        }
+    }
+
     // Orientation and system UI handling - save previous state on entry, restore on exit
     DisposableEffect(Unit) {
-        // Save the current state when player opens
+        // Attempt to capture state on entry
         activity?.let { act ->
-            previousOrientation = act.requestedOrientation
-            
-            // Save cutout mode
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
-            }
-            
-            // Save system UI state
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // For Android 11+, check if status, navigation, and caption bars are visible separately
-                val insets = act.window.decorView.rootWindowInsets
-                if (insets != null) {
-                    previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
-                    previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
-                    previousCaptionBarVisible = insets.isVisible(android.view.WindowInsets.Type.captionBar())
-                }
-                // Save systemBarsBehavior
-                act.window.insetsController?.let { controller ->
-                    previousSystemBarsBehavior = controller.systemBarsBehavior
-                }
-            } else {
-                // For older versions, save systemUiVisibility flags
-                @Suppress("DEPRECATION")
-                previousSystemUiVisibility = act.window.decorView.systemUiVisibility
-            }
+            initialStateCaptured = captureInitialState(act)
         }
         
         // Set landscape immediately when player opens
@@ -717,6 +728,25 @@ fun DesktopPlayerScreen(
                 } else {
                     @Suppress("DEPRECATION")
                     act.window.decorView.systemUiVisibility = previousSystemUiVisibility
+                }
+            }
+        }
+    }
+
+    // Retry capturing initial state if it failed (e.g., insets not yet available)
+    LaunchedEffect(initialStateCaptured) {
+        if (!initialStateCaptured) {
+            activity?.let { act ->
+                // Retry capture with exponential backoff
+                var retryDelay = 100L
+                val maxRetries = 5
+                var attempt = 0
+                
+                while (!initialStateCaptured && attempt < maxRetries) {
+                    delay(retryDelay)
+                    initialStateCaptured = captureInitialState(act)
+                    retryDelay *= 2
+                    attempt++
                 }
             }
         }
