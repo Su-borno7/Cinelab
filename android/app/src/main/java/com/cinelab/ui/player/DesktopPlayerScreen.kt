@@ -463,7 +463,12 @@ fun DesktopPlayerScreen(
                         }
                     }
                     
+                    // Generate a distinct ID for each external subtitle to help Media3 distinguish them
+                    // Use index and URL hash to ensure uniqueness even for same-language tracks
+                    val subtitleId = "ext_subtitle_${subtitleTracks.indexOf(subtitle)}_${uri.toString().hashCode()}"
+                    
                     val subtitleConfig = SubtitleConfiguration.Builder(uri)
+                        .setId(subtitleId)
                         .setLanguage(subtitle.language)
                         .setMimeType(mimeType)
                         .build()
@@ -711,10 +716,10 @@ fun DesktopPlayerScreen(
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
-                            // Derive label from snapshot (track.isSelected), not selectedTrackFormatId
+                            // Derive label from snapshot using displayLabel (includes numbered suffix)
                             val selectedTrack = media3SubtitleTracks.find { it.isSelected }
                             val subtitleLabel = if (selectedTrack == null) "Subtitles: Off" 
-                                               else "Subtitles: ${selectedTrack.language?.uppercase() ?: "On"}"
+                                               else "Subtitles: ${selectedTrack.displayLabel}"
                             Text(subtitleLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         }
                     }
