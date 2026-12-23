@@ -1,0 +1,129 @@
+package com.cinelab.ui.navigation
+
+import android.util.Base64
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.cinelab.ui.theme.CinelabIcons
+
+/**
+ * Navigation destinations matching the desktop app's top command bar:
+ * Home · Explore · Search · Library · Downloads · Extensions · Settings
+ *
+ * On mobile, the top nav becomes a bottom navigation bar with the primary
+ * destinations; Settings and Extensions are accessible from the top bar.
+ */
+sealed class CinelabDestination(
+    val route: String,
+    val label: String,
+    val filledIcon: ImageVector,
+    val outlinedIcon: ImageVector,
+    val showInBottomNav: Boolean = true,
+) {
+    data object Home : CinelabDestination(
+        route = "home",
+        label = "Home",
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
+    )
+
+    data object Explore : CinelabDestination(
+        route = "explore",
+        label = "Explore",
+        filledIcon = CinelabIcons.Explore,
+        outlinedIcon = CinelabIcons.ExploreOutlined,
+    )
+
+    data object Search : CinelabDestination(
+        route = "search",
+        label = "Search",
+        filledIcon = CinelabIcons.Search,
+        outlinedIcon = CinelabIcons.Search,
+    )
+
+    data object Library : CinelabDestination(
+        route = "library",
+        label = "Library",
+        filledIcon = CinelabIcons.Bookmark,
+        outlinedIcon = CinelabIcons.BookmarkBorder,
+    )
+
+    data object Downloads : CinelabDestination(
+        route = "downloads",
+        label = "Downloads",
+        filledIcon = CinelabIcons.Download,
+        outlinedIcon = CinelabIcons.DownloadOutlined,
+    )
+
+    data object Extensions : CinelabDestination(
+        route = "extensions",
+        label = "Extensions",
+        filledIcon = CinelabIcons.Extension,
+        outlinedIcon = CinelabIcons.ExtensionOutlined,
+        showInBottomNav = false,
+    )
+
+    data object Settings : CinelabDestination(
+        route = "settings",
+        label = "Settings",
+        filledIcon = CinelabIcons.Settings,
+        outlinedIcon = CinelabIcons.SettingsOutlined,
+        showInBottomNav = false,
+    )
+
+    // Sub-screens (not in bottom nav)
+    //
+    // IMPORTANT: providerUrl can contain '/' and other URL-unsafe characters.
+    // URLEncoder produces %2F which Navigation Compose DECODES before route
+    // matching, causing the route to split into extra segments and fail.
+    // Base64 encoding produces only [A-Za-z0-9+/=] — we use URL_SAFE variant
+    // which replaces +/ with -_ and strips = padding, making it safe for
+    // Navigation path arguments.
+    data object Detail : CinelabDestination(
+        route = "detail/{providerName}/{providerUrl}",
+        label = "Detail",
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
+        showInBottomNav = false,
+    ) {
+        fun createRoute(providerName: String, providerUrl: String): String {
+            val nameEncoded = Base64.encodeToString(
+                providerName.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            val urlEncoded = Base64.encodeToString(
+                providerUrl.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            return "detail/$nameEncoded/$urlEncoded"
+        }
+
+        fun decodeName(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+
+        fun decodeUrl(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+    }
+
+    data object Player : CinelabDestination(
+        route = "player/{videoUrl}",
+        label = "Player",
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
+        showInBottomNav = false,
+    ) {
+        fun createRoute(videoUrl: String): String {
+            val urlEncoded = Base64.encodeToString(
+                videoUrl.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            return "player/$urlEncoded"
+        }
+
+        fun decodeUrl(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+    }
+
+    companion object {
+        val bottomNavItems = listOf(Home, Search, Library, Downloads)
+        val allTopLevel = listOf(Home, Explore, Search, Library, Downloads, Extensions, Settings)
+    }
+}
