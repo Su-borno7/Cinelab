@@ -6,7 +6,6 @@ import android.view.WindowManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.media3.common.util.UnstableApi
 
 /**
  * Manages window state restoration across navigation.
@@ -20,7 +19,6 @@ import androidx.media3.common.util.UnstableApi
  * - Player calls restoreWindowState() on exit
  * - If restoration fails, Home screen calls checkAndRestore() when visible
  */
-@UnstableApi
 object WindowStateManager {
     
     data class WindowState(
