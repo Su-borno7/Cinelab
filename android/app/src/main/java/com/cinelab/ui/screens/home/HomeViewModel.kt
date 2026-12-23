@@ -133,9 +133,9 @@ class HomeViewModel : ViewModel() {
                 // If we have cached data, keep showing it with error
                 if (cachedData != null) {
                     val (rows, heroes) = cachedData!!
-                    _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false, error = e.message)
+                    _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false, error = "Failed to refresh content")
                 } else {
-                    _homeState.value = HomeState.Error(e.message ?: "Failed to load content")
+                    _homeState.value = HomeState.Error("Failed to load content. Please try again.")
                 }
             }
         }

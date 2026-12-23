@@ -169,10 +169,10 @@ fun DesktopPlayerScreen(
             }
             
             val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
-            exoPlayer.setMediaSourceFactory(mediaSourceFactory)
             
             val mediaItem = MediaItem.fromUri(link.url)
-            exoPlayer.setMediaItem(mediaItem)
+            val mediaSource = mediaSourceFactory.createMediaSource(mediaItem)
+            exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             
