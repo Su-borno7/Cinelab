@@ -2,6 +2,7 @@ package com.cinelab.ui.screens.player
 
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,7 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
-import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 
@@ -27,12 +27,11 @@ fun PlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
-    var player by remember { mutableStateOf<ExoPlayer?>(null) }
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build()
+    }
 
     LaunchedEffect(videoUrl) {
-        val exoPlayer = ExoPlayer.Builder(context).build()
-        player = exoPlayer
-
         val mediaItem = MediaItem.fromUri(videoUrl)
         exoPlayer.setMediaItem(mediaItem)
         exoPlayer.prepare()
@@ -41,8 +40,13 @@ fun PlayerScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            player?.release()
+            exoPlayer.release()
         }
+    }
+
+    BackHandler {
+        exoPlayer.release()
+        onBack()
     }
 
     Box(
@@ -58,7 +62,7 @@ fun PlayerScreen(
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                     useController = true
-                    player = this@PlayerScreen.player
+                    player = exoPlayer
                 }
             },
             modifier = Modifier.fillMaxSize()

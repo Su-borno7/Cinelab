@@ -24,15 +24,12 @@ import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
 import com.cinelab.ui.navigation.CinelabDestination
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(navController: NavHostController) {
