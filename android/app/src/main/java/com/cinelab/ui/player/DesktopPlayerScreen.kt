@@ -108,6 +108,7 @@ fun DesktopPlayerScreen(
     var media3SubtitleTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var selectedTrackFormatId by remember { mutableStateOf<String?>(null) } // null = off, otherwise formatId
     var showSubtitlesPanel by remember { mutableStateOf(false) }
+    var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -189,9 +190,28 @@ fun DesktopPlayerScreen(
                 val sanitizedMessage = error.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
                 android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
                 
+                // Check if this is a period-count mismatch error from MergingMediaSource
+                val isPeriodMismatch = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                                       error.message?.contains("period", ignoreCase = true) == true
+                
+                // If period mismatch and we have subtitles and haven't tried fallback yet, rebuild without subtitles
+                if (isPeriodMismatch && providerSubtitleTracks.isNotEmpty() && !hasTriedVideoOnlyFallback) {
+                    android.util.Log.w("DesktopPlayer", "Period count mismatch detected, falling back to video-only")
+                    hasTriedVideoOnlyFallback = true
+                    selectedTrackFormatId = null // Disable subtitles
+                    
+                    // Preserve current position
+                    val currentPositionMs = exoPlayer.currentPosition
+                    
+                    // Rebuild source without subtitles
+                    rebuildSourceVideoOnly(currentPositionMs)
+                    return
+                }
+                
                 // Try next source on failure
                 if (currentLinkIndex < links.size - 1) {
                     android.util.Log.d("DesktopPlayer", "Trying next source...")
+                    hasTriedVideoOnlyFallback = false // Reset for next source
                     currentLinkIndex++
                 } else {
                     hasError = true
@@ -211,6 +231,42 @@ fun DesktopPlayerScreen(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+        }
+    }
+    
+    // Function to rebuild source without subtitles (fallback for period mismatch)
+    fun rebuildSourceVideoOnly(seekPositionMs: Long) {
+        if (links.isEmpty()) return
+        
+        val link = links.getOrNull(currentLinkIndex) ?: return
+        android.util.Log.d("DesktopPlayer", "Rebuilding source without subtitles")
+        
+        try {
+            // Build HTTP data source with headers and referer
+            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+                val allHeaders = mutableMapOf<String, String>()
+                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
+                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
+                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
+                setAllowCrossProtocolRedirects(true)
+            }
+            
+            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+            val mediaItem = MediaItem.fromUri(link.url)
+            val videoOnlySource = mediaSourceFactory.createMediaSource(mediaItem)
+            
+            exoPlayer.setMediaSource(videoOnlySource)
+            exoPlayer.prepare()
+            if (seekPositionMs > 0) {
+                exoPlayer.seekTo(seekPositionMs)
+            }
+            exoPlayer.playWhenReady = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("DesktopPlayer", "Failed to rebuild video-only source: ${e.javaClass.simpleName}")
+            hasError = true
+            errorMessage = "Failed to rebuild source"
         }
     }
     
