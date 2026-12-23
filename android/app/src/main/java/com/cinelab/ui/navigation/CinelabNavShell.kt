@@ -62,6 +62,12 @@ fun CinelabNavShell(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
+    // Update WindowStateManager with current route for fallback route guard
+    // This ensures Activity callbacks (without route parameter) still benefit from route protection
+    LaunchedEffect(currentDestination) {
+        com.cinelab.ui.player.WindowStateManager.updateCurrentRoute(currentDestination?.route)
+    }
+
     // Check window state restoration on navigation changes
     // This handles cases where player exits to Detail or other screens
     // and the controller becomes available after navigation

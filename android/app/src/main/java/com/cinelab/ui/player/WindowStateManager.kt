@@ -41,6 +41,18 @@ object WindowStateManager {
     // Flag indicating player is currently active
     private var playerActive: Boolean = false
     
+    // Current navigation route (updated by navigation shell)
+    private var currentRoute: String? = null
+    
+    /**
+     * Update the current navigation route.
+     * Called by navigation shell when destination changes.
+     * Used as fallback route guard when callers don't provide route.
+     */
+    fun updateCurrentRoute(route: String?) {
+        currentRoute = route
+    }
+    
     /**
      * Notify the manager that the player is now active.
      * Call this when the player enters composition.
@@ -218,7 +230,7 @@ object WindowStateManager {
      *                     Used as a destination-based guard during the
      *                     window before playerActive is set.
      */
-    fun checkAndRestore(activity: Activity, currentRoute: String? = null): Boolean {
+    fun checkAndRestore(activity: Activity, route: String? = null): Boolean {
         if (restorationNeeded) {
             // Guard 1: Don't restore if player lifecycle flag is set
             if (playerActive) {
@@ -226,8 +238,10 @@ object WindowStateManager {
             }
             
             // Guard 2: Don't restore if navigating to player route
+            // Use provided route or fallback to internally tracked currentRoute
             // This covers the window before playerActive is set
-            if (currentRoute?.contains("player", ignoreCase = true) == true) {
+            val effectiveRoute = route ?: currentRoute
+            if (effectiveRoute?.contains("player", ignoreCase = true) == true) {
                 return false // Keep pending, player is about to become active
             }
             
