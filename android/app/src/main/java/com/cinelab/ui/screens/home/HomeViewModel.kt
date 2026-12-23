@@ -127,7 +127,8 @@ class HomeViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e  // Propagate cancellation
             } catch (e: Exception) {
-                android.util.Log.e("HomeViewModel", "Failed to load home content", e)
+                val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
+                android.util.Log.e("HomeViewModel", "Failed to load home content: $sanitizedMessage")
                 
                 // If we have cached data, keep showing it with error
                 if (cachedData != null) {
@@ -191,7 +192,8 @@ class HomeViewModel : ViewModel() {
             } catch (e: CancellationException) {
                 throw e  // Propagate cancellation
             } catch (e: Exception) {
-                android.util.Log.w("HomeViewModel", "Background refresh failed", e)
+                val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
+                android.util.Log.w("HomeViewModel", "Background refresh failed: $sanitizedMessage")
                 // Keep showing cached data
             }
         }

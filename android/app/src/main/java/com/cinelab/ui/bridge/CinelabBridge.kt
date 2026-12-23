@@ -199,13 +199,24 @@ object CinelabBridge {
             }
 
             val completedProviders = successCount + emptyCount
+            val allProvidersSucceeded = (successCount + emptyCount) == providers.size
             android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (success=$successCount, empty=$emptyCount, timeout=$timeoutCount, failure=$failureCount)")
 
             // Return appropriate result type based on outcomes
             return@coroutineScope when {
+                // All providers succeeded (even if empty)
+                allProvidersSucceeded -> {
+                    HomeLoadResult.Success(
+                        rows = allRows.toList(),
+                        heroes = allHeroes.take(10),
+                        providerCount = completedProviders
+                    )
+                }
+                // No content loaded and some providers failed
                 allRows.isEmpty() && allHeroes.isEmpty() -> {
                     HomeLoadResult.Failure(error ?: "No content loaded from ${providers.size} providers")
                 }
+                // Some content loaded but some providers failed
                 timeoutCount > 0 || failureCount > 0 -> {
                     HomeLoadResult.Partial(
                         rows = allRows.toList(),
@@ -219,6 +230,7 @@ object CinelabBridge {
                         }
                     )
                 }
+                // Fallback (should not reach here)
                 else -> {
                     HomeLoadResult.Success(
                         rows = allRows.toList(),

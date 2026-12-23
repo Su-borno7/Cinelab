@@ -125,7 +125,8 @@ fun DesktopPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: ${error.message}")
+                val sanitizedMessage = error.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
+                android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
                 
                 // Try next source on failure
                 if (currentLinkIndex < links.size - 1) {
@@ -176,9 +177,10 @@ fun DesktopPlayerScreen(
             exoPlayer.playWhenReady = true
             
         } catch (e: Exception) {
-            android.util.Log.e("DesktopPlayer", "Failed to load", e)
+            val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
+            android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
             hasError = true
-            errorMessage = "Failed to load: ${e.message}"
+            errorMessage = "Failed to load: ${e.javaClass.simpleName}"
         }
     }
 
