@@ -126,9 +126,10 @@ fun DesktopPlayerScreen(
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     var previousCutoutMode by remember { mutableIntStateOf(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT) }
     var previousSystemUiVisibility by remember { mutableIntStateOf(0) }
-    var previousStatusBarVisible by remember { mutableStateOf(true) }
-    var previousNavBarVisible by remember { mutableStateOf(true) }
-    var previousSystemBarsBehavior by remember { mutableIntStateOf(0) }
+    var previousStatusBarVisible by remember { mutableStateOf<Boolean?>(null) }
+    var previousNavBarVisible by remember { mutableStateOf<Boolean?>(null) }
+    var previousCaptionBarVisible by remember { mutableStateOf<Boolean?>(null) }
+    var previousSystemBarsBehavior by remember { mutableStateOf<Int?>(null) }
     
     // Subtitle state - tracks from provider (for creating MediaSources)
     var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
@@ -574,11 +575,17 @@ fun DesktopPlayerScreen(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 act.window.insetsController?.let { controller ->
                     if (isFullscreen) {
-                        controller.hide(android.view.WindowInsets.Type.systemBars())
+                        // Hide all bar types that systemBars() includes
+                        controller.hide(android.view.WindowInsets.Type.statusBars())
+                        controller.hide(android.view.WindowInsets.Type.navigationBars())
+                        controller.hide(android.view.WindowInsets.Type.captionBar())
                         controller.systemBarsBehavior =
                             android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                     } else {
-                        controller.show(android.view.WindowInsets.Type.systemBars())
+                        // Show all bar types that systemBars() includes
+                        controller.show(android.view.WindowInsets.Type.statusBars())
+                        controller.show(android.view.WindowInsets.Type.navigationBars())
+                        controller.show(android.view.WindowInsets.Type.captionBar())
                     }
                 }
             } else {
@@ -612,11 +619,12 @@ fun DesktopPlayerScreen(
             
             // Save system UI state
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // For Android 11+, check if status and navigation bars are visible separately
+                // For Android 11+, check if status, navigation, and caption bars are visible separately
                 val insets = act.window.decorView.rootWindowInsets
                 if (insets != null) {
                     previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
                     previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
+                    previousCaptionBarVisible = insets.isVisible(android.view.WindowInsets.Type.captionBar())
                 }
                 // Save systemBarsBehavior
                 act.window.insetsController?.let { controller ->
@@ -649,20 +657,36 @@ fun DesktopPlayerScreen(
                 // Restore system UI state
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     act.window.insetsController?.let { controller ->
-                        // Restore systemBarsBehavior
-                        controller.systemBarsBehavior = previousSystemBarsBehavior
-                        
-                        // Restore status and navigation bar visibility separately
-                        if (previousStatusBarVisible) {
-                            controller.show(android.view.WindowInsets.Type.statusBars())
-                        } else {
-                            controller.hide(android.view.WindowInsets.Type.statusBars())
+                        // Restore systemBarsBehavior only if captured
+                        previousSystemBarsBehavior?.let { behavior ->
+                            controller.systemBarsBehavior = behavior
                         }
                         
-                        if (previousNavBarVisible) {
-                            controller.show(android.view.WindowInsets.Type.navigationBars())
-                        } else {
-                            controller.hide(android.view.WindowInsets.Type.navigationBars())
+                        // Restore status bar visibility only if captured
+                        previousStatusBarVisible?.let { visible ->
+                            if (visible) {
+                                controller.show(android.view.WindowInsets.Type.statusBars())
+                            } else {
+                                controller.hide(android.view.WindowInsets.Type.statusBars())
+                            }
+                        }
+                        
+                        // Restore navigation bar visibility only if captured
+                        previousNavBarVisible?.let { visible ->
+                            if (visible) {
+                                controller.show(android.view.WindowInsets.Type.navigationBars())
+                            } else {
+                                controller.hide(android.view.WindowInsets.Type.navigationBars())
+                            }
+                        }
+                        
+                        // Restore caption bar visibility only if captured
+                        previousCaptionBarVisible?.let { visible ->
+                            if (visible) {
+                                controller.show(android.view.WindowInsets.Type.captionBar())
+                            } else {
+                                controller.hide(android.view.WindowInsets.Type.captionBar())
+                            }
                         }
                     }
                 } else {
