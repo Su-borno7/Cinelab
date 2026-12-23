@@ -743,9 +743,11 @@ fun DesktopPlayerScreen(
                             }
                         }
                         
-                        // Clear pending restoration to prevent fallback recovery from
-                        // applying a stale Home snapshot after successful direct cleanup
-                        WindowStateManager.clearPendingRestoration()
+                        // Clear pending restoration only if we successfully captured and restored
+                        // the original state. Otherwise, keep fallback pending for later recovery.
+                        if (initialStateCaptured) {
+                            WindowStateManager.clearPendingRestoration()
+                        }
                     } else {
                         // Controller unavailable on exit - use WindowStateManager fallback
                         // Home screen will check and restore when it becomes visible
@@ -754,6 +756,10 @@ fun DesktopPlayerScreen(
                 } else {
                     @Suppress("DEPRECATION")
                     act.window.decorView.systemUiVisibility = previousSystemUiVisibility
+                    // For older Android versions, clear pending if we had captured state
+                    if (initialStateCaptured) {
+                        WindowStateManager.clearPendingRestoration()
+                    }
                 }
             }
         }

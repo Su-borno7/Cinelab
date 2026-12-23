@@ -3,6 +3,9 @@ package com.cinelab.ui.player
 import android.app.Activity
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.util.UnstableApi
 
 /**
@@ -31,8 +34,8 @@ object WindowStateManager {
     // Home's intended window state
     private var homeWindowState: WindowState? = null
     
-    // Flag indicating restoration is needed
-    var restorationNeeded: Boolean = false
+    // Flag indicating restoration is needed (observable by Compose)
+    var restorationNeeded by mutableStateOf(false)
         private set
     
     // Flag indicating player is currently active

@@ -77,7 +77,11 @@ fun CinelabNavShell(
     // This handles cases where controller becomes available after navigation
     // but no further navigation/resume/focus events occur
     // Only runs when restoration is actually needed, not continuously
-    LaunchedEffect(com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
+    // Includes currentDestination in dependencies to use current route during retries
+    LaunchedEffect(
+        com.cinelab.ui.player.WindowStateManager.restorationNeeded,
+        currentDestination
+    ) {
         if (!com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
             return@LaunchedEffect // Exit early if nothing is pending
         }
@@ -89,6 +93,7 @@ fun CinelabNavShell(
                 
                 // Only retry if player is not active
                 if (!com.cinelab.ui.player.WindowStateManager.isPlayerActive()) {
+                    // Use current destination (captured in closure, updated on recomposition)
                     val route = currentDestination?.route
                     com.cinelab.ui.player.WindowStateManager.checkAndRestore(act, route)
                     
