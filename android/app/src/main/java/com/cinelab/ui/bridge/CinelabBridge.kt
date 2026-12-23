@@ -256,8 +256,8 @@ object CinelabBridge {
      * MainActivity requires dataString to be non-null to handle the intent.
      */
     fun playTitle(context: Context, providerName: String, providerUrl: String) {
-        val intent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val intent = Intent(context, com.cinelab.ui.player.CinelabPlayerActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
             data = Uri.parse("cloudstreamplayer://${Uri.encode(providerUrl)}?name=${Uri.encode(providerName)}")
         }
         context.startActivity(intent)

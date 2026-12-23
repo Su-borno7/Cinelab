@@ -175,6 +175,16 @@
             android:resizeableActivity="true"
             android:supportsPictureInPicture="true" />
 
+        <!-- Cinelab Player Activity - Modern player for the new UI -->
+        <activity
+            android:name="com.cinelab.ui.player.CinelabPlayerActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.AppCompat.NoActionBar" />
+
         <!-- AccountSelectActivity2 no longer declares LAUNCHER — the new
              CinelabActivity is the single entry point. AccountSelectActivity2
              remains available for deep links and in-app navigation. -->
