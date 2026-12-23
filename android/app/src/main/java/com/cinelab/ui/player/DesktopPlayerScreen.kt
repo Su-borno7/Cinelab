@@ -170,64 +170,90 @@ fun DesktopPlayerScreen(
     // Function to query actual Media3 subtitle tracks
     fun updateMedia3SubtitleTracks() {
         val tracks = exoPlayer.currentTracks
-        val rawTracksList = mutableListOf<Pair<androidx.media3.common.TrackGroup, Int>>() // (group, trackIndex)
-        val formatMap = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, Triple<String?, String?, String?>>() // (language, label, formatId)
-        val selectionMap = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, Boolean>() // isSelected
         
-        // First pass: collect all tracks
+        // Collect all tracks in a list (not keyed by TrackGroup to avoid structural equality issues)
+        data class RawTrack(
+            val group: androidx.media3.common.TrackGroup,
+            val trackIndex: Int,
+            val language: String?,
+            val label: String?,
+            val formatId: String?,
+            val isSelected: Boolean,
+            val baseLabel: String
+        )
+        
+        val rawTracks = mutableListOf<RawTrack>()
+        
+        // First pass: collect all tracks with their metadata
         for (group in tracks.groups) {
             if (group.type == androidx.media3.common.C.TRACK_TYPE_TEXT) {
                 for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
-                    val key = Pair(group.mediaTrackGroup, trackIndex)
                     val formatId = format.id ?: "subtitle_${System.identityHashCode(group.mediaTrackGroup)}_${trackIndex}_${format.language ?: "unknown"}"
                     val isSelected = group.isTrackSelected(trackIndex)
+                    val baseLabel = format.label ?: format.language?.uppercase() ?: "Unknown"
                     
-                    rawTracksList.add(key)
-                    formatMap[key] = Triple(format.language, format.label, formatId)
-                    selectionMap[key] = isSelected
+                    rawTracks.add(
+                        RawTrack(
+                            group = group.mediaTrackGroup,
+                            trackIndex = trackIndex,
+                            language = format.language,
+                            label = format.label,
+                            formatId = formatId,
+                            isSelected = isSelected,
+                            baseLabel = baseLabel
+                        )
+                    )
                 }
             }
         }
         
-        // Second pass: compute display labels with numbered suffixes for collisions
-        val labelCounts = mutableMapOf<String, Int>() // Count occurrences of each base label
-        val baseLabels = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, String>() // Base label for each track
-        
-        for (key in rawTracksList) {
-            val (language, label, _) = formatMap[key]!!
-            val baseLabel = label ?: language?.uppercase() ?: "Unknown"
-            baseLabels[key] = baseLabel
-            labelCounts[baseLabel] = (labelCounts[baseLabel] ?: 0) + 1
+        // Second pass: count occurrences of each base label
+        val labelCounts = mutableMapOf<String, Int>()
+        for (track in rawTracks) {
+            labelCounts[track.baseLabel] = (labelCounts[track.baseLabel] ?: 0) + 1
         }
         
-        // Third pass: build final list with numbered suffixes where needed
+        // Third pass: build final list with unique display labels
+        val usedLabels = mutableSetOf<String>() // Track all used labels to ensure uniqueness
         val labelIndices = mutableMapOf<String, Int>() // Current index for each colliding label
         val subtitleTracksList = mutableListOf<TrackInfo>()
         
-        for (key in rawTracksList) {
-            val (group, trackIndex) = key
-            val (language, label, formatId) = formatMap[key]!!
-            val isSelected = selectionMap[key]!!
-            val baseLabel = baseLabels[key]!!
-            
-            val displayLabel = if ((labelCounts[baseLabel] ?: 0) > 1) {
-                // Multiple tracks with same label - add numbered suffix
-                val index = (labelIndices[baseLabel] ?: 0) + 1
-                labelIndices[baseLabel] = index
-                "$baseLabel ($index)"
+        for (track in rawTracks) {
+            val displayLabel = if ((labelCounts[track.baseLabel] ?: 0) > 1) {
+                // Multiple tracks with same base label - add numbered suffix
+                var index = (labelIndices[track.baseLabel] ?: 0) + 1
+                var candidate = "${track.baseLabel} ($index)"
+                
+                // Ensure the generated label doesn't collide with existing labels
+                while (candidate in usedLabels) {
+                    index++
+                    candidate = "${track.baseLabel} ($index)"
+                }
+                
+                labelIndices[track.baseLabel] = index
+                candidate
             } else {
-                baseLabel
+                // Single track with this label - use as-is, but ensure uniqueness
+                var candidate = track.baseLabel
+                var suffix = 1
+                while (candidate in usedLabels) {
+                    candidate = "${track.baseLabel} ($suffix)"
+                    suffix++
+                }
+                candidate
             }
+            
+            usedLabels.add(displayLabel)
             
             subtitleTracksList.add(
                 TrackInfo(
-                    mediaTrackGroup = group,
-                    trackIndex = trackIndex,
-                    language = language,
-                    label = label,
-                    formatId = formatId,
-                    isSelected = isSelected,
+                    mediaTrackGroup = track.group,
+                    trackIndex = track.trackIndex,
+                    language = track.language,
+                    label = track.label,
+                    formatId = track.formatId,
+                    isSelected = track.isSelected,
                     displayLabel = displayLabel
                 )
             )
