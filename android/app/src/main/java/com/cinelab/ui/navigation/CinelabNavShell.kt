@@ -72,6 +72,24 @@ fun CinelabNavShell(
             com.cinelab.ui.player.WindowStateManager.checkAndRestore(act, route)
         }
     }
+    
+    // Retry restoration while pending and not on player screen
+    // This handles cases where controller becomes available after navigation
+    // but no further navigation/resume/focus events occur
+    LaunchedEffect(Unit) {
+        val activity = context as? android.app.Activity
+        activity?.let { act ->
+            while (true) {
+                kotlinx.coroutines.delay(500) // Check every 500ms
+                
+                // Only retry if restoration is needed and player is not active
+                if (com.cinelab.ui.player.WindowStateManager.restorationNeeded &&
+                    !com.cinelab.ui.player.WindowStateManager.isPlayerActive()) {
+                    com.cinelab.ui.player.WindowStateManager.checkAndRestore(act)
+                }
+            }
+        }
+    }
 
     // Determine if we should show the bottom bar (hide on detail/player screens)
     val showBottomBar = CinelabDestination.bottomNavItems.any { dest ->

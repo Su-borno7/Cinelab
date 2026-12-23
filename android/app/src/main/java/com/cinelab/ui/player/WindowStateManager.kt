@@ -35,6 +35,31 @@ object WindowStateManager {
     var restorationNeeded: Boolean = false
         private set
     
+    // Flag indicating player is currently active
+    private var playerActive: Boolean = false
+    
+    /**
+     * Notify the manager that the player is now active.
+     * Call this when the player enters composition.
+     */
+    fun onPlayerActive() {
+        playerActive = true
+    }
+    
+    /**
+     * Notify the manager that the player is no longer active.
+     * Call this when the player exits composition.
+     */
+    fun onPlayerInactive() {
+        playerActive = false
+    }
+    
+    /**
+     * Check if the player is currently active.
+     * Used by navigation shell to avoid interfering with player's window management.
+     */
+    fun isPlayerActive(): Boolean = playerActive
+    
     /**
      * App-owned default window state for when no snapshot exists.
      * This is a safe baseline that shows all system bars with default behavior.
@@ -165,14 +190,16 @@ object WindowStateManager {
      * Check if restoration is needed and perform it.
      * Call this when Home becomes visible or on navigation changes.
      * 
-     * @param currentRoute The current navigation route (optional).
-     *                     If provided and matches player route, skips restoration
-     *                     to avoid interfering with player's own window management.
+     * This method internally checks if the player is active and skips
+     * restoration to avoid interfering with player's own window management.
+     * 
+     * @param currentRoute Deprecated parameter, kept for compatibility.
+     *                     Player protection is now handled internally.
      */
     fun checkAndRestore(activity: Activity, currentRoute: String? = null): Boolean {
         if (restorationNeeded) {
             // Don't restore if player is active (it manages its own window state)
-            if (currentRoute?.contains("player", ignoreCase = true) == true) {
+            if (playerActive) {
                 return false // Keep pending, don't interfere with player
             }
             return restoreWindowState(activity)

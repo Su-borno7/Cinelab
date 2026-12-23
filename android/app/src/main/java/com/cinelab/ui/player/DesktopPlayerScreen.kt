@@ -671,6 +671,9 @@ fun DesktopPlayerScreen(
 
     // Orientation and system UI handling - save previous state on entry, restore on exit
     DisposableEffect(Unit) {
+        // Notify manager that player is now active
+        WindowStateManager.onPlayerActive()
+        
         activity?.let { act ->
             // Capture orientation and cutout mode ONCE before changing them
             // These don't require insets/controller and must be captured before any changes
@@ -688,6 +691,8 @@ fun DesktopPlayerScreen(
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
         onDispose {
+            // Notify manager that player is no longer active
+            WindowStateManager.onPlayerInactive()
             exoPlayer.release()
             // Restore all previous state when player closes
             activity?.let { act ->
