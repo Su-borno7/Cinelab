@@ -63,7 +63,8 @@ class TrackInfo(
     val language: String?,
     val label: String?,
     val formatId: String?, // Stable identifier for the track
-    val isSelected: Boolean // Current selection state from Media3
+    val isSelected: Boolean, // Current selection state from Media3
+    val displayLabel: String // Label for UI, with numbered suffix if needed
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -169,29 +170,67 @@ fun DesktopPlayerScreen(
     // Function to query actual Media3 subtitle tracks
     fun updateMedia3SubtitleTracks() {
         val tracks = exoPlayer.currentTracks
-        val subtitleTracksList = mutableListOf<TrackInfo>()
+        val rawTracksList = mutableListOf<Pair<androidx.media3.common.TrackGroup, Int>>() // (group, trackIndex)
+        val formatMap = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, Triple<String?, String?, String?>>() // (language, label, formatId)
+        val selectionMap = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, Boolean>() // isSelected
         
+        // First pass: collect all tracks
         for (group in tracks.groups) {
             if (group.type == androidx.media3.common.C.TRACK_TYPE_TEXT) {
                 for (trackIndex in 0 until group.length) {
                     val format = group.getTrackFormat(trackIndex)
-                    // Use format.id as stable identifier, fallback to generated ID
-                    val formatId = format.id ?: "subtitle_${group.mediaTrackGroup}_${trackIndex}_${format.language ?: "unknown"}"
-                    // Include current selection state in the snapshot
+                    val key = Pair(group.mediaTrackGroup, trackIndex)
+                    val formatId = format.id ?: "subtitle_${System.identityHashCode(group.mediaTrackGroup)}_${trackIndex}_${format.language ?: "unknown"}"
                     val isSelected = group.isTrackSelected(trackIndex)
                     
-                    subtitleTracksList.add(
-                        TrackInfo(
-                            mediaTrackGroup = group.mediaTrackGroup, // Store actual group reference
-                            trackIndex = trackIndex,
-                            language = format.language,
-                            label = format.label,
-                            formatId = formatId,
-                            isSelected = isSelected // Include selection state
-                        )
-                    )
+                    rawTracksList.add(key)
+                    formatMap[key] = Triple(format.language, format.label, formatId)
+                    selectionMap[key] = isSelected
                 }
             }
+        }
+        
+        // Second pass: compute display labels with numbered suffixes for collisions
+        val labelCounts = mutableMapOf<String, Int>() // Count occurrences of each base label
+        val baseLabels = mutableMapOf<Pair<androidx.media3.common.TrackGroup, Int>, String>() // Base label for each track
+        
+        for (key in rawTracksList) {
+            val (language, label, _) = formatMap[key]!!
+            val baseLabel = label ?: language?.uppercase() ?: "Unknown"
+            baseLabels[key] = baseLabel
+            labelCounts[baseLabel] = (labelCounts[baseLabel] ?: 0) + 1
+        }
+        
+        // Third pass: build final list with numbered suffixes where needed
+        val labelIndices = mutableMapOf<String, Int>() // Current index for each colliding label
+        val subtitleTracksList = mutableListOf<TrackInfo>()
+        
+        for (key in rawTracksList) {
+            val (group, trackIndex) = key
+            val (language, label, formatId) = formatMap[key]!!
+            val isSelected = selectionMap[key]!!
+            val baseLabel = baseLabels[key]!!
+            
+            val displayLabel = if ((labelCounts[baseLabel] ?: 0) > 1) {
+                // Multiple tracks with same label - add numbered suffix
+                val index = (labelIndices[baseLabel] ?: 0) + 1
+                labelIndices[baseLabel] = index
+                "$baseLabel ($index)"
+            } else {
+                baseLabel
+            }
+            
+            subtitleTracksList.add(
+                TrackInfo(
+                    mediaTrackGroup = group,
+                    trackIndex = trackIndex,
+                    language = language,
+                    label = label,
+                    formatId = formatId,
+                    isSelected = isSelected,
+                    displayLabel = displayLabel
+                )
+            )
         }
         
         media3SubtitleTracks = subtitleTracksList
@@ -799,8 +838,8 @@ fun DesktopPlayerScreen(
                                                 Icon(CinelabIcons.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
-                                                val trackLabel = track.label ?: track.language?.uppercase() ?: "Unknown"
-                                                Text(trackLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                // Use displayLabel which includes numbered suffix for same-language tracks
+                                                Text(track.displayLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
                                     }
