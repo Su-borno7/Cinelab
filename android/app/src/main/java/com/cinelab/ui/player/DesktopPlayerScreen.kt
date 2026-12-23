@@ -126,7 +126,9 @@ fun DesktopPlayerScreen(
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     var previousCutoutMode by remember { mutableIntStateOf(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT) }
     var previousSystemUiVisibility by remember { mutableIntStateOf(0) }
-    var previousSystemBarsVisible by remember { mutableStateOf(true) }
+    var previousStatusBarVisible by remember { mutableStateOf(true) }
+    var previousNavBarVisible by remember { mutableStateOf(true) }
+    var previousSystemBarsBehavior by remember { mutableIntStateOf(0) }
     
     // Subtitle state - tracks from provider (for creating MediaSources)
     var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
@@ -556,13 +558,16 @@ fun DesktopPlayerScreen(
     // Fullscreen handling - controls immersive mode and display cutout, orientation is always landscape
     LaunchedEffect(isFullscreen) {
         activity?.let { act ->
+            // Update cutout mode and reapply window attributes
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                act.window.attributes.layoutInDisplayCutoutMode =
+                val attrs = act.window.attributes
+                attrs.layoutInDisplayCutoutMode =
                     if (isFullscreen) {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
                     } else {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
                     }
+                act.window.attributes = attrs
             }
             
             // Control system UI visibility for immersive mode
@@ -607,9 +612,16 @@ fun DesktopPlayerScreen(
             
             // Save system UI state
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                // For Android 11+, check if system bars are visible
+                // For Android 11+, check if status and navigation bars are visible separately
                 val insets = act.window.decorView.rootWindowInsets
-                previousSystemBarsVisible = insets?.isVisible(android.view.WindowInsets.Type.systemBars()) ?: true
+                if (insets != null) {
+                    previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                    previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
+                }
+                // Save systemBarsBehavior
+                act.window.insetsController?.let { controller ->
+                    previousSystemBarsBehavior = controller.systemBarsBehavior
+                }
             } else {
                 // For older versions, save systemUiVisibility flags
                 @Suppress("DEPRECATION")
@@ -627,18 +639,30 @@ fun DesktopPlayerScreen(
                 // Restore orientation
                 act.requestedOrientation = previousOrientation
                 
-                // Restore cutout mode
+                // Restore cutout mode and reapply window attributes
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    act.window.attributes.layoutInDisplayCutoutMode = previousCutoutMode
+                    val attrs = act.window.attributes
+                    attrs.layoutInDisplayCutoutMode = previousCutoutMode
+                    act.window.attributes = attrs
                 }
                 
                 // Restore system UI state
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     act.window.insetsController?.let { controller ->
-                        if (previousSystemBarsVisible) {
-                            controller.show(android.view.WindowInsets.Type.systemBars())
+                        // Restore systemBarsBehavior
+                        controller.systemBarsBehavior = previousSystemBarsBehavior
+                        
+                        // Restore status and navigation bar visibility separately
+                        if (previousStatusBarVisible) {
+                            controller.show(android.view.WindowInsets.Type.statusBars())
                         } else {
-                            controller.hide(android.view.WindowInsets.Type.systemBars())
+                            controller.hide(android.view.WindowInsets.Type.statusBars())
+                        }
+                        
+                        if (previousNavBarVisible) {
+                            controller.show(android.view.WindowInsets.Type.navigationBars())
+                        } else {
+                            controller.hide(android.view.WindowInsets.Type.navigationBars())
                         }
                     }
                 } else {
