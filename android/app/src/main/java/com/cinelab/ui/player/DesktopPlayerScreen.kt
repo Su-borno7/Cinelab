@@ -120,9 +120,10 @@ fun DesktopPlayerScreen(
     var isLoading by remember { mutableStateOf(true) }
     var hasError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf("") }
-    var isFullscreen by remember { mutableStateOf(false) }
+    var isFullscreen by remember { mutableStateOf(true) } // Start in fullscreen (landscape)
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
+    var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     
     // Subtitle state - tracks from provider (for creating MediaSources)
     var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
@@ -549,25 +550,59 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Fullscreen handling
+    // Fullscreen handling - controls immersive mode and display cutout, orientation is always landscape
     LaunchedEffect(isFullscreen) {
         activity?.let { act ->
-            if (isFullscreen) {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    act.window.attributes.layoutInDisplayCutoutMode =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                act.window.attributes.layoutInDisplayCutoutMode =
+                    if (isFullscreen) {
                         WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    } else {
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+                    }
+            }
+            
+            // Control system UI visibility for immersive mode
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                act.window.insetsController?.let { controller ->
+                    if (isFullscreen) {
+                        controller.hide(android.view.WindowInsets.Type.systemBars())
+                        controller.systemBarsBehavior =
+                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    } else {
+                        controller.show(android.view.WindowInsets.Type.systemBars())
+                    }
                 }
             } else {
-                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                @Suppress("DEPRECATION")
+                act.window.decorView.systemUiVisibility = if (isFullscreen) {
+                    (android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                            or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+                } else {
+                    (android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+                }
             }
         }
     }
 
+    // Orientation handling - save previous and set landscape on entry, restore on exit
     DisposableEffect(Unit) {
+        // Save the current orientation when player opens
+        previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        
+        // Set landscape immediately when player opens
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        
         onDispose {
             exoPlayer.release()
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // Restore the previous orientation when player closes
+            activity?.requestedOrientation = previousOrientation
         }
     }
 
