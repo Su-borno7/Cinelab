@@ -540,7 +540,7 @@ object CinelabBridge {
                 episodeData,
                 isCasting = false,
                 subtitleCallback = { subtitleFile ->
-                    android.util.Log.d("CinelabBridge", "Got subtitle: ${subtitleFile.lang}")
+                    android.util.Log.d("CinelabBridge", "Got subtitle: count=${subtitles.size + 1}")
                     subtitles.add(SubtitleTrack(
                         url = subtitleFile.url,
                         language = subtitleFile.lang,
@@ -548,7 +548,7 @@ object CinelabBridge {
                     ))
                 },
                 callback = { link -> 
-                    android.util.Log.d("CinelabBridge", "Got link: ${link.name} q=${link.quality} type=${link.type}")
+                    android.util.Log.d("CinelabBridge", "Got link: count=${links.size + 1} q=${link.quality} type=${link.type}")
                     links.add(link) 
                 }
             )
@@ -627,7 +627,7 @@ object CinelabBridge {
                 dataUrl,
                 isCasting = false,
                 subtitleCallback = { subtitleFile ->
-                    android.util.Log.d("CinelabBridge", "Got subtitle: ${subtitleFile.lang}")
+                    android.util.Log.d("CinelabBridge", "Got subtitle: count=${subtitles.size + 1}")
                     subtitles.add(SubtitleTrack(
                         url = subtitleFile.url,
                         language = subtitleFile.lang,
@@ -635,7 +635,7 @@ object CinelabBridge {
                     ))
                 },
                 callback = { link -> 
-                    android.util.Log.d("CinelabBridge", "Got link: ${link.name} q=${link.quality} type=${link.type}")
+                    android.util.Log.d("CinelabBridge", "Got link: count=${links.size + 1} q=${link.quality} type=${link.type}")
                     links.add(link) 
                 }
             )
