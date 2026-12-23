@@ -572,20 +572,45 @@ fun DesktopPlayerScreen(
             }
             
             // Control system UI visibility for immersive mode
+            // Only change state if we successfully captured the original state
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 act.window.insetsController?.let { controller ->
+                    // Check if we captured visibility states
+                    val canRestoreVisibility = previousStatusBarVisible != null &&
+                                               previousNavBarVisible != null &&
+                                               previousCaptionBarVisible != null
+                    // Check if we captured behavior
+                    val canRestoreBehavior = previousSystemBarsBehavior != null
+                    
                     if (isFullscreen) {
-                        // Hide all bar types that systemBars() includes
-                        controller.hide(android.view.WindowInsets.Type.statusBars())
-                        controller.hide(android.view.WindowInsets.Type.navigationBars())
-                        controller.hide(android.view.WindowInsets.Type.captionBar())
-                        controller.systemBarsBehavior =
-                            android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        // Only hide bars if we can restore them later
+                        if (canRestoreVisibility) {
+                            controller.hide(android.view.WindowInsets.Type.statusBars())
+                            controller.hide(android.view.WindowInsets.Type.navigationBars())
+                            controller.hide(android.view.WindowInsets.Type.captionBar())
+                        }
+                        // Only change behavior if we can restore it later
+                        if (canRestoreBehavior) {
+                            controller.systemBarsBehavior =
+                                android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        }
                     } else {
-                        // Show all bar types that systemBars() includes
-                        controller.show(android.view.WindowInsets.Type.statusBars())
-                        controller.show(android.view.WindowInsets.Type.navigationBars())
-                        controller.show(android.view.WindowInsets.Type.captionBar())
+                        // Only show bars if we captured their original state
+                        if (canRestoreVisibility) {
+                            if (previousStatusBarVisible == true) {
+                                controller.show(android.view.WindowInsets.Type.statusBars())
+                            }
+                            if (previousNavBarVisible == true) {
+                                controller.show(android.view.WindowInsets.Type.navigationBars())
+                            }
+                            if (previousCaptionBarVisible == true) {
+                                controller.show(android.view.WindowInsets.Type.captionBar())
+                            }
+                        }
+                        // Only restore behavior if we captured it
+                        if (canRestoreBehavior) {
+                            controller.systemBarsBehavior = previousSystemBarsBehavior!!
+                        }
                     }
                 }
             } else {
