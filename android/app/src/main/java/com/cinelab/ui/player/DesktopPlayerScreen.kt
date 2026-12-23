@@ -124,6 +124,9 @@ fun DesktopPlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+    var previousCutoutMode by remember { mutableIntStateOf(WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT) }
+    var previousSystemUiVisibility by remember { mutableIntStateOf(0) }
+    var previousSystemBarsVisible by remember { mutableStateOf(true) }
     
     // Subtitle state - tracks from provider (for creating MediaSources)
     var providerSubtitleTracks by remember { mutableStateOf<List<CinelabBridge.SubtitleTrack>>(emptyList()) }
@@ -591,18 +594,58 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Orientation handling - save previous and set landscape on entry, restore on exit
+    // Orientation and system UI handling - save previous state on entry, restore on exit
     DisposableEffect(Unit) {
-        // Save the current orientation when player opens
-        previousOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        // Save the current state when player opens
+        activity?.let { act ->
+            previousOrientation = act.requestedOrientation
+            
+            // Save cutout mode
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
+            }
+            
+            // Save system UI state
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                // For Android 11+, check if system bars are visible
+                val insets = act.window.decorView.rootWindowInsets
+                previousSystemBarsVisible = insets?.isVisible(android.view.WindowInsets.Type.systemBars()) ?: true
+            } else {
+                // For older versions, save systemUiVisibility flags
+                @Suppress("DEPRECATION")
+                previousSystemUiVisibility = act.window.decorView.systemUiVisibility
+            }
+        }
         
         // Set landscape immediately when player opens
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
         onDispose {
             exoPlayer.release()
-            // Restore the previous orientation when player closes
-            activity?.requestedOrientation = previousOrientation
+            // Restore all previous state when player closes
+            activity?.let { act ->
+                // Restore orientation
+                act.requestedOrientation = previousOrientation
+                
+                // Restore cutout mode
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    act.window.attributes.layoutInDisplayCutoutMode = previousCutoutMode
+                }
+                
+                // Restore system UI state
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    act.window.insetsController?.let { controller ->
+                        if (previousSystemBarsVisible) {
+                            controller.show(android.view.WindowInsets.Type.systemBars())
+                        } else {
+                            controller.hide(android.view.WindowInsets.Type.systemBars())
+                        }
+                    }
+                } else {
+                    @Suppress("DEPRECATION")
+                    act.window.decorView.systemUiVisibility = previousSystemUiVisibility
+                }
+            }
         }
     }
 
