@@ -87,7 +87,6 @@ object CinelabBridge {
         return message.replace(urlPattern, "[URL_REDACTED]")
     }
 
-    @Suppress("DEPRECATION_ERROR")
     /**
      * Optimized home content loading with parallel requests and bounded concurrency.
      * Loads from all providers (not just 3) with max 5 concurrent requests.

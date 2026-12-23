@@ -439,4 +439,52 @@ object CinelabIcons {
             }
         }.build()
     }
+
+    val Error: ImageVector by lazy {
+        ImageVector.Builder(name = "Error", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+                curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+                curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+                curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f)
+                moveTo(13f, 17f); horizontalLineTo(11f); verticalLineTo(15f)
+                horizontalLineTo(13f); verticalLineTo(17f); close()
+                moveTo(13f, 13f); horizontalLineTo(11f); verticalLineTo(7f)
+                horizontalLineTo(13f); verticalLineTo(13f); close()
+            }
+        }.build()
+    }
+
+    val CheckCircle: ImageVector by lazy {
+        ImageVector.Builder(name = "CheckCircle", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f)
+                curveTo(2f, 17.52f, 6.48f, 22f, 12f, 22f)
+                curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f)
+                curveTo(22f, 6.48f, 17.52f, 2f, 12f, 2f)
+                moveTo(10f, 17f); lineTo(5f, 12f); lineTo(6.41f, 10.59f)
+                lineTo(10f, 14.17f); lineTo(17.59f, 6.59f)
+                lineTo(19f, 8f); close()
+            }
+        }.build()
+    }
+
+    val FullscreenExit: ImageVector by lazy {
+        ImageVector.Builder(name = "FullscreenExit", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(5f, 16f); horizontalLineTo(8f); verticalLineTo(19f)
+                horizontalLineTo(10f); verticalLineTo(14f); horizontalLineTo(5f)
+                close()
+                moveTo(8f, 5f); horizontalLineTo(5f); verticalLineTo(10f)
+                horizontalLineTo(10f); verticalLineTo(8f); horizontalLineTo(8f)
+                close()
+                moveTo(14f, 19f); horizontalLineTo(16f); verticalLineTo(16f)
+                horizontalLineTo(19f); verticalLineTo(14f); horizontalLineTo(14f)
+                close()
+                moveTo(16f, 8f); horizontalLineTo(19f); verticalLineTo(10f)
+                horizontalLineTo(14f); verticalLineTo(5f); horizontalLineTo(16f)
+                close()
+            }
+        }.build()
+    }
 }

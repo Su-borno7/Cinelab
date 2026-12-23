@@ -16,10 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import com.cinelab.ui.theme.CinelabIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -255,7 +253,7 @@ fun DesktopPlayerScreen(
         if (extractionError != null) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(Icons.Default.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
+                    Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
                     Text(text = extractionError!!, color = Color.White, fontSize = 16.sp)
                     Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
                         Text("Go Back")
@@ -299,7 +297,7 @@ fun DesktopPlayerScreen(
         if (hasError) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(Icons.Default.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
+                    Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
                     Text(text = errorMessage.ifEmpty { "Playback failed" }, color = Color.White, fontSize = 16.sp)
                     Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
                         Text("Go Back")
@@ -342,7 +340,7 @@ fun DesktopPlayerScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     IconButton(onClick = { if (isFullscreen) isFullscreen = false else onBack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(24.dp))
+                        Icon(CinelabIcons.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
 
                     Column(modifier = Modifier.weight(1f)) {
@@ -399,7 +397,7 @@ fun DesktopPlayerScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
                                             if (isSelected) {
-                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                                Icon(CinelabIcons.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(link.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -445,7 +443,7 @@ fun DesktopPlayerScreen(
                     ) {
                         IconButton(onClick = { if (isPlaying) exoPlayer.pause() else exoPlayer.play() }) {
                             Icon(
-                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                if (isPlaying) CinelabIcons.Pause else CinelabIcons.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = Color.White,
                                 modifier = Modifier.size(28.dp)
@@ -480,7 +478,7 @@ fun DesktopPlayerScreen(
                             exoPlayer.volume = if (isMuted) 0f else volume
                         }) {
                             Icon(
-                                if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                if (isMuted) CinelabIcons.VolumeOff else CinelabIcons.VolumeUp,
                                 contentDescription = "Mute",
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp)
@@ -510,7 +508,7 @@ fun DesktopPlayerScreen(
 
                         IconButton(onClick = { isFullscreen = !isFullscreen }) {
                             Icon(
-                                if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                if (isFullscreen) CinelabIcons.FullscreenExit else CinelabIcons.Fullscreen,
                                 contentDescription = "Fullscreen",
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp)
