@@ -38,6 +38,16 @@ object CinelabBridge {
     // ═══════════ Home ═══════════
 
     /**
+     * Outcome of loading content from a single provider.
+     */
+    private sealed class ProviderOutcome {
+        data class Success(val rows: List<HomeRow>, val heroes: List<HeroItem>) : ProviderOutcome()
+        object Empty : ProviderOutcome() // Provider succeeded but returned no content
+        object Timeout : ProviderOutcome()
+        data class Failure(val error: String) : ProviderOutcome()
+    }
+
+    /**
      * Result of home content loading with explicit success/failure states.
      */
     sealed class HomeLoadResult {
@@ -103,6 +113,9 @@ object CinelabBridge {
                 return@coroutineScope HomeLoadResult.Failure("No providers available")
             }
 
+            // Shared lock for progress counter synchronization
+            val progressLock = Any()
+            
             // Use semaphore for bounded concurrency (max 5 parallel requests)
             val semaphore = Semaphore(5)
             
@@ -110,20 +123,20 @@ object CinelabBridge {
             val deferredResults = providers.map { api ->
                 async {
                     semaphore.withPermit {
-                        val result = loadProviderHome(api)
+                        val outcome = loadProviderHome(api)
                         // Report progress as each provider completes
-                        synchronized(this) {
+                        synchronized(progressLock) {
                             completedCount++
                             onProgress?.invoke(completedCount, providers.size)
                         }
-                        result
+                        outcome
                     }
                 }
             }
             
             // Wait for all providers with overall timeout
             // On timeout, collect whatever has completed so far
-            val completed = mutableListOf<Pair<List<HomeRow>, List<HeroItem>>>()
+            val outcomes = mutableListOf<ProviderOutcome>()
             val timedOut = try {
                 withTimeoutOrNull(30_000L) {
                     deferredResults.awaitAll()
@@ -141,23 +154,26 @@ object CinelabBridge {
                 android.util.Log.w("CinelabBridge", "Overall timeout reached, collecting completed results")
                 // Collect whatever completed before timeout
                 deferredResults.forEach { deferred ->
-                    if (deferred.isCompleted) {
+                    if (deferred.isCompleted && !deferred.isCancelled) {
                         try {
-                            completed.add(deferred.getCompleted())
+                            outcomes.add(deferred.getCompleted())
                         } catch (e: CancellationException) {
-                            throw e
+                            // This is a child cancellation from timeout, not parent cancellation
+                            outcomes.add(ProviderOutcome.Timeout)
                         } catch (e: Exception) {
                             android.util.Log.w("CinelabBridge", "Completed deferred failed: ${sanitizeExceptionMessage(e.message)}")
+                            outcomes.add(ProviderOutcome.Failure(sanitizeExceptionMessage(e.message)))
                         }
                     } else {
                         deferred.cancel()
+                        outcomes.add(ProviderOutcome.Timeout)
                     }
                 }
             } else {
                 // All completed successfully - awaitAll returned the list
                 try {
                     val all = deferredResults.map { it.await() }
-                    completed.addAll(all)
+                    outcomes.addAll(all)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -166,33 +182,48 @@ object CinelabBridge {
                 }
             }
             
-            // Collect results
-            completed.forEach { (rows, heroes) ->
-                allRows.addAll(rows)
-                allHeroes.addAll(heroes)
+            // Aggregate outcomes
+            val successCount = outcomes.count { it is ProviderOutcome.Success }
+            val emptyCount = outcomes.count { it is ProviderOutcome.Empty }
+            val timeoutCount = outcomes.count { it is ProviderOutcome.Timeout }
+            val failureCount = outcomes.count { it is ProviderOutcome.Failure }
+            
+            outcomes.forEach { outcome ->
+                when (outcome) {
+                    is ProviderOutcome.Success -> {
+                        allRows.addAll(outcome.rows)
+                        allHeroes.addAll(outcome.heroes)
+                    }
+                    else -> { /* Empty, Timeout, Failure - don't add content */ }
+                }
             }
 
-            android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (from ${completed.size}/${providers.size} providers)")
+            val completedProviders = successCount + emptyCount
+            android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (success=$successCount, empty=$emptyCount, timeout=$timeoutCount, failure=$failureCount)")
 
-            // Return appropriate result type
+            // Return appropriate result type based on outcomes
             return@coroutineScope when {
                 allRows.isEmpty() && allHeroes.isEmpty() -> {
                     HomeLoadResult.Failure(error ?: "No content loaded from ${providers.size} providers")
                 }
-                completed.size < providers.size -> {
+                timeoutCount > 0 || failureCount > 0 -> {
                     HomeLoadResult.Partial(
                         rows = allRows.toList(),
                         heroes = allHeroes.take(10),
-                        completedProviders = completed.size,
+                        completedProviders = completedProviders,
                         totalProviders = providers.size,
-                        error = error
+                        error = error ?: buildString {
+                            if (timeoutCount > 0) append("$timeoutCount timed out")
+                            if (timeoutCount > 0 && failureCount > 0) append(", ")
+                            if (failureCount > 0) append("$failureCount failed")
+                        }
                     )
                 }
                 else -> {
                     HomeLoadResult.Success(
                         rows = allRows.toList(),
                         heroes = allHeroes.take(10),
-                        providerCount = completed.size
+                        providerCount = completedProviders
                     )
                 }
             }
@@ -218,10 +249,10 @@ object CinelabBridge {
     
     /**
      * Load home content from a single provider.
-     * Returns empty lists on failure (doesn't throw).
+     * Returns explicit outcome: Success, Empty, Timeout, or Failure.
      */
     @Suppress("DEPRECATION_ERROR")
-    private suspend fun loadProviderHome(api: MainAPI): Pair<List<HomeRow>, List<HeroItem>> {
+    private suspend fun loadProviderHome(api: MainAPI): ProviderOutcome {
         val rows = mutableListOf<HomeRow>()
         val heroes = mutableListOf<HeroItem>()
         
@@ -232,8 +263,13 @@ object CinelabBridge {
                 repo.getMainPage(1)
             }
 
+            if (homeResp == null) {
+                android.util.Log.w("CinelabBridge", "${api.name}: timeout")
+                return ProviderOutcome.Timeout
+            }
+
             if (homeResp is Resource.Success) {
-                val pages = homeResp.value ?: return Pair(emptyList(), emptyList())
+                val pages = homeResp.value ?: return ProviderOutcome.Empty
                 android.util.Log.d("CinelabBridge", "${api.name}: ${pages.size} pages")
 
                 for (page in pages) {
@@ -278,16 +314,22 @@ object CinelabBridge {
                         }
                     }
                 }
+                
+                return if (rows.isEmpty() && heroes.isEmpty()) {
+                    ProviderOutcome.Empty
+                } else {
+                    ProviderOutcome.Success(rows, heroes)
+                }
             } else {
                 android.util.Log.w("CinelabBridge", "${api.name}: failed response")
+                return ProviderOutcome.Failure("Failed response")
             }
         } catch (e: CancellationException) {
             throw e  // Propagate cancellation
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "${api.name} error: ${e.message}")
+            android.util.Log.w("CinelabBridge", "${api.name} error: ${sanitizeExceptionMessage(e.message)}")
+            return ProviderOutcome.Failure(sanitizeExceptionMessage(e.message))
         }
-        
-        return Pair(rows, heroes)
     }
 
     // ═══════════ Search ═══════════
@@ -320,11 +362,11 @@ object CinelabBridge {
                         }
                     }
                 } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${e.message ?: "Unknown error"}")
+                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${sanitizeExceptionMessage(e.message)}")
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Search failed: ${e.message ?: "Unknown error"}")
+            android.util.Log.w("CinelabBridge", "Search failed: ${sanitizeExceptionMessage(e.message)}")
         }
 
         return results
@@ -422,7 +464,7 @@ object CinelabBridge {
                 )
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Detail load failed: ${e.message ?: "Unknown error"}")
+            android.util.Log.w("CinelabBridge", "Detail load failed: ${sanitizeExceptionMessage(e.message)}")
         }
         return null
     }
