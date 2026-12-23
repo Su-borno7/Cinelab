@@ -174,6 +174,65 @@ fun DesktopPlayerScreen(
         android.util.Log.d("DesktopPlayer", "Found ${media3SubtitleTracks.size} Media3 subtitle tracks")
     }
 
+    // Function to rebuild source without subtitles (fallback for period mismatch)
+    fun rebuildSourceVideoOnly(seekPositionMs: Long, wasPlaying: Boolean) {
+        if (links.isEmpty()) {
+            hasError = true
+            errorMessage = "No sources available"
+            return
+        }
+        
+        val link = links.getOrNull(currentLinkIndex)
+        if (link == null) {
+            hasError = true
+            errorMessage = "Current source not available"
+            return
+        }
+        
+        android.util.Log.d("DesktopPlayer", "Rebuilding source without subtitles")
+        
+        try {
+            // Disable text tracks via trackSelector
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+                .build()
+            
+            // Build HTTP data source with headers and referer
+            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+                val allHeaders = mutableMapOf<String, String>()
+                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
+                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
+                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
+                setAllowCrossProtocolRedirects(true)
+            }
+            
+            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+            val mediaItem = MediaItem.fromUri(link.url)
+            val videoOnlySource = mediaSourceFactory.createMediaSource(mediaItem)
+            
+            exoPlayer.setMediaSource(videoOnlySource)
+            exoPlayer.prepare()
+            if (seekPositionMs > 0) {
+                exoPlayer.seekTo(seekPositionMs)
+            }
+            // Preserve play/pause state
+            exoPlayer.playWhenReady = wasPlaying
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            android.util.Log.e("DesktopPlayer", "Failed to rebuild video-only source: ${e.javaClass.simpleName}")
+            // Try next source on rebuild failure
+            if (currentLinkIndex < links.size - 1) {
+                android.util.Log.d("DesktopPlayer", "Rebuild failed, trying next source...")
+                hasTriedVideoOnlyFallback = false
+                currentLinkIndex++
+            } else {
+                hasError = true
+                errorMessage = "Failed to rebuild source"
+            }
+        }
+    }
+
     // Add listener once, not on every source change
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
@@ -191,20 +250,31 @@ fun DesktopPlayerScreen(
                 android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
                 
                 // Check if this is a period-count mismatch error from MergingMediaSource
-                val isPeriodMismatch = error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
-                                       error.message?.contains("period", ignoreCase = true) == true
+                // Walk the cause chain to find IllegalMergeException
+                var cause: Throwable? = error.cause
+                var isPeriodMismatch = false
+                while (cause != null) {
+                    if (cause is androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException) {
+                        if (cause.reason == androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException.REASON_PERIOD_COUNT_MISMATCH) {
+                            isPeriodMismatch = true
+                            break
+                        }
+                    }
+                    cause = cause.cause
+                }
                 
                 // If period mismatch and we have subtitles and haven't tried fallback yet, rebuild without subtitles
                 if (isPeriodMismatch && providerSubtitleTracks.isNotEmpty() && !hasTriedVideoOnlyFallback) {
                     android.util.Log.w("DesktopPlayer", "Period count mismatch detected, falling back to video-only")
                     hasTriedVideoOnlyFallback = true
-                    selectedTrackFormatId = null // Disable subtitles
+                    selectedTrackFormatId = null // Disable subtitles in UI
                     
-                    // Preserve current position
+                    // Preserve current position and play/pause state
                     val currentPositionMs = exoPlayer.currentPosition
+                    val wasPlaying = exoPlayer.isPlaying
                     
                     // Rebuild source without subtitles
-                    rebuildSourceVideoOnly(currentPositionMs)
+                    rebuildSourceVideoOnly(currentPositionMs, wasPlaying)
                     return
                 }
                 
@@ -234,42 +304,6 @@ fun DesktopPlayerScreen(
         }
     }
     
-    // Function to rebuild source without subtitles (fallback for period mismatch)
-    fun rebuildSourceVideoOnly(seekPositionMs: Long) {
-        if (links.isEmpty()) return
-        
-        val link = links.getOrNull(currentLinkIndex) ?: return
-        android.util.Log.d("DesktopPlayer", "Rebuilding source without subtitles")
-        
-        try {
-            // Build HTTP data source with headers and referer
-            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
-                val allHeaders = mutableMapOf<String, String>()
-                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
-                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
-                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
-                setAllowCrossProtocolRedirects(true)
-            }
-            
-            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
-            val mediaItem = MediaItem.fromUri(link.url)
-            val videoOnlySource = mediaSourceFactory.createMediaSource(mediaItem)
-            
-            exoPlayer.setMediaSource(videoOnlySource)
-            exoPlayer.prepare()
-            if (seekPositionMs > 0) {
-                exoPlayer.seekTo(seekPositionMs)
-            }
-            exoPlayer.playWhenReady = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            android.util.Log.e("DesktopPlayer", "Failed to rebuild video-only source: ${e.javaClass.simpleName}")
-            hasError = true
-            errorMessage = "Failed to rebuild source"
-        }
-    }
-    
     // Load video when link changes
     LaunchedEffect(currentLinkIndex, links) {
         if (links.isEmpty()) return@LaunchedEffect
@@ -281,6 +315,7 @@ fun DesktopPlayerScreen(
         providerSubtitleTracks = link.subtitles
         selectedTrackFormatId = null // Reset subtitle selection to "Off"
         media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
+        hasTriedVideoOnlyFallback = false // Reset fallback flag for new source
         
         // Disable subtitles by default on source change
         trackSelector.parameters = trackSelector.buildUponParameters()
