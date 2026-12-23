@@ -42,34 +42,28 @@ fun HomeScreen(navController: NavHostController) {
     var selectedTypeIndex by remember { mutableIntStateOf(0) }
 
     // Load content from bridge — wait for plugins to be initialized first,
-    // then auto-retry up to 3 times if empty.
+    // then load content from all providers in parallel.
     var loadKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(loadKey) {
         isLoading = true
         try {
-            // Wait for plugins to be initialized (up to 30 seconds)
-            kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            // Wait for plugins to be initialized (up to 60 seconds)
+            android.util.Log.d("HomeScreen", "Waiting for plugins to initialize...")
+            kotlinx.coroutines.withTimeoutOrNull(60_000L) {
                 com.cinelab.ui.CinelabActivity.pluginsInitialized.first { it }
             }
+            android.util.Log.d("HomeScreen", "Plugins initialized, loading home content...")
             
             val (rows, heroes) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                kotlinx.coroutines.withTimeoutOrNull(15_000L) { // 15 second timeout
-                    CinelabBridge.loadHomeContent(context)
-                } ?: Pair(emptyList(), emptyList())
+                CinelabBridge.loadHomeContent(context)
             }
+            android.util.Log.d("HomeScreen", "Loaded ${rows.size} rows, ${heroes.size} heroes")
             homeRows = rows
             heroItems = heroes
-            // Auto-retry: if nothing loaded and we haven't retried too many times
-            if (rows.isEmpty() && heroes.isEmpty() && loadKey < 3) {
-                kotlinx.coroutines.delay(2000L * (loadKey + 1))
-                loadKey++
-                return@LaunchedEffect  // Don't set isLoading = false yet
-            }
         } catch (e: Exception) {
             android.util.Log.w("HomeScreen", "Failed to load home: ${e.message}")
+            e.printStackTrace()
         } finally {
-            // Always set isLoading to false after max retries or success
-            if (loadKey >= 3 || homeRows.isNotEmpty() || heroItems.isNotEmpty()) {
                 isLoading = false
             }
         }

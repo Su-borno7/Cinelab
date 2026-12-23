@@ -32,8 +32,8 @@ object CinelabBridge {
 
     @Suppress("DEPRECATION_ERROR")
     suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
-        val rows = mutableListOf<HomeRow>()
-        val heroes = mutableListOf<HeroItem>()
+        val rows = java.util.Collections.synchronizedList(mutableListOf<HomeRow>())
+        val heroes = java.util.Collections.synchronizedList(mutableListOf<HeroItem>())
 
         try {
             android.util.Log.d("CinelabBridge", "=== Starting loadHomeContent ===")
@@ -44,71 +44,91 @@ object CinelabBridge {
             
             if (providers.isEmpty()) {
                 android.util.Log.w("CinelabBridge", "No providers with hasMainPage found!")
-                android.util.Log.d("CinelabBridge", "All providers: ${APIHolder.apis.map { "${it.name} (hasMainPage=${it.hasMainPage})" }}")
+                return Pair(emptyList(), emptyList())
             }
 
-            // Load providers sequentially (parallel loading had compilation issues)
-            for (api in providers) {
-                try {
-                    android.util.Log.d("CinelabBridge", "Loading main page for: ${api.name}")
-                    val repo = APIRepository(api)
-                    val homeResp = repo.getMainPage(1)
-                    android.util.Log.d("CinelabBridge", "Response for ${api.name}: ${homeResp::class.simpleName}")
-                    
-                    if (homeResp is Resource.Success) {
-                        val pages = homeResp.value
-                        android.util.Log.d("CinelabBridge", "Got ${pages.size} pages from ${api.name}")
+            // Load from first 10 providers in parallel for speed
+            val providersToLoad = providers.take(10)
+            android.util.Log.d("CinelabBridge", "Loading from ${providersToLoad.size} providers in parallel: ${providersToLoad.map { it.name }}")
+            
+            val deferredResults = providersToLoad.map { api ->
+                kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        android.util.Log.d("CinelabBridge", "Loading: ${api.name}")
+                        val repo = APIRepository(api)
+                        val homeResp = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                            repo.getMainPage(1)
+                        }
                         
-                        for (page in pages) {
-                            if (page == null) continue
-                            android.util.Log.d("CinelabBridge", "Page has ${page.items.size} sections")
+                        if (homeResp is Resource.Success) {
+                            val pages = homeResp.value
+                            android.util.Log.d("CinelabBridge", "${api.name}: got ${pages.size} pages")
                             
-                            for (section in page.items) {
-                                if (section == null) continue
-                                android.util.Log.d("CinelabBridge", "Section '${section.name}' has ${section.list.size} items")
-                                
-                                val items = section.list.map { sr ->
-                                    PosterItem(
-                                        id = "${api.name}_${sr.url}",
-                                        title = sr.name,
-                                        posterUrl = sr.posterUrl,
-                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                        subtitle = api.name,
-                                        providerName = api.name,
-                                        providerUrl = sr.url,
-                                    )
-                                }
-                                if (items.isNotEmpty()) {
-                                    rows.add(HomeRow(
-                                        title = section.name,
-                                        providerName = api.name,
-                                        items = items,
-                                    ))
-                                }
-                                // Collect hero items from first section
-                                if (heroes.size < 5) {
-                                    section.list.take(5).forEach { sr ->
-                                        heroes.add(HeroItem(
+                            val providerRows = mutableListOf<HomeRow>()
+                            val providerHeroes = mutableListOf<HeroItem>()
+                            
+                            for (page in pages) {
+                                if (page == null) continue
+                                for (section in page.items) {
+                                    if (section == null) continue
+                                    val items = section.list.map { sr ->
+                                        PosterItem(
+                                            id = "${api.name}_${sr.url}",
                                             title = sr.name,
-                                            backdropUrl = sr.posterUrl,
                                             posterUrl = sr.posterUrl,
-                                            plot = null,
-                                            year = null,
-                                            rating = null,
                                             typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                            subtitle = api.name,
                                             providerName = api.name,
                                             providerUrl = sr.url,
+                                        )
+                                    }
+                                    if (items.isNotEmpty()) {
+                                        providerRows.add(HomeRow(
+                                            title = section.name,
+                                            providerName = api.name,
+                                            items = items,
                                         ))
+                                    }
+                                    if (providerHeroes.size < 3) {
+                                        section.list.take(3).forEach { sr ->
+                                            providerHeroes.add(HeroItem(
+                                                title = sr.name,
+                                                backdropUrl = sr.posterUrl,
+                                                posterUrl = sr.posterUrl,
+                                                plot = null,
+                                                year = null,
+                                                rating = null,
+                                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                                providerName = api.name,
+                                                providerUrl = sr.url,
+                                            ))
+                                        }
                                     }
                                 }
                             }
+                            
+                            Pair(providerRows, providerHeroes)
+                        } else {
+                            android.util.Log.w("CinelabBridge", "${api.name}: non-success response")
+                            Pair(emptyList<HomeRow>(), emptyList<HeroItem>())
                         }
-                    } else {
-                        android.util.Log.w("CinelabBridge", "Provider ${api.name} returned non-success: $homeResp")
+                    } catch (e: Exception) {
+                        android.util.Log.w("CinelabBridge", "${api.name} failed: ${e.message}")
+                        Pair(emptyList<HomeRow>(), emptyList<HeroItem>())
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Provider ${api.name} failed: ${e.message}")
-                    e.printStackTrace()
+                }
+            }
+            
+            // Wait for all parallel loads to complete (max 30 seconds)
+            val allResults = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                kotlinx.coroutines.awaitAll(*deferredResults.toTypedArray())
+            } ?: emptyList()
+            
+            // Collect results
+            for ((providerRows, providerHeroes) in allResults) {
+                rows.addAll(providerRows)
+                if (heroes.size < 5) {
+                    heroes.addAll(providerHeroes.take(5 - heroes.size))
                 }
             }
             
