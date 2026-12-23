@@ -52,16 +52,36 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Data class to hold Media3 track information for subtitle selection.
+ * Holds Media3 track information for subtitle selection.
+ * Uses reference equality for mediaTrackGroup to detect group recreation.
+ * Not a data class — equals/hashCode use identity for the group reference
+ * so Compose recomposes when groups are recreated even if structurally equal.
  */
-data class TrackInfo(
+class TrackInfo(
     val mediaTrackGroup: androidx.media3.common.TrackGroup, // Store actual group reference
     val trackIndex: Int,
     val language: String?,
     val label: String?,
     val formatId: String?, // Stable identifier for the track
     val isSelected: Boolean // Current selection state from Media3
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is TrackInfo) return false
+        // Use reference equality for mediaTrackGroup to detect recreation
+        return mediaTrackGroup === other.mediaTrackGroup &&
+               trackIndex == other.trackIndex &&
+               isSelected == other.isSelected
+    }
+
+    override fun hashCode(): Int {
+        // Use identity hashcode for mediaTrackGroup
+        var result = System.identityHashCode(mediaTrackGroup)
+        result = 31 * result + trackIndex
+        result = 31 * result + isSelected.hashCode()
+        return result
+    }
+}
 
 /**
  * Desktop-style player for Cinelab Android.
