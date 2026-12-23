@@ -58,8 +58,20 @@ fun CinelabNavShell(
 ) {
     val navController = rememberNavController()
     val colors = LocalCinelabColors.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
+
+    // Check window state restoration on navigation changes
+    // This handles cases where player exits to Detail or other screens
+    // and the controller becomes available after navigation
+    LaunchedEffect(currentDestination) {
+        val activity = context as? android.app.Activity
+        activity?.let { act ->
+            val route = currentDestination?.route
+            com.cinelab.ui.player.WindowStateManager.checkAndRestore(act, route)
+        }
+    }
 
     // Determine if we should show the bottom bar (hide on detail/player screens)
     val showBottomBar = CinelabDestination.bottomNavItems.any { dest ->

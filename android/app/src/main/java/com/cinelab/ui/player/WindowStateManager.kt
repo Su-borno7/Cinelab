@@ -36,16 +36,32 @@ object WindowStateManager {
         private set
     
     /**
+     * App-owned default window state for when no snapshot exists.
+     * This is a safe baseline that shows all system bars with default behavior.
+     */
+    private val defaultWindowState = WindowState(
+        cutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+        } else null,
+        statusBarVisible = true,
+        navBarVisible = true,
+        captionBarVisible = true,
+        systemBarsBehavior = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController.BEHAVIOR_DEFAULT
+        } else null
+    )
+
+    /**
      * Save Home screen's intended window state.
      * Call this when Home becomes active/visible.
      * 
-     * Important: If restoration is pending, this preserves the existing snapshot
-     * to avoid overwriting it with potentially altered state.
+     * Important: Never capture while restoration is pending, even if no snapshot exists.
+     * This prevents capturing altered state (e.g., hidden bars from player) as the baseline.
      */
     fun saveHomeWindowState(activity: Activity) {
-        // Don't overwrite existing snapshot while restoration is pending
-        // This prevents capturing altered state (e.g., hidden bars) as the baseline
-        if (restorationNeeded && homeWindowState != null) {
+        // Never capture while restoration is pending
+        // This prevents capturing altered state as the baseline
+        if (restorationNeeded) {
             return
         }
         
@@ -79,18 +95,14 @@ object WindowStateManager {
     
     /**
      * Attempt to restore Home's window state.
-     * Call this when exiting the player.
+     * Call this when exiting the player or on navigation changes.
      * Returns true if restoration succeeded, false if it should be retried later.
+     * 
+     * If no snapshot exists, applies the app-owned default state.
      */
     fun restoreWindowState(activity: Activity): Boolean {
-        val state = homeWindowState
-        
-        // If no snapshot exists, we can't restore - mark as needing retry
-        // This can happen if initial capture lacked insets or controller
-        if (state == null) {
-            restorationNeeded = true
-            return false
-        }
+        // Use captured snapshot or fall back to app-owned default
+        val state = homeWindowState ?: defaultWindowState
         
         var success = true
         
@@ -151,10 +163,18 @@ object WindowStateManager {
     
     /**
      * Check if restoration is needed and perform it.
-     * Call this when Home becomes visible.
+     * Call this when Home becomes visible or on navigation changes.
+     * 
+     * @param currentRoute The current navigation route (optional).
+     *                     If provided and matches player route, skips restoration
+     *                     to avoid interfering with player's own window management.
      */
-    fun checkAndRestore(activity: Activity): Boolean {
+    fun checkAndRestore(activity: Activity, currentRoute: String? = null): Boolean {
         if (restorationNeeded) {
+            // Don't restore if player is active (it manages its own window state)
+            if (currentRoute?.contains("player", ignoreCase = true) == true) {
+                return false // Keep pending, don't interfere with player
+            }
             return restoreWindowState(activity)
         }
         return true
