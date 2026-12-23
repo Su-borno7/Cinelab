@@ -690,9 +690,6 @@ fun DesktopPlayerScreen(
         onDispose {
             exoPlayer.release()
             // Restore all previous state when player closes
-            // Limitation: If insetsController is unavailable on exit, bar visibility
-            // and behavior cannot be restored. Home screen should implement its own
-            // window state management in onResume/onWindowFocusChanged as a fallback.
             activity?.let { act ->
                 // Restore orientation
                 act.requestedOrientation = previousOrientation
@@ -706,7 +703,9 @@ fun DesktopPlayerScreen(
                 
                 // Restore system UI state (requires controller availability)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    act.window.insetsController?.let { controller ->
+                    val controller = act.window.insetsController
+                    
+                    if (controller != null) {
                         // Restore systemBarsBehavior only if captured
                         previousSystemBarsBehavior?.let { behavior ->
                             controller.systemBarsBehavior = behavior
@@ -738,6 +737,10 @@ fun DesktopPlayerScreen(
                                 controller.hide(android.view.WindowInsets.Type.captionBar())
                             }
                         }
+                    } else {
+                        // Controller unavailable on exit - use WindowStateManager fallback
+                        // Home screen will check and restore when it becomes visible
+                        WindowStateManager.restoreWindowState(act)
                     }
                 } else {
                     @Suppress("DEPRECATION")

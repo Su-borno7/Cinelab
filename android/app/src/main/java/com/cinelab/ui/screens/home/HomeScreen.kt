@@ -64,6 +64,22 @@ fun HomeScreen(navController: NavHostController) {
         viewModel.loadHomeContent(context)
     }
 
+    // Save Home's window state when it becomes active, and check for restoration
+    // This provides a fallback when the player cannot restore window state on exit
+    // (e.g., when insetsController is unavailable)
+    DisposableEffect(Unit) {
+        val activity = context as? android.app.Activity
+        activity?.let { act ->
+            // Save Home's intended window state
+            com.cinelab.ui.player.WindowStateManager.saveHomeWindowState(act)
+            
+            // Check if restoration is needed (player couldn't restore on exit)
+            com.cinelab.ui.player.WindowStateManager.checkAndRestore(act)
+        }
+        
+        onDispose { }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
