@@ -80,11 +80,24 @@ class HomeViewModel : ViewModel() {
                 
                 android.util.Log.d("HomeViewModel", "Loaded ${rows.size} rows, ${heroes.size} heroes")
                 
-                // Update cache
-                cachedData = Pair(rows, heroes)
-                cacheTimestamp = System.currentTimeMillis()
-                
-                _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                // Check if load returned empty results (possible silent failure)
+                // If we have cached data and new data is empty, keep cached data
+                if (rows.isEmpty() && heroes.isEmpty() && cachedData != null) {
+                    android.util.Log.w("HomeViewModel", "Empty results, keeping cached data")
+                    val (cachedRows, cachedHeroes) = cachedData!!
+                    _homeState.value = HomeState.Success(
+                        cachedRows, 
+                        cachedHeroes, 
+                        isRefreshing = false, 
+                        error = "Failed to refresh, showing cached content"
+                    )
+                } else {
+                    // Update cache with new data
+                    cachedData = Pair(rows, heroes)
+                    cacheTimestamp = System.currentTimeMillis()
+                    
+                    _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                }
             } catch (e: Exception) {
                 android.util.Log.e("HomeViewModel", "Failed to load home content", e)
                 
@@ -108,14 +121,20 @@ class HomeViewModel : ViewModel() {
                     CinelabBridge.loadHomeContentOptimized(context)
                 }
                 
-                // Update cache
-                cachedData = Pair(rows, heroes)
-                cacheTimestamp = System.currentTimeMillis()
-                
-                // Update state if still showing old data
-                val currentState = _homeState.value
-                if (currentState is HomeState.Success && !currentState.isRefreshing) {
-                    _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                // Don't replace good cached data with empty results
+                if (rows.isEmpty() && heroes.isEmpty() && cachedData != null) {
+                    android.util.Log.w("HomeViewModel", "Background refresh returned empty, keeping cache")
+                    // Keep existing cache, don't update
+                } else {
+                    // Update cache
+                    cachedData = Pair(rows, heroes)
+                    cacheTimestamp = System.currentTimeMillis()
+                    
+                    // Update state if still showing old data
+                    val currentState = _homeState.value
+                    if (currentState is HomeState.Success && !currentState.isRefreshing) {
+                        _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                    }
                 }
             } catch (e: Exception) {
                 android.util.Log.w("HomeViewModel", "Background refresh failed", e)

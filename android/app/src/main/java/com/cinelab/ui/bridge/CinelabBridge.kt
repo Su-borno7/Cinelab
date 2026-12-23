@@ -22,6 +22,13 @@ import com.cinelab.ui.screens.detail.ActorData as DetailActorData
 import com.cinelab.ui.screens.detail.DetailData
 import com.cinelab.ui.screens.detail.EpisodeData
 import com.cinelab.ui.screens.detail.SeasonData
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Bridge between the new Compose UI and the existing CloudStream3 backend.
@@ -51,7 +58,7 @@ object CinelabBridge {
             }
 
             // Use semaphore for bounded concurrency (max 5 parallel requests)
-            val semaphore = kotlinx.coroutines.sync.Semaphore(5)
+            val semaphore = Semaphore(5)
             
             // Load from all providers in parallel with bounded concurrency
             val deferredResults = providers.map { api ->
@@ -66,9 +73,11 @@ object CinelabBridge {
             // On timeout, collect whatever has completed so far
             val completed = mutableListOf<Pair<List<HomeRow>, List<HeroItem>>>()
             val timedOut = try {
-                kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                withTimeoutOrNull(30_000L) {
                     deferredResults.awaitAll()
                 } == null
+            } catch (e: CancellationException) {
+                throw e  // Propagate cancellation
             } catch (e: Exception) {
                 android.util.Log.w("CinelabBridge", "awaitAll failed: ${e.message}")
                 true
@@ -81,6 +90,8 @@ object CinelabBridge {
                     if (deferred.isCompleted) {
                         try {
                             completed.add(deferred.getCompleted())
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             android.util.Log.w("CinelabBridge", "Completed deferred failed: ${e.message}")
                         }
@@ -93,6 +104,8 @@ object CinelabBridge {
                 try {
                     val all = deferredResults.map { it.await() }
                     completed.addAll(all)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     android.util.Log.w("CinelabBridge", "Collecting results failed: ${e.message}")
                 }
@@ -105,6 +118,8 @@ object CinelabBridge {
             }
 
             android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (from ${completed.size}/${providers.size} providers)")
+        } catch (e: CancellationException) {
+            throw e  // Propagate cancellation
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "loadHomeContentOptimized failed: ${e.message}")
         }
@@ -124,7 +139,7 @@ object CinelabBridge {
         try {
             android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
             val repo = APIRepository(api)
-            val homeResp = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+            val homeResp = withTimeoutOrNull(10_000L) {
                 repo.getMainPage(1)
             }
 
@@ -177,6 +192,8 @@ object CinelabBridge {
             } else {
                 android.util.Log.w("CinelabBridge", "${api.name}: failed response")
             }
+        } catch (e: CancellationException) {
+            throw e  // Propagate cancellation
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "${api.name} error: ${e.message}")
         }
@@ -398,7 +415,7 @@ object CinelabBridge {
                 else -> return null
             }
             
-            android.util.Log.d("CinelabBridge", "Calling loadLinks with dataUrl: $dataUrl")
+            android.util.Log.d("CinelabBridge", "Calling loadLinks with dataUrl: [REDACTED]")
             
             repo.loadLinks(
                 dataUrl,

@@ -147,7 +147,7 @@ fun DesktopPlayerScreen(
         if (links.isEmpty()) return@LaunchedEffect
         
         val link = links[currentLinkIndex]
-        android.util.Log.d("DesktopPlayer", "Playing: ${link.name} url=${link.url.take(100)}...")
+        android.util.Log.d("DesktopPlayer", "Playing: ${link.name} (url redacted)")
         
         hasError = false
         isLoading = true
