@@ -76,16 +76,26 @@ fun CinelabNavShell(
     // Retry restoration while pending and not on player screen
     // This handles cases where controller becomes available after navigation
     // but no further navigation/resume/focus events occur
-    LaunchedEffect(Unit) {
+    // Only runs when restoration is actually needed, not continuously
+    LaunchedEffect(com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
+        if (!com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
+            return@LaunchedEffect // Exit early if nothing is pending
+        }
+        
         val activity = context as? android.app.Activity
         activity?.let { act ->
-            while (true) {
+            while (com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
                 kotlinx.coroutines.delay(500) // Check every 500ms
                 
-                // Only retry if restoration is needed and player is not active
-                if (com.cinelab.ui.player.WindowStateManager.restorationNeeded &&
-                    !com.cinelab.ui.player.WindowStateManager.isPlayerActive()) {
-                    com.cinelab.ui.player.WindowStateManager.checkAndRestore(act)
+                // Only retry if player is not active
+                if (!com.cinelab.ui.player.WindowStateManager.isPlayerActive()) {
+                    val route = currentDestination?.route
+                    com.cinelab.ui.player.WindowStateManager.checkAndRestore(act, route)
+                    
+                    // Exit loop if restoration succeeded
+                    if (!com.cinelab.ui.player.WindowStateManager.restorationNeeded) {
+                        break
+                    }
                 }
             }
         }

@@ -742,6 +742,10 @@ fun DesktopPlayerScreen(
                                 controller.hide(android.view.WindowInsets.Type.captionBar())
                             }
                         }
+                        
+                        // Clear pending restoration to prevent fallback recovery from
+                        // applying a stale Home snapshot after successful direct cleanup
+                        WindowStateManager.clearPendingRestoration()
                     } else {
                         // Controller unavailable on exit - use WindowStateManager fallback
                         // Home screen will check and restore when it becomes visible

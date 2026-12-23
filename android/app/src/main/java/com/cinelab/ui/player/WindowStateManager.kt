@@ -124,6 +124,9 @@ object WindowStateManager {
      * Returns true if restoration succeeded, false if it should be retried later.
      * 
      * If no snapshot exists, applies the app-owned default state.
+     * 
+     * On success, clears the pending restoration flag to prevent later retries
+     * from applying stale snapshots.
      */
     fun restoreWindowState(activity: Activity): Boolean {
         // Use captured snapshot or fall back to app-owned default
@@ -180,6 +183,7 @@ object WindowStateManager {
         }
         
         if (success) {
+            // Clear pending flag to prevent later retries from applying stale snapshots
             restorationNeeded = false
         }
         
@@ -187,21 +191,43 @@ object WindowStateManager {
     }
     
     /**
+     * Clear pending restoration state.
+     * Call this when the player successfully restores on direct exit,
+     * to prevent fallback recovery from applying a stale Home snapshot.
+     */
+    fun clearPendingRestoration() {
+        restorationNeeded = false
+    }
+    
+    /**
      * Check if restoration is needed and perform it.
      * Call this when Home becomes visible or on navigation changes.
      * 
-     * This method internally checks if the player is active and skips
-     * restoration to avoid interfering with player's own window management.
+     * This method uses two guards to avoid interfering with the player:
+     * 1. playerActive flag (set by player lifecycle)
+     * 2. currentRoute parameter (destination-based guard)
      * 
-     * @param currentRoute Deprecated parameter, kept for compatibility.
-     *                     Player protection is now handled internally.
+     * Both guards are needed because playerActive is only set after the
+     * player's DisposableEffect runs, creating a window during navigation
+     * where the route guard is necessary.
+     * 
+     * @param currentRoute The current navigation route (optional).
+     *                     Used as a destination-based guard during the
+     *                     window before playerActive is set.
      */
     fun checkAndRestore(activity: Activity, currentRoute: String? = null): Boolean {
         if (restorationNeeded) {
-            // Don't restore if player is active (it manages its own window state)
+            // Guard 1: Don't restore if player lifecycle flag is set
             if (playerActive) {
                 return false // Keep pending, don't interfere with player
             }
+            
+            // Guard 2: Don't restore if navigating to player route
+            // This covers the window before playerActive is set
+            if (currentRoute?.contains("player", ignoreCase = true) == true) {
+                return false // Keep pending, player is about to become active
+            }
+            
             return restoreWindowState(activity)
         }
         return true
