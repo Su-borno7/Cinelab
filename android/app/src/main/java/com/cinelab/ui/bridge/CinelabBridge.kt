@@ -32,66 +32,57 @@ object CinelabBridge {
 
     @Suppress("DEPRECATION_ERROR")
     suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
-        val rows = java.util.Collections.synchronizedList(mutableListOf<HomeRow>())
-        val heroes = java.util.Collections.synchronizedList(mutableListOf<HeroItem>())
+        val rows = mutableListOf<HomeRow>()
+        val heroes = mutableListOf<HeroItem>()
 
         try {
-            android.util.Log.d("CinelabBridge", "=== Starting loadHomeContent ===")
-            android.util.Log.d("CinelabBridge", "Total apis: ${APIHolder.apis.size}, allProviders: ${APIHolder.allProviders.size}")
-            
             val providers = APIHolder.apis.filter { it.hasMainPage }
-            android.util.Log.d("CinelabBridge", "Providers with hasMainPage: ${providers.size}")
-            
+            android.util.Log.d("CinelabBridge", "loadHomeContent: ${providers.size} providers available")
+
             if (providers.isEmpty()) {
-                android.util.Log.w("CinelabBridge", "No providers with hasMainPage found!")
+                android.util.Log.w("CinelabBridge", "No providers with hasMainPage!")
                 return Pair(emptyList(), emptyList())
             }
 
-            // Load from first 10 providers in parallel for speed
-            val providersToLoad = providers.take(10)
-            android.util.Log.d("CinelabBridge", "Loading from ${providersToLoad.size} providers in parallel: ${providersToLoad.map { it.name }}")
-            
-            val deferredResults = providersToLoad.map { api ->
-                kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        android.util.Log.d("CinelabBridge", "Loading: ${api.name}")
-                        val repo = APIRepository(api)
-                        val homeResp = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
-                            repo.getMainPage(1)
-                        }
-                        
-                        if (homeResp is Resource.Success) {
-                            val pages = homeResp.value
-                            android.util.Log.d("CinelabBridge", "${api.name}: got ${pages.size} pages")
-                            
-                            val providerRows = mutableListOf<HomeRow>()
-                            val providerHeroes = mutableListOf<HeroItem>()
-                            
-                            for (page in pages) {
-                                if (page == null) continue
-                                for (section in page.items) {
-                                    if (section == null) continue
-                                    val items = section.list.map { sr ->
-                                        PosterItem(
-                                            id = "${api.name}_${sr.url}",
-                                            title = sr.name,
-                                            posterUrl = sr.posterUrl,
-                                            typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                            subtitle = api.name,
-                                            providerName = api.name,
-                                            providerUrl = sr.url,
-                                        )
-                                    }
-                                    if (items.isNotEmpty()) {
-                                        providerRows.add(HomeRow(
-                                            title = section.name,
-                                            providerName = api.name,
-                                            items = items,
-                                        ))
-                                    }
-                                    if (providerHeroes.size < 3) {
-                                        section.list.take(3).forEach { sr ->
-                                            providerHeroes.add(HeroItem(
+            // Load from first 5 providers only — keep it fast and simple
+            for (api in providers.take(5)) {
+                try {
+                    android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
+                    val repo = APIRepository(api)
+                    val homeResp = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                        repo.getMainPage(1)
+                    }
+
+                    if (homeResp is Resource.Success) {
+                        val pages = homeResp.value ?: continue
+                        android.util.Log.d("CinelabBridge", "${api.name}: ${pages.size} pages")
+
+                        for (page in pages) {
+                            if (page == null) continue
+                            for (section in page.items) {
+                                if (section == null) continue
+                                val items = section.list.mapNotNull { sr ->
+                                    if (sr == null) null else PosterItem(
+                                        id = "${api.name}_${sr.url}",
+                                        title = sr.name,
+                                        posterUrl = sr.posterUrl,
+                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                        subtitle = api.name,
+                                        providerName = api.name,
+                                        providerUrl = sr.url,
+                                    )
+                                }
+                                if (items.isNotEmpty()) {
+                                    rows.add(HomeRow(
+                                        title = section.name,
+                                        providerName = api.name,
+                                        items = items,
+                                    ))
+                                }
+                                if (heroes.size < 5) {
+                                    section.list.take(5 - heroes.size).forEach { sr ->
+                                        if (sr != null) {
+                                            heroes.add(HeroItem(
                                                 title = sr.name,
                                                 backdropUrl = sr.posterUrl,
                                                 posterUrl = sr.posterUrl,
@@ -106,37 +97,18 @@ object CinelabBridge {
                                     }
                                 }
                             }
-                            
-                            Pair(providerRows, providerHeroes)
-                        } else {
-                            android.util.Log.w("CinelabBridge", "${api.name}: non-success response")
-                            Pair(emptyList<HomeRow>(), emptyList<HeroItem>())
                         }
-                    } catch (e: Exception) {
-                        android.util.Log.w("CinelabBridge", "${api.name} failed: ${e.message}")
-                        Pair(emptyList<HomeRow>(), emptyList<HeroItem>())
+                    } else {
+                        android.util.Log.w("CinelabBridge", "${api.name}: failed response")
                     }
+                } catch (e: Exception) {
+                    android.util.Log.w("CinelabBridge", "${api.name} error: ${e.message}")
                 }
             }
-            
-            // Wait for all parallel loads to complete (max 30 seconds)
-            val allResults = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                kotlinx.coroutines.awaitAll(*deferredResults.toTypedArray())
-            } ?: emptyList()
-            
-            // Collect results
-            for ((providerRows, providerHeroes) in allResults) {
-                rows.addAll(providerRows)
-                if (heroes.size < 5) {
-                    heroes.addAll(providerHeroes.take(5 - heroes.size))
-                }
-            }
-            
-            android.util.Log.d("CinelabBridge", "Final result: ${rows.size} rows, ${heroes.size} heroes")
-            android.util.Log.d("CinelabBridge", "=== loadHomeContent complete ===")
+
+            android.util.Log.d("CinelabBridge", "Result: ${rows.size} rows, ${heroes.size} heroes")
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Home load failed: ${e.message ?: "Unknown error"}")
-            e.printStackTrace()
+            android.util.Log.w("CinelabBridge", "loadHomeContent failed: ${e.message}")
         }
 
         return Pair(rows, heroes)
