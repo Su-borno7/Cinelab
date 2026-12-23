@@ -572,7 +572,7 @@ object CinelabBridge {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.e("CinelabBridge", "Failed to extract episode links: ${e.message}")
+            android.util.Log.e("CinelabBridge", "Episode extraction failed: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -659,7 +659,7 @@ object CinelabBridge {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            android.util.Log.e("CinelabBridge", "Failed to extract links: ${e.message}", e)
+            android.util.Log.e("CinelabBridge", "Link extraction failed: ${e.javaClass.simpleName}")
             null
         }
     }
