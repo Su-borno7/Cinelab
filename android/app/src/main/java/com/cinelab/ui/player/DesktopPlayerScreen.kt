@@ -259,7 +259,7 @@ fun DesktopPlayerScreen(
                     val path = uri.path?.lowercase() ?: ""
                     
                     // Detect MIME type from path extension (not query parameters)
-                    // For extensionless URLs, default to VTT (most common web format)
+                    // Skip subtitles with unknown formats to avoid playback issues
                     val mimeType = when {
                         path.endsWith(".vtt") -> "text/vtt"
                         path.endsWith(".srt") -> "application/x-subrip"
@@ -268,8 +268,8 @@ fun DesktopPlayerScreen(
                         path.endsWith(".ttml") -> "application/ttml+xml"
                         path.endsWith(".xml") -> "application/ttml+xml"
                         else -> {
-                            android.util.Log.d("DesktopPlayer", "No extension for ${subtitle.language}, defaulting to VTT")
-                            "text/vtt" // Default to VTT for extensionless URLs
+                            android.util.Log.w("DesktopPlayer", "Unknown subtitle format for ${subtitle.language}, skipping")
+                            return@mapNotNull null // Skip unknown formats
                         }
                     }
                     
@@ -297,10 +297,16 @@ fun DesktopPlayerScreen(
             android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
             
             // Merge video and subtitle sources using varargs
+            // If merging fails (e.g., period count mismatch), fall back to video-only
             val mergedSource = if (subtitleMediaSources.isNotEmpty()) {
-                MergingMediaSource(
-                    *(listOf(videoMediaSource) + subtitleMediaSources).toTypedArray()
-                )
+                try {
+                    MergingMediaSource(
+                        *(listOf(videoMediaSource) + subtitleMediaSources).toTypedArray()
+                    )
+                } catch (e: Exception) {
+                    android.util.Log.w("DesktopPlayer", "Failed to merge subtitle sources, using video-only: ${e.javaClass.simpleName}")
+                    videoMediaSource
+                }
             } else {
                 videoMediaSource
             }
