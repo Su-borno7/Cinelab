@@ -24,6 +24,10 @@ import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
 import com.cinelab.ui.navigation.CinelabDestination
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.Dispatchers
@@ -80,7 +84,21 @@ fun HomeScreen(navController: NavHostController) {
                 HeroBanner(
                     items = heroItems,
                     onPlay = { item ->
-                        CinelabBridge.playTitle(context, item.providerName ?: "", item.providerUrl ?: "")
+                        scope.launch(Dispatchers.IO) {
+                            val videoUrl = CinelabBridge.extractVideoUrl(
+                                item.providerName ?: "",
+                                item.providerUrl ?: ""
+                            )
+                            if (videoUrl != null) {
+                                withContext(Dispatchers.Main) {
+                                    navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
+                                }
+                            } else {
+                                withContext(Dispatchers.Main) {
+                                    CinelabBridge.playTitle(context, item.providerName ?: "", item.providerUrl ?: "")
+                                }
+                            }
+                        }
                     },
                     onInfo = { item ->
                         navController.navigate(

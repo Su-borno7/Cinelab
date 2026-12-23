@@ -103,6 +103,25 @@ sealed class CinelabDestination(
             String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
     }
 
+    data object Player : CinelabDestination(
+        route = "player/{videoUrl}",
+        label = "Player",
+        filledIcon = CinelabIcons.Home,
+        outlinedIcon = CinelabIcons.HomeOutlined,
+        showInBottomNav = false,
+    ) {
+        fun createRoute(videoUrl: String): String {
+            val urlEncoded = Base64.encodeToString(
+                videoUrl.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            return "player/$urlEncoded"
+        }
+
+        fun decodeUrl(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+    }
+
     companion object {
         val bottomNavItems = listOf(Home, Search, Library, Downloads)
         val allTopLevel = listOf(Home, Explore, Search, Library, Downloads, Extensions, Settings)

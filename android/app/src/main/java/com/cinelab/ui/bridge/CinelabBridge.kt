@@ -44,12 +44,12 @@ object CinelabBridge {
                 return Pair(emptyList(), emptyList())
             }
 
-            // Load from first 5 providers only — keep it fast and simple
-            for (api in providers.take(5)) {
+            // Load from first 3 providers only — fast startup
+            for (api in providers.take(3)) {
                 try {
                     android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
                     val repo = APIRepository(api)
-                    val homeResp = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    val homeResp = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
                         repo.getMainPage(1)
                     }
 
@@ -263,7 +263,67 @@ object CinelabBridge {
         context.startActivity(intent)
     }
 
+    /**
+     * Extract a video URL from a provider for the given title.
+     * Uses the provider's loadLinks to get streaming URLs.
+     */
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun extractVideoUrl(
+        providerName: String,
+        providerUrl: String,
+    ): String? {
+        return try {
+            val api = APIHolder.apis.firstOrNull { it.name == providerName }
+                ?: return null.also { android.util.Log.w("CinelabBridge", "Provider not found: $providerName") }
+            
+            val repo = APIRepository(api)
+            val resp = repo.load(providerUrl)
+            if (resp !is Resource.Success) return null
 
+            val lr = resp.value
+            val links = mutableListOf<com.lagradost.cloudstream3.utils.ExtractorLink>()
+            
+            // Load links based on response type
+            when (lr) {
+                is com.lagradost.cloudstream3.MovieLoadResponse -> {
+                    repo.loadLinks(
+                        lr.url,
+                        isCasting = false,
+                        subtitleCallback = {},
+                        callback = { link -> links.add(link) }
+                    )
+                }
+                is TvSeriesLoadResponse -> {
+                    // Get first episode
+                    lr.episodes.firstOrNull()?.let { ep ->
+                        repo.loadLinks(
+                            ep.data,
+                            isCasting = false,
+                            subtitleCallback = {},
+                            callback = { link -> links.add(link) }
+                        )
+                    }
+                }
+                is AnimeLoadResponse -> {
+                    // Get first episode
+                    lr.episodes.values.firstOrNull()?.firstOrNull()?.let { ep ->
+                        repo.loadLinks(
+                            ep.data,
+                            isCasting = false,
+                            subtitleCallback = {},
+                            callback = { link -> links.add(link) }
+                        )
+                    }
+                }
+            }
+            
+            android.util.Log.d("CinelabBridge", "Extracted ${links.size} video links for $providerName")
+            links.firstOrNull()?.url
+        } catch (e: Exception) {
+            android.util.Log.e("CinelabBridge", "Failed to extract video URL: ${e.message}")
+            null
+        }
+    }
 
     // ═══════════ Library ═══════════
 

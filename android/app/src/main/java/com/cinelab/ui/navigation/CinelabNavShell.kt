@@ -39,6 +39,7 @@ import com.cinelab.ui.screens.extensions.ExtensionsScreen
 import com.cinelab.ui.screens.settings.SettingsScreen
 import com.cinelab.ui.screens.explore.ExploreScreen
 import com.cinelab.ui.screens.detail.DetailScreen
+import com.cinelab.ui.screens.player.PlayerScreen
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -64,8 +65,9 @@ fun CinelabNavShell(
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
     }
 
-    // Determine if we should show the top bar
-    val showTopBar = currentDestination?.route != CinelabDestination.Detail.route
+    // Determine if we should show the top bar (hide on detail and player screens)
+    val showTopBar = currentDestination?.route != CinelabDestination.Detail.route &&
+                     currentDestination?.route != CinelabDestination.Player.route
 
     Scaffold(
         topBar = {
@@ -108,6 +110,13 @@ fun CinelabNavShell(
                     navController = navController,
                     providerName = try { CinelabDestination.Detail.decodeName(nameArg) } catch (_: Exception) { nameArg },
                     providerUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                )
+            }
+            composable(CinelabDestination.Player.route) { backStack ->
+                val urlArg = backStack.arguments?.getString("videoUrl") ?: ""
+                PlayerScreen(
+                    videoUrl = try { CinelabDestination.Player.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                    onBack = { navController.popBackStack() }
                 )
             }
         }

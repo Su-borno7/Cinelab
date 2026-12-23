@@ -33,6 +33,9 @@ import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Detail screen matching the desktop's #screen-detail — "dossier" layout:
@@ -52,6 +55,7 @@ fun DetailScreen(
 ) {
     val context = LocalContext.current
     val colors = LocalCinelabColors.current
+    val scope = rememberCoroutineScope()
 
     val detailState = remember { mutableStateOf<DetailData?>(null) }
     val isLoading = remember { mutableStateOf(true) }
@@ -95,7 +99,21 @@ fun DetailScreen(
                 plot = detailState.value?.plot,
                 tags = detailState.value?.tags ?: emptyList(),
                 onBack = { navController.popBackStack() },
-                onPlay = { CinelabBridge.playTitle(context, providerName, providerUrl) },
+                onPlay = {
+                    scope.launch(Dispatchers.IO) {
+                        val videoUrl = CinelabBridge.extractVideoUrl(providerName, providerUrl)
+                        if (videoUrl != null) {
+                            withContext(Dispatchers.Main) {
+                                navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
+                            }
+                        } else {
+                            // Fallback to old player if extraction fails
+                            withContext(Dispatchers.Main) {
+                                CinelabBridge.playTitle(context, providerName, providerUrl)
+                            }
+                        }
+                    }
+                },
                 isInLibrary = isInLibrary,
                 onToggleLibrary = {
                     // Only allow bookmarking after details are loaded
@@ -189,7 +207,18 @@ fun DetailScreen(
                             isWatched = ep.isWatched,
                             onClick = {
                                 val episodeUrl = ep.url ?: providerUrl
-                                CinelabBridge.playTitle(context, providerName, episodeUrl)
+                                scope.launch(Dispatchers.IO) {
+                                    val videoUrl = CinelabBridge.extractVideoUrl(providerName, episodeUrl)
+                                    if (videoUrl != null) {
+                                        withContext(Dispatchers.Main) {
+                                            navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
+                                        }
+                                    } else {
+                                        withContext(Dispatchers.Main) {
+                                            CinelabBridge.playTitle(context, providerName, episodeUrl)
+                                        }
+                                    }
+                                }
                             },
                         )
                     }
