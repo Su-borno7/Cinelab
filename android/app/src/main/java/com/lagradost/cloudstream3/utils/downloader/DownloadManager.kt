@@ -233,7 +233,7 @@ object VideoDownloadManager {
     const val KEY_RESUME_IN_QUEUE = "download_resume_queue_key"
 //    private const val KEY_RESUME_QUEUE_PACKAGES = "download_q_resume"
 
-    val downloadStatus = HashMap<Int, DownloadType>()
+    val downloadStatus = java.util.concurrent.ConcurrentHashMap<Int, DownloadType>()
     val downloadStatusEvent = Event<Pair<Int, DownloadType>>()
     val downloadDeleteEvent = Event<Int>()
     val downloadEvent = Event<Pair<Int, DownloadActionType>>()
@@ -759,7 +759,7 @@ object VideoDownloadManager {
                     stopListener = null
                 }
 
-                // push all events, this *should* not crash, TODO MUTEX?
+                // downloadStatus is ConcurrentHashMap — safe for concurrent updates
                 if (id != null) {
                     downloadStatus[id] = type
                     downloadProgressEvent(Triple(id, bytesDownloaded, bytes))
@@ -1635,8 +1635,12 @@ object VideoDownloadManager {
 
             if (failedResults.isNotEmpty()) {
                 failedResults.forEach { (id, _) ->
-                    // TODO show a toast if some failed?
                     Log.e("FileDeletion", "Failed to delete file with ID: $id")
+                }
+                // Notify user that some deletions failed
+                withContext(Dispatchers.Main) {
+                    val count = failedResults.size
+                    showToast("Could not delete $count file(s). Storage may still be in use.")
                 }
             } else {
                 Log.i("FileDeletion", "All files deleted successfully")
