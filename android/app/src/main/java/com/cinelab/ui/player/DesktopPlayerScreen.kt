@@ -59,7 +59,8 @@ data class TrackInfo(
     val trackIndex: Int,
     val language: String?,
     val label: String?,
-    val formatId: String? // Stable identifier for the track
+    val formatId: String?, // Stable identifier for the track
+    val isSelected: Boolean // Current selection state from Media3
 )
 
 /**
@@ -156,6 +157,8 @@ fun DesktopPlayerScreen(
                     val format = group.getTrackFormat(trackIndex)
                     // Use format.id as stable identifier, fallback to generated ID
                     val formatId = format.id ?: "subtitle_${group.mediaTrackGroup}_${trackIndex}_${format.language ?: "unknown"}"
+                    // Include current selection state in the snapshot
+                    val isSelected = group.isTrackSelected(trackIndex)
                     
                     subtitleTracksList.add(
                         TrackInfo(
@@ -163,7 +166,8 @@ fun DesktopPlayerScreen(
                             trackIndex = trackIndex,
                             language = format.language,
                             label = format.label,
-                            formatId = formatId
+                            formatId = formatId,
+                            isSelected = isSelected // Include selection state
                         )
                     )
                 }
@@ -174,30 +178,9 @@ fun DesktopPlayerScreen(
         android.util.Log.d("DesktopPlayer", "Found ${media3SubtitleTracks.size} Media3 subtitle tracks")
     }
 
-    // Function to check if a specific track is currently selected in Media3
-    fun isTrackSelected(trackInfo: TrackInfo): Boolean {
-        val tracks = exoPlayer.currentTracks
-        // Find the group by reference (not by index)
-        val group = tracks.groups.firstOrNull { it.mediaTrackGroup === trackInfo.mediaTrackGroup }
-        if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT) {
-            return group.isTrackSelected(trackInfo.trackIndex)
-        }
-        return false
-    }
-
-    // Function to check if any text track is currently selected
+    // Function to check if any text track is currently selected (from snapshot)
     fun isAnyTextTrackSelected(): Boolean {
-        val tracks = exoPlayer.currentTracks
-        for (group in tracks.groups) {
-            if (group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && group.isSelected) {
-                for (trackIndex in 0 until group.length) {
-                    if (group.isTrackSelected(trackIndex)) {
-                        return true
-                    }
-                }
-            }
-        }
-        return false
+        return media3SubtitleTracks.any { it.isSelected }
     }
 
     // Function to rebuild source without subtitles (fallback for period mismatch)
@@ -643,9 +626,10 @@ fun DesktopPlayerScreen(
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
-                            val selectedTrack = media3SubtitleTracks.find { it.formatId == selectedTrackFormatId }
-                            val subtitleLabel = if (selectedTrackFormatId == null) "Subtitles: Off" 
-                                               else "Subtitles: ${selectedTrack?.language?.uppercase() ?: "On"}"
+                            // Derive label from snapshot (track.isSelected), not selectedTrackFormatId
+                            val selectedTrack = media3SubtitleTracks.find { it.isSelected }
+                            val subtitleLabel = if (selectedTrack == null) "Subtitles: Off" 
+                                               else "Subtitles: ${selectedTrack.language?.uppercase() ?: "On"}"
                             Text(subtitleLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         }
                     }
@@ -756,8 +740,8 @@ fun DesktopPlayerScreen(
                                 // Media3 subtitle tracks (both embedded and external)
                                 items(media3SubtitleTracks.size) { index ->
                                     val track = media3SubtitleTracks[index]
-                                    // Derive selected state from Media3's actual selected tracks for this specific track
-                                    val isSelected = isTrackSelected(track)
+                                    // Use selection state from snapshot (updated by onTracksChanged)
+                                    val isSelected = track.isSelected
                                     Surface(
                                         onClick = {
                                             // Find the group by reference (not by index) and validate
