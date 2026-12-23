@@ -67,7 +67,10 @@ class CinelabPlayerActivity : AppCompatActivity() {
             id = url.hashCode()
         )
 
-        val fragment = GeneratorPlayer.newInstance(generator, 0)
+        val args = GeneratorPlayer.newInstance(generator, 0)
+        val fragment = GeneratorPlayer().apply {
+            arguments = args
+        }
         
         supportFragmentManager.beginTransaction()
             .replace(R.id.player_container, fragment)
