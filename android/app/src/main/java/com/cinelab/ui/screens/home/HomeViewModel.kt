@@ -75,29 +75,54 @@ class HomeViewModel : ViewModel() {
             try {
                 android.util.Log.d("HomeViewModel", "Starting home content load...")
                 
-                val (rows, heroes) = withContext(Dispatchers.IO) {
-                    CinelabBridge.loadHomeContentOptimized(context)
+                val result = withContext(Dispatchers.IO) {
+                    CinelabBridge.loadHomeContentOptimized(context) { completed, total ->
+                        // Update progress
+                        android.util.Log.d("HomeViewModel", "Progress: $completed/$total providers completed")
+                    }
                 }
                 
-                android.util.Log.d("HomeViewModel", "Loaded ${rows.size} rows, ${heroes.size} heroes")
-                
-                // Check if load returned empty results (possible silent failure)
-                // If we have cached data and new data is empty, keep cached data
-                if (rows.isEmpty() && heroes.isEmpty() && cachedData != null) {
-                    android.util.Log.w("HomeViewModel", "Empty results, keeping cached data")
-                    val (cachedRows, cachedHeroes) = cachedData!!
-                    _homeState.value = HomeState.Success(
-                        cachedRows, 
-                        cachedHeroes, 
-                        isRefreshing = false, 
-                        error = "Failed to refresh, showing cached content"
-                    )
-                } else {
-                    // Update cache with new data
-                    cachedData = Pair(rows, heroes)
-                    cacheTimestamp = System.currentTimeMillis()
-                    
-                    _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                when (result) {
+                    is CinelabBridge.HomeLoadResult.Success -> {
+                        android.util.Log.d("HomeViewModel", "Loaded ${result.rows.size} rows, ${result.heroes.size} heroes from ${result.providerCount} providers")
+                        // Update cache with new data
+                        cachedData = Pair(result.rows, result.heroes)
+                        cacheTimestamp = System.currentTimeMillis()
+                        _homeState.value = HomeState.Success(result.rows, result.heroes, isRefreshing = false)
+                    }
+                    is CinelabBridge.HomeLoadResult.Partial -> {
+                        android.util.Log.w("HomeViewModel", "Partial load: ${result.completedProviders}/${result.totalProviders} providers, ${result.rows.size} rows")
+                        // If we have cached data and partial results are worse, keep cache
+                        if (result.rows.isEmpty() && cachedData != null) {
+                            val (cachedRows, cachedHeroes) = cachedData!!
+                            _homeState.value = HomeState.Success(
+                                cachedRows,
+                                cachedHeroes,
+                                isRefreshing = false,
+                                error = "Partial load failed, showing cached: ${result.error}"
+                            )
+                        } else {
+                            // Update cache with partial data
+                            cachedData = Pair(result.rows, result.heroes)
+                            cacheTimestamp = System.currentTimeMillis()
+                            _homeState.value = HomeState.Success(
+                                result.rows,
+                                result.heroes,
+                                isRefreshing = false,
+                                error = "Loaded ${result.completedProviders}/${result.totalProviders} providers: ${result.error}"
+                            )
+                        }
+                    }
+                    is CinelabBridge.HomeLoadResult.Failure -> {
+                        android.util.Log.e("HomeViewModel", "Load failed: ${result.error}")
+                        // If we have cached data, keep showing it with error
+                        if (cachedData != null) {
+                            val (rows, heroes) = cachedData!!
+                            _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false, error = "Load failed, showing cached: ${result.error}")
+                        } else {
+                            _homeState.value = HomeState.Error(result.error)
+                        }
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e  // Propagate cancellation
@@ -120,23 +145,47 @@ class HomeViewModel : ViewModel() {
         
         loadJob = viewModelScope.launch {
             try {
-                val (rows, heroes) = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     CinelabBridge.loadHomeContentOptimized(context)
                 }
                 
-                // Don't replace good cached data with empty results
-                if (rows.isEmpty() && heroes.isEmpty() && cachedData != null) {
-                    android.util.Log.w("HomeViewModel", "Background refresh returned empty, keeping cache")
-                    // Keep existing cache, don't update
-                } else {
-                    // Update cache
-                    cachedData = Pair(rows, heroes)
-                    cacheTimestamp = System.currentTimeMillis()
-                    
-                    // Update state if still showing old data
-                    val currentState = _homeState.value
-                    if (currentState is HomeState.Success && !currentState.isRefreshing) {
-                        _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
+                when (result) {
+                    is CinelabBridge.HomeLoadResult.Success -> {
+                        android.util.Log.d("HomeViewModel", "Background refresh succeeded: ${result.rows.size} rows")
+                        // Update cache
+                        cachedData = Pair(result.rows, result.heroes)
+                        cacheTimestamp = System.currentTimeMillis()
+                        
+                        // Update state if still showing old data
+                        val currentState = _homeState.value
+                        if (currentState is HomeState.Success && !currentState.isRefreshing) {
+                            _homeState.value = HomeState.Success(result.rows, result.heroes, isRefreshing = false)
+                        }
+                    }
+                    is CinelabBridge.HomeLoadResult.Partial -> {
+                        android.util.Log.w("HomeViewModel", "Background refresh partial: ${result.completedProviders}/${result.totalProviders}")
+                        // Don't replace good cached data with worse partial results
+                        if (result.rows.isEmpty() && cachedData != null) {
+                            android.util.Log.w("HomeViewModel", "Partial refresh returned empty, keeping cache")
+                        } else {
+                            // Update cache with partial data
+                            cachedData = Pair(result.rows, result.heroes)
+                            cacheTimestamp = System.currentTimeMillis()
+                            
+                            val currentState = _homeState.value
+                            if (currentState is HomeState.Success && !currentState.isRefreshing) {
+                                _homeState.value = HomeState.Success(
+                                    result.rows,
+                                    result.heroes,
+                                    isRefreshing = false,
+                                    error = "Partial refresh: ${result.error}"
+                                )
+                            }
+                        }
+                    }
+                    is CinelabBridge.HomeLoadResult.Failure -> {
+                        android.util.Log.w("HomeViewModel", "Background refresh failed: ${result.error}")
+                        // Keep showing cached data, don't update cache
                     }
                 }
             } catch (e: CancellationException) {

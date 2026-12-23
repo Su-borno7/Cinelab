@@ -199,8 +199,8 @@ fun DetailScreen(
                         EpisodeButton(
                             number = ep.number,
                             isWatched = ep.isWatched,
-                            onClick = {
-                                val episodeData = ep.url ?: return@EpisodeCard
+                            onClick = episodeClick@{
+                                val episodeData = ep.url ?: return@episodeClick
                                 navController.navigate(
                                     CinelabDestination.Player.createRoute(
                                         providerName = providerName,

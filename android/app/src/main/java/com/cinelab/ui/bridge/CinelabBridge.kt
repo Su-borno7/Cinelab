@@ -37,16 +37,62 @@ object CinelabBridge {
 
     // ═══════════ Home ═══════════
 
+    /**
+     * Result of home content loading with explicit success/failure states.
+     */
+    sealed class HomeLoadResult {
+        /**
+         * All providers loaded successfully.
+         */
+        data class Success(
+            val rows: List<HomeRow>,
+            val heroes: List<HeroItem>,
+            val providerCount: Int
+        ) : HomeLoadResult()
+
+        /**
+         * Some providers loaded, others failed or timed out.
+         */
+        data class Partial(
+            val rows: List<HomeRow>,
+            val heroes: List<HeroItem>,
+            val completedProviders: Int,
+            val totalProviders: Int,
+            val error: String?
+        ) : HomeLoadResult()
+
+        /**
+         * Complete failure - no content loaded.
+         */
+        data class Failure(val error: String) : HomeLoadResult()
+    }
+
+    /**
+     * Sanitize exception messages to remove potentially sensitive URLs.
+     */
+    private fun sanitizeExceptionMessage(message: String?): String {
+        if (message == null) return "Unknown error"
+        // Remove URLs (http/https)
+        val urlPattern = Regex("https?://[^\\s]+")
+        return message.replace(urlPattern, "[URL_REDACTED]")
+    }
+
     @Suppress("DEPRECATION_ERROR")
     /**
      * Optimized home content loading with parallel requests and bounded concurrency.
      * Loads from all providers (not just 3) with max 5 concurrent requests.
      * Each provider has a 10-second timeout.
+     * Returns explicit result type distinguishing success, partial, and failure states.
      */
     @Suppress("DEPRECATION_ERROR")
-    suspend fun loadHomeContentOptimized(context: Context): Pair<List<HomeRow>, List<HeroItem>> = kotlinx.coroutines.coroutineScope {
+    suspend fun loadHomeContentOptimized(
+        context: Context,
+        onProgress: ((completed: Int, total: Int) -> Unit)? = null
+    ): HomeLoadResult = kotlinx.coroutines.coroutineScope {
         val allRows = mutableListOf<HomeRow>()
         val allHeroes = mutableListOf<HeroItem>()
+        var completedCount = 0
+        var error: String? = null
 
         try {
             val providers = APIHolder.apis.filter { it.hasMainPage }
@@ -54,7 +100,7 @@ object CinelabBridge {
 
             if (providers.isEmpty()) {
                 android.util.Log.w("CinelabBridge", "No providers with hasMainPage!")
-                return@coroutineScope Pair(emptyList(), emptyList())
+                return@coroutineScope HomeLoadResult.Failure("No providers available")
             }
 
             // Use semaphore for bounded concurrency (max 5 parallel requests)
@@ -64,7 +110,13 @@ object CinelabBridge {
             val deferredResults = providers.map { api ->
                 async {
                     semaphore.withPermit {
-                        loadProviderHome(api)
+                        val result = loadProviderHome(api)
+                        // Report progress as each provider completes
+                        synchronized(this) {
+                            completedCount++
+                            onProgress?.invoke(completedCount, providers.size)
+                        }
+                        result
                     }
                 }
             }
@@ -79,11 +131,13 @@ object CinelabBridge {
             } catch (e: CancellationException) {
                 throw e  // Propagate cancellation
             } catch (e: Exception) {
-                android.util.Log.w("CinelabBridge", "awaitAll failed: ${e.message}")
+                error = sanitizeExceptionMessage(e.message)
+                android.util.Log.w("CinelabBridge", "awaitAll failed: ${sanitizeExceptionMessage(e.message)}")
                 true
             }
             
             if (timedOut) {
+                error = "Timeout: only $completedCount of ${providers.size} providers completed"
                 android.util.Log.w("CinelabBridge", "Overall timeout reached, collecting completed results")
                 // Collect whatever completed before timeout
                 deferredResults.forEach { deferred ->
@@ -93,7 +147,7 @@ object CinelabBridge {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
-                            android.util.Log.w("CinelabBridge", "Completed deferred failed: ${e.message}")
+                            android.util.Log.w("CinelabBridge", "Completed deferred failed: ${sanitizeExceptionMessage(e.message)}")
                         }
                     } else {
                         deferred.cancel()
@@ -107,7 +161,8 @@ object CinelabBridge {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Collecting results failed: ${e.message}")
+                    error = sanitizeExceptionMessage(e.message)
+                    android.util.Log.w("CinelabBridge", "Collecting results failed: ${sanitizeExceptionMessage(e.message)}")
                 }
             }
             
@@ -118,13 +173,47 @@ object CinelabBridge {
             }
 
             android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (from ${completed.size}/${providers.size} providers)")
+
+            // Return appropriate result type
+            return@coroutineScope when {
+                allRows.isEmpty() && allHeroes.isEmpty() -> {
+                    HomeLoadResult.Failure(error ?: "No content loaded from ${providers.size} providers")
+                }
+                completed.size < providers.size -> {
+                    HomeLoadResult.Partial(
+                        rows = allRows.toList(),
+                        heroes = allHeroes.take(10),
+                        completedProviders = completed.size,
+                        totalProviders = providers.size,
+                        error = error
+                    )
+                }
+                else -> {
+                    HomeLoadResult.Success(
+                        rows = allRows.toList(),
+                        heroes = allHeroes.take(10),
+                        providerCount = completed.size
+                    )
+                }
+            }
         } catch (e: CancellationException) {
             throw e  // Propagate cancellation
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "loadHomeContentOptimized failed: ${e.message}")
+            val sanitizedError = sanitizeExceptionMessage(e.message)
+            android.util.Log.w("CinelabBridge", "loadHomeContentOptimized failed: $sanitizedError")
+            
+            return@coroutineScope if (allRows.isEmpty() && allHeroes.isEmpty()) {
+                HomeLoadResult.Failure(sanitizedError)
+            } else {
+                HomeLoadResult.Partial(
+                    rows = allRows.toList(),
+                    heroes = allHeroes.take(10),
+                    completedProviders = completedCount,
+                    totalProviders = APIHolder.apis.filter { it.hasMainPage }.size,
+                    error = sanitizedError
+                )
+            }
         }
-
-        Pair(allRows.toList(), allHeroes.toList().take(10))
     }
     
     /**
@@ -514,6 +603,8 @@ object CinelabBridge {
                     subtitles = subtitles.toList(),
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.e("CinelabBridge", "Failed to extract links: ${e.message}", e)
             null
