@@ -64,8 +64,7 @@ fun HomeScreen(navController: NavHostController) {
             android.util.Log.w("HomeScreen", "Failed to load home: ${e.message}")
             e.printStackTrace()
         } finally {
-                isLoading = false
-            }
+            isLoading = false
         }
     }
 
