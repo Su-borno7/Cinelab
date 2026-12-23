@@ -192,6 +192,9 @@ fun DesktopPlayerScreen(
         
         android.util.Log.d("DesktopPlayer", "Rebuilding source without subtitles")
         
+        // Update state: no longer have active subtitle sources after rebuild
+        hasActiveSubtitleSources = false
+        
         try {
             // Disable text tracks via trackSelector (clear overrides first)
             trackSelector.parameters = trackSelector.buildUponParameters()
