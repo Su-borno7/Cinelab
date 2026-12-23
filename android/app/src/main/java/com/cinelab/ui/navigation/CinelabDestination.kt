@@ -104,21 +104,35 @@ sealed class CinelabDestination(
     }
 
     data object Player : CinelabDestination(
-        route = "player/{videoUrl}",
+        route = "player/{providerName}/{providerUrl}/{title}",
         label = "Player",
         filledIcon = CinelabIcons.Home,
         outlinedIcon = CinelabIcons.HomeOutlined,
         showInBottomNav = false,
     ) {
-        fun createRoute(videoUrl: String): String {
-            val urlEncoded = Base64.encodeToString(
-                videoUrl.toByteArray(Charsets.UTF_8),
+        fun createRoute(providerName: String, providerUrl: String, title: String = ""): String {
+            val nameEncoded = Base64.encodeToString(
+                providerName.toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
-            return "player/$urlEncoded"
+            val urlEncoded = Base64.encodeToString(
+                providerUrl.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            val titleEncoded = Base64.encodeToString(
+                title.toByteArray(Charsets.UTF_8),
+                Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
+            )
+            return "player/$nameEncoded/$urlEncoded/$titleEncoded"
         }
 
+        fun decodeName(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+
         fun decodeUrl(encoded: String): String =
+            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+
+        fun decodeTitle(encoded: String): String =
             String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
     }
 

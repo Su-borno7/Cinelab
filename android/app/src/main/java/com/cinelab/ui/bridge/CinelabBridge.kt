@@ -31,86 +31,127 @@ object CinelabBridge {
     // ═══════════ Home ═══════════
 
     @Suppress("DEPRECATION_ERROR")
-    suspend fun loadHomeContent(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
-        val rows = mutableListOf<HomeRow>()
-        val heroes = mutableListOf<HeroItem>()
+    /**
+     * Optimized home content loading with parallel requests and bounded concurrency.
+     * Loads from all providers (not just 3) with max 5 concurrent requests.
+     * Each provider has a 10-second timeout.
+     */
+    suspend fun loadHomeContentOptimized(context: Context): Pair<List<HomeRow>, List<HeroItem>> {
+        val allRows = java.util.Collections.synchronizedList(mutableListOf<HomeRow>())
+        val allHeroes = java.util.Collections.synchronizedList(mutableListOf<HeroItem>())
 
         try {
             val providers = APIHolder.apis.filter { it.hasMainPage }
-            android.util.Log.d("CinelabBridge", "loadHomeContent: ${providers.size} providers available")
+            android.util.Log.d("CinelabBridge", "loadHomeContentOptimized: ${providers.size} providers available")
 
             if (providers.isEmpty()) {
                 android.util.Log.w("CinelabBridge", "No providers with hasMainPage!")
                 return Pair(emptyList(), emptyList())
             }
 
-            // Load from first 3 providers only — fast startup
-            for (api in providers.take(3)) {
-                try {
-                    android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
-                    val repo = APIRepository(api)
-                    val homeResp = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                        repo.getMainPage(1)
+            // Use semaphore for bounded concurrency (max 5 parallel requests)
+            val semaphore = kotlinx.coroutines.sync.Semaphore(5)
+            
+            // Load from all providers in parallel with bounded concurrency
+            val deferredResults = providers.map { api ->
+                kotlinx.coroutines.async {
+                    semaphore.withPermit {
+                        loadProviderHome(api)
                     }
+                }
+            }
+            
+            // Wait for all providers to complete (or timeout)
+            val results = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                kotlinx.coroutines.awaitAll(*deferredResults.toTypedArray())
+            } ?: run {
+                android.util.Log.w("CinelabBridge", "Overall timeout reached, returning partial results")
+                emptyList()
+            }
+            
+            // Collect successful results
+            results.forEach { (rows, heroes) ->
+                allRows.addAll(rows)
+                allHeroes.addAll(heroes)
+            }
 
-                    if (homeResp is Resource.Success) {
-                        val pages = homeResp.value ?: continue
-                        android.util.Log.d("CinelabBridge", "${api.name}: ${pages.size} pages")
+            android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes")
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "loadHomeContentOptimized failed: ${e.message}")
+        }
 
-                        for (page in pages) {
-                            if (page == null) continue
-                            for (section in page.items) {
-                                if (section == null) continue
-                                val items = section.list.mapNotNull { sr ->
-                                    if (sr == null) null else PosterItem(
-                                        id = "${api.name}_${sr.url}",
+        return Pair(allRows.toList(), allHeroes.toList().take(10)) // Limit heroes to 10
+    }
+    
+    /**
+     * Load home content from a single provider.
+     * Returns empty lists on failure (doesn't throw).
+     */
+    @Suppress("DEPRECATION_ERROR")
+    private suspend fun loadProviderHome(api: MainAPI): Pair<List<HomeRow>, List<HeroItem>> {
+        val rows = mutableListOf<HomeRow>()
+        val heroes = mutableListOf<HeroItem>()
+        
+        try {
+            android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
+            val repo = APIRepository(api)
+            val homeResp = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                repo.getMainPage(1)
+            }
+
+            if (homeResp is Resource.Success) {
+                val pages = homeResp.value ?: return Pair(emptyList(), emptyList())
+                android.util.Log.d("CinelabBridge", "${api.name}: ${pages.size} pages")
+
+                for (page in pages) {
+                    if (page == null) continue
+                    for (section in page.items) {
+                        if (section == null) continue
+                        val items = section.list.mapNotNull { sr ->
+                            if (sr == null) null else PosterItem(
+                                id = "${api.name}_${sr.url}",
+                                title = sr.name,
+                                posterUrl = sr.posterUrl,
+                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                subtitle = api.name,
+                                providerName = api.name,
+                                providerUrl = sr.url,
+                            )
+                        }
+                        if (items.isNotEmpty()) {
+                            rows.add(HomeRow(
+                                title = section.name,
+                                providerName = api.name,
+                                items = items,
+                            ))
+                        }
+                        // Collect hero items (use posterUrl for both since backdropUrl not available)
+                        if (heroes.size < 3) {
+                            section.list.take(3 - heroes.size).forEach { sr ->
+                                if (sr != null) {
+                                    heroes.add(HeroItem(
                                         title = sr.name,
+                                        backdropUrl = sr.posterUrl, // Use poster as backdrop
                                         posterUrl = sr.posterUrl,
+                                        plot = null,
+                                        year = null,
+                                        rating = null,
                                         typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                        subtitle = api.name,
                                         providerName = api.name,
                                         providerUrl = sr.url,
-                                    )
-                                }
-                                if (items.isNotEmpty()) {
-                                    rows.add(HomeRow(
-                                        title = section.name,
-                                        providerName = api.name,
-                                        items = items,
                                     ))
-                                }
-                                if (heroes.size < 5) {
-                                    section.list.take(5 - heroes.size).forEach { sr ->
-                                        if (sr != null) {
-                                            heroes.add(HeroItem(
-                                                title = sr.name,
-                                                backdropUrl = sr.posterUrl,
-                                                posterUrl = sr.posterUrl,
-                                                plot = null,
-                                                year = null,
-                                                rating = null,
-                                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                                providerName = api.name,
-                                                providerUrl = sr.url,
-                                            ))
-                                        }
-                                    }
                                 }
                             }
                         }
-                    } else {
-                        android.util.Log.w("CinelabBridge", "${api.name}: failed response")
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "${api.name} error: ${e.message}")
                 }
+            } else {
+                android.util.Log.w("CinelabBridge", "${api.name}: failed response")
             }
-
-            android.util.Log.d("CinelabBridge", "Result: ${rows.size} rows, ${heroes.size} heroes")
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "loadHomeContent failed: ${e.message}")
+            android.util.Log.w("CinelabBridge", "${api.name} error: ${e.message}")
         }
-
+        
         return Pair(rows, heroes)
     }
 
@@ -264,14 +305,27 @@ object CinelabBridge {
     }
 
     /**
-     * Extract a video URL from a provider for the given title.
-     * Uses the provider's loadLinks to get streaming URLs.
+     * Data class representing a fully extracted video link with all metadata.
+     */
+    data class ExtractedLink(
+        val url: String,
+        val name: String,
+        val referer: String,
+        val quality: Int,
+        val headers: Map<String, String>,
+        val type: String,
+    )
+
+    /**
+     * Extract video links from a provider with full metadata preservation.
+     * Returns all available links so the player can offer source switching.
+     * Does NOT strip headers, referer, or any other metadata.
      */
     @Suppress("DEPRECATION_ERROR")
-    suspend fun extractVideoUrl(
+    suspend fun extractVideoLinks(
         providerName: String,
         providerUrl: String,
-    ): String? {
+    ): List<ExtractedLink>? {
         return try {
             val api = APIHolder.apis.firstOrNull { it.name == providerName }
                 ?: return null.also { android.util.Log.w("CinelabBridge", "Provider not found: $providerName") }
@@ -288,63 +342,66 @@ object CinelabBridge {
             
             android.util.Log.d("CinelabBridge", "LoadResponse type: ${lr::class.simpleName}")
             
-            // Load links based on response type
-            when (lr) {
+            // Determine the correct data URL to pass to loadLinks.
+            // MovieLoadResponse.dataUrl is the actual stream page URL; .url is the page URL.
+            val dataUrl: String = when (lr) {
                 is com.lagradost.cloudstream3.MovieLoadResponse -> {
-                    android.util.Log.d("CinelabBridge", "Movie URL: ${lr.url}")
-                    repo.loadLinks(
-                        lr.url,
-                        isCasting = false,
-                        subtitleCallback = {},
-                        callback = { link -> 
-                            android.util.Log.d("CinelabBridge", "Got link: ${link.url}")
-                            links.add(link) 
-                        }
-                    )
+                    // dataUrl is the URL to pass to loadLinks; url is the detail page
+                    lr.dataUrl ?: lr.url
                 }
                 is TvSeriesLoadResponse -> {
-                    // Get first episode
-                    lr.episodes.firstOrNull()?.let { ep ->
-                        android.util.Log.d("CinelabBridge", "Episode data: ${ep.data}")
-                        repo.loadLinks(
-                            ep.data,
-                            isCasting = false,
-                            subtitleCallback = {},
-                            callback = { link -> 
-                                android.util.Log.d("CinelabBridge", "Got link: ${link.url}")
-                                links.add(link) 
-                            }
-                        )
-                    }
+                    lr.episodes.firstOrNull()?.data?.toString() ?: return null
                 }
                 is AnimeLoadResponse -> {
-                    // Get first episode
-                    lr.episodes.values.firstOrNull()?.firstOrNull()?.let { ep ->
-                        android.util.Log.d("CinelabBridge", "Anime episode data: ${ep.data}")
-                        repo.loadLinks(
-                            ep.data,
-                            isCasting = false,
-                            subtitleCallback = {},
-                            callback = { link -> 
-                                android.util.Log.d("CinelabBridge", "Got link: ${link.url}")
-                                links.add(link) 
-                            }
-                        )
-                    }
+                    lr.episodes.values.firstOrNull()?.firstOrNull()?.data?.toString() ?: return null
                 }
-                else -> {
-                    android.util.Log.w("CinelabBridge", "Unknown LoadResponse type: ${lr::class.simpleName}")
-                }
+                else -> return null
             }
             
-            android.util.Log.d("CinelabBridge", "Extracted ${links.size} video links for $providerName")
+            android.util.Log.d("CinelabBridge", "Calling loadLinks with dataUrl: $dataUrl")
             
-            // Return the first link with highest quality
-            links.maxByOrNull { it.quality }?.url ?: links.firstOrNull()?.url
+            repo.loadLinks(
+                dataUrl,
+                isCasting = false,
+                subtitleCallback = {},
+                callback = { link -> 
+                    android.util.Log.d("CinelabBridge", "Got link: ${link.name} q=${link.quality} type=${link.type}")
+                    links.add(link) 
+                }
+            )
+            
+            android.util.Log.d("CinelabBridge", "Extracted ${links.size} links for $providerName")
+            
+            if (links.isEmpty()) return null
+
+            // Convert to ExtractedLink preserving ALL metadata
+            links.map { link ->
+                ExtractedLink(
+                    url = link.url,
+                    name = link.name,
+                    referer = link.referer,
+                    quality = link.quality,
+                    headers = link.headers,
+                    type = link.type.name,
+                )
+            }
         } catch (e: Exception) {
-            android.util.Log.e("CinelabBridge", "Failed to extract video URL: ${e.message}", e)
+            android.util.Log.e("CinelabBridge", "Failed to extract links: ${e.message}", e)
             null
         }
+    }
+
+    /**
+     * @deprecated Use extractVideoLinks() instead. This method strips critical metadata.
+     */
+    @Deprecated("Use extractVideoLinks() - this method strips headers, referer, and subtitles")
+    @Suppress("DEPRECATION_ERROR")
+    suspend fun extractVideoUrl(
+        providerName: String,
+        providerUrl: String,
+    ): String? {
+        val links = extractVideoLinks(providerName, providerUrl) ?: return null
+        return links.maxByOrNull { it.quality }?.url ?: links.firstOrNull()?.url
     }
 
     // ═══════════ Library ═══════════

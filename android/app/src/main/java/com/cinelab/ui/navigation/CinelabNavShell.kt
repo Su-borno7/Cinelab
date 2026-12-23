@@ -40,6 +40,7 @@ import com.cinelab.ui.screens.settings.SettingsScreen
 import com.cinelab.ui.screens.explore.ExploreScreen
 import com.cinelab.ui.screens.detail.DetailScreen
 import com.cinelab.ui.screens.player.PlayerScreen
+import com.cinelab.ui.player.DesktopPlayerScreen
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -113,9 +114,16 @@ fun CinelabNavShell(
                 )
             }
             composable(CinelabDestination.Player.route) { backStack ->
-                val urlArg = backStack.arguments?.getString("videoUrl") ?: ""
-                PlayerScreen(
-                    videoUrl = try { CinelabDestination.Player.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                val nameArg = backStack.arguments?.getString("providerName") ?: ""
+                val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
+                val titleArg = backStack.arguments?.getString("title") ?: ""
+                val providerName = try { CinelabDestination.Player.decodeName(nameArg) } catch (_: Exception) { nameArg }
+                val providerUrl = try { CinelabDestination.Player.decodeUrl(urlArg) } catch (_: Exception) { urlArg }
+                val title = try { CinelabDestination.Player.decodeTitle(titleArg) } catch (_: Exception) { titleArg }
+                DesktopPlayerScreen(
+                    providerName = providerName,
+                    providerUrl = providerUrl,
+                    title = title,
                     onBack = { navController.popBackStack() }
                 )
             }

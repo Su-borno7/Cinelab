@@ -1,0 +1,550 @@
+package com.cinelab.ui.player
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.cinelab.ui.bridge.CinelabBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Desktop-style player for Cinelab Android.
+ * Handles extraction internally using CinelabBridge.extractVideoLinks()
+ * to preserve full metadata (headers, referer, subtitles).
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun DesktopPlayerScreen(
+    providerName: String,
+    providerUrl: String,
+    title: String = "",
+    subtitle: String = "",
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val scope = rememberCoroutineScope()
+
+    // Extraction state
+    var links by remember { mutableStateOf<List<CinelabBridge.ExtractedLink>>(emptyList()) }
+    var currentLinkIndex by remember { mutableIntStateOf(0) }
+    var isExtracting by remember { mutableStateOf(true) }
+    var extractionError by remember { mutableStateOf<String?>(null) }
+
+    // Player state
+    var isPlaying by remember { mutableStateOf(false) }
+    var currentPosition by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var bufferedPosition by remember { mutableLongStateOf(0L) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var isMuted by remember { mutableStateOf(false) }
+    var volume by remember { mutableFloatStateOf(1f) }
+    var isLoading by remember { mutableStateOf(true) }
+    var hasError by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf("") }
+    var isFullscreen by remember { mutableStateOf(false) }
+    var showControls by remember { mutableStateOf(true) }
+    var showSourcesPanel by remember { mutableStateOf(false) }
+
+    // Extract links on mount
+    LaunchedEffect(providerName, providerUrl) {
+        android.util.Log.d("DesktopPlayer", "Extracting links for $providerName: $providerUrl")
+        isExtracting = true
+        extractionError = null
+        
+        val extractedLinks = withContext(Dispatchers.IO) {
+            CinelabBridge.extractVideoLinks(providerName, providerUrl)
+        }
+        
+        if (extractedLinks.isNullOrEmpty()) {
+            extractionError = "No playable sources found"
+            isExtracting = false
+        } else {
+            links = extractedLinks.sortedByDescending { it.quality }
+            currentLinkIndex = 0
+            isExtracting = false
+            android.util.Log.d("DesktopPlayer", "Got ${links.size} links, best: ${links.first().name} q=${links.first().quality}")
+        }
+    }
+
+    // Create ExoPlayer with headers from current link
+    val exoPlayer = remember {
+        ExoPlayer.Builder(context).build()
+    }
+
+    // Load video when link changes
+    LaunchedEffect(currentLinkIndex, links) {
+        if (links.isEmpty()) return@LaunchedEffect
+        
+        val link = links[currentLinkIndex]
+        android.util.Log.d("DesktopPlayer", "Playing: ${link.name} url=${link.url.take(100)}...")
+        
+        hasError = false
+        isLoading = true
+        
+        try {
+            // Build HTTP data source with headers and referer
+            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+                val allHeaders = mutableMapOf<String, String>()
+                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
+                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
+                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
+                setAllowCrossProtocolRedirects(true)
+            }
+            
+            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+            exoPlayer.setMediaSourceFactory(mediaSourceFactory)
+            
+            val mediaItem = MediaItem.fromUri(link.url)
+            exoPlayer.setMediaItem(mediaItem)
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+            
+            exoPlayer.addListener(object : Player.Listener {
+                override fun onPlaybackStateChanged(state: Int) {
+                    isLoading = state == Player.STATE_BUFFERING
+                    if (state == Player.STATE_READY) hasError = false
+                }
+
+                override fun onPlayerError(error: PlaybackException) {
+                    android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: ${error.message}")
+                    
+                    // Try next source on failure
+                    if (currentLinkIndex < links.size - 1) {
+                        android.util.Log.d("DesktopPlayer", "Trying next source...")
+                        currentLinkIndex++
+                    } else {
+                        hasError = true
+                        errorMessage = "All sources failed. Last error: ${error.errorCodeName}"
+                    }
+                }
+
+                override fun onIsPlayingChanged(playing: Boolean) {
+                    isPlaying = playing
+                }
+            })
+        } catch (e: Exception) {
+            android.util.Log.e("DesktopPlayer", "Failed to load", e)
+            hasError = true
+            errorMessage = "Failed to load: ${e.message}"
+        }
+    }
+
+    // Update position periodically
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentPosition = exoPlayer.currentPosition
+            duration = exoPlayer.duration.coerceAtLeast(0)
+            bufferedPosition = exoPlayer.bufferedPosition
+            delay(500)
+        }
+    }
+
+    // Auto-hide controls
+    LaunchedEffect(showControls, isPlaying) {
+        if (showControls && isPlaying) {
+            delay(4000)
+            showControls = false
+        }
+    }
+
+    // Fullscreen handling
+    LaunchedEffect(isFullscreen) {
+        activity?.let { act ->
+            if (isFullscreen) {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    act.window.attributes.layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            } else {
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            exoPlayer.release()
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    BackHandler {
+        if (showSourcesPanel) {
+            showSourcesPanel = false
+        } else if (isFullscreen) {
+            isFullscreen = false
+        } else {
+            exoPlayer.release()
+            onBack()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF050403))
+    ) {
+        // Extracting state
+        if (isExtracting) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
+                    Text("Finding sources...", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                }
+            }
+            return
+        }
+
+        // Extraction error
+        if (extractionError != null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(Icons.Default.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
+                    Text(text = extractionError!!, color = Color.White, fontSize = 16.sp)
+                    Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
+                        Text("Go Back")
+                    }
+                }
+            }
+            return
+        }
+
+        // Video surface
+        AndroidView(
+            factory = { ctx ->
+                androidx.media3.ui.PlayerView(ctx).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    useController = false
+                    player = exoPlayer
+                    resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                }
+            },
+            modifier = Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    showControls = !showControls
+                }
+        )
+
+        // Loading spinner
+        if (isLoading && !hasError) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
+            }
+        }
+
+        // Error state
+        if (hasError) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Icon(Icons.Default.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
+                    Text(text = errorMessage.ifEmpty { "Playback failed" }, color = Color.White, fontSize = 16.sp)
+                    Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
+                        Text("Go Back")
+                    }
+                }
+            }
+        }
+
+        // Controls overlay
+        AnimatedVisibility(
+            visible = showControls && !hasError && !isExtracting && extractionError == null,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Top gradient
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(130.dp)
+                        .background(Brush.verticalGradient(colors = listOf(Color(0xB8050403), Color.Transparent)))
+                )
+
+                // Bottom gradient
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(180.dp)
+                        .align(Alignment.BottomCenter)
+                        .background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xC7050403))))
+                )
+
+                // Top bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp)
+                        .statusBarsPadding(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    IconButton(onClick = { if (isFullscreen) isFullscreen = false else onBack() }) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(24.dp))
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        if (title.isNotEmpty()) {
+                            Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (subtitle.isNotEmpty()) {
+                            Text(text = subtitle, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        }
+                    }
+
+                    // Sources button
+                    if (links.size > 1) {
+                        TextButton(
+                            onClick = { showSourcesPanel = !showSourcesPanel },
+                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+                        ) {
+                            Text("${links.size} sources", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                        }
+                    }
+                }
+
+                // Sources panel
+                AnimatedVisibility(
+                    visible = showSourcesPanel,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 70.dp, end = 18.dp),
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
+                ) {
+                    Card(
+                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("Sources", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(links.size) { index ->
+                                    val link = links[index]
+                                    val isSelected = index == currentLinkIndex
+                                    Surface(
+                                        onClick = {
+                                            currentLinkIndex = index
+                                            showSourcesPanel = false
+                                        },
+                                        color = if (isSelected) Color(0x38E50914) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            if (isSelected) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(link.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    when {
+                                                        link.quality > 0 -> "${link.quality}p"
+                                                        else -> link.type
+                                                    },
+                                                    color = Color.White.copy(alpha = 0.5f),
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom controls
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                        .navigationBarsPadding()
+                ) {
+                    // Seek bar
+                    SeekBar(
+                        currentPosition = currentPosition,
+                        duration = duration,
+                        bufferedPosition = bufferedPosition,
+                        onSeek = { exoPlayer.seekTo(it) }
+                    )
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Control row
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        IconButton(onClick = { if (isPlaying) exoPlayer.pause() else exoPlayer.play() }) {
+                            Icon(
+                                if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = Color.White,
+                                modifier = Modifier.size(28.dp)
+                            )
+                        }
+
+                        Text(
+                            text = "${formatTime(currentPosition)} / ${formatTime(duration)}",
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            letterSpacing = 0.5.sp
+                        )
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        // Current source indicator
+                        if (links.isNotEmpty()) {
+                            Text(
+                                text = links[currentLinkIndex].name,
+                                color = Color.White.copy(alpha = 0.38f),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.6.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp)
+                            )
+                        }
+
+                        IconButton(onClick = {
+                            isMuted = !isMuted
+                            exoPlayer.volume = if (isMuted) 0f else volume
+                        }) {
+                            Icon(
+                                if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = "Mute",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Slider(
+                            value = if (isMuted) 0f else volume,
+                            onValueChange = { vol ->
+                                volume = vol
+                                isMuted = vol == 0f
+                                exoPlayer.volume = vol
+                            },
+                            modifier = Modifier.width(84.dp),
+                            colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914))
+                        )
+
+                        TextButton(onClick = {
+                            playbackSpeed = when (playbackSpeed) {
+                                0.5f -> 0.75f; 0.75f -> 1f; 1f -> 1.25f
+                                1.25f -> 1.5f; 1.5f -> 2f; else -> 0.5f
+                            }
+                            exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
+                        }) {
+                            Text(text = "${playbackSpeed}×", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+
+                        IconButton(onClick = { isFullscreen = !isFullscreen }) {
+                            Icon(
+                                if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+                                contentDescription = "Fullscreen",
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(
+    currentPosition: Long,
+    duration: Long,
+    bufferedPosition: Long,
+    onSeek: (Long) -> Unit
+) {
+    val progress = if (duration > 0) (currentPosition.toFloat() / duration) else 0f
+    val buffered = if (duration > 0) (bufferedPosition.toFloat() / duration) else 0f
+    var isDragging by remember { mutableStateOf(false) }
+
+    Slider(
+        value = progress,
+        onValueChange = { value ->
+            isDragging = true
+            if (duration > 0) {
+                onSeek((value * duration).toLong())
+            }
+        },
+        onValueChangeFinished = { isDragging = false },
+        modifier = Modifier.fillMaxWidth(),
+        colors = SliderDefaults.colors(
+            thumbColor = Color(0xFFE50914),
+            activeTrackColor = Color(0xFFE50914),
+            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
+        )
+    )
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format("%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format("%d:%02d", minutes, seconds)
+    }
+}

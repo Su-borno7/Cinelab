@@ -100,19 +100,13 @@ fun DetailScreen(
                 tags = detailState.value?.tags ?: emptyList(),
                 onBack = { navController.popBackStack() },
                 onPlay = {
-                    scope.launch(Dispatchers.IO) {
-                        val videoUrl = CinelabBridge.extractVideoUrl(providerName, providerUrl)
-                        if (videoUrl != null) {
-                            withContext(Dispatchers.Main) {
-                                navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
-                            }
-                        } else {
-                            // Fallback to old player if extraction fails
-                            withContext(Dispatchers.Main) {
-                                CinelabBridge.playTitle(context, providerName, providerUrl)
-                            }
-                        }
-                    }
+                    navController.navigate(
+                        CinelabDestination.Player.createRoute(
+                            providerName = providerName,
+                            providerUrl = providerUrl,
+                            title = detailState.value?.title ?: ""
+                        )
+                    )
                 },
                 isInLibrary = isInLibrary,
                 onToggleLibrary = {
@@ -207,18 +201,13 @@ fun DetailScreen(
                             isWatched = ep.isWatched,
                             onClick = {
                                 val episodeUrl = ep.url ?: providerUrl
-                                scope.launch(Dispatchers.IO) {
-                                    val videoUrl = CinelabBridge.extractVideoUrl(providerName, episodeUrl)
-                                    if (videoUrl != null) {
-                                        withContext(Dispatchers.Main) {
-                                            navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
-                                        }
-                                    } else {
-                                        withContext(Dispatchers.Main) {
-                                            CinelabBridge.playTitle(context, providerName, episodeUrl)
-                                        }
-                                    }
-                                }
+                                navController.navigate(
+                                    CinelabDestination.Player.createRoute(
+                                        providerName = providerName,
+                                        providerUrl = episodeUrl,
+                                        title = "${detailState.value?.title ?: ""} - ${ep.title ?: "Episode ${ep.number}"}"
+                                    )
+                                )
                             },
                         )
                     }

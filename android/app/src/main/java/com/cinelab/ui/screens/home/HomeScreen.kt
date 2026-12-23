@@ -6,6 +6,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -26,76 +29,64 @@ import com.cinelab.ui.components.*
 import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun HomeScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    
+    // Use ViewModel to persist state across navigation
+    val viewModel: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val homeState by viewModel.homeState.collectAsState()
 
-    var heroItems by remember { mutableStateOf<List<HeroItem>>(emptyList()) }
-    var homeRows by remember { mutableStateOf<List<HomeRow>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(true) }
     var selectedTypeIndex by remember { mutableIntStateOf(0) }
+    
+    // Extract data from state
+    val heroItems = when (val state = homeState) {
+        is HomeState.Success -> state.heroes
+        else -> emptyList()
+    }
+    val homeRows = when (val state = homeState) {
+        is HomeState.Success -> state.rows
+        else -> emptyList()
+    }
+    val isLoading = homeState is HomeState.Loading
+    val isRefreshing = (homeState as? HomeState.Success)?.isRefreshing == true
 
-    // Load content from bridge — wait for plugins to be initialized first,
-    // then load content from all providers in parallel.
-    var loadKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(loadKey) {
-        isLoading = true
-        try {
-            // Wait for plugins to be initialized (up to 60 seconds)
-            android.util.Log.d("HomeScreen", "Waiting for plugins to initialize...")
-            kotlinx.coroutines.withTimeoutOrNull(60_000L) {
-                com.cinelab.ui.CinelabActivity.pluginsInitialized.first { it }
-            }
-            android.util.Log.d("HomeScreen", "Plugins initialized, loading home content...")
-            
-            val (rows, heroes) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                CinelabBridge.loadHomeContent(context)
-            }
-            android.util.Log.d("HomeScreen", "Loaded ${rows.size} rows, ${heroes.size} heroes")
-            homeRows = rows
-            heroItems = heroes
-        } catch (e: Exception) {
-            android.util.Log.w("HomeScreen", "Failed to load home: ${e.message}")
-            e.printStackTrace()
-        } finally {
-            isLoading = false
+    // Load content on first composition or when plugins initialize
+    LaunchedEffect(Unit) {
+        // Wait for plugins to be initialized (up to 60 seconds)
+        android.util.Log.d("HomeScreen", "Waiting for plugins to initialize...")
+        kotlinx.coroutines.withTimeoutOrNull(60_000L) {
+            com.cinelab.ui.CinelabActivity.pluginsInitialized.first { it }
         }
+        android.util.Log.d("HomeScreen", "Plugins initialized, loading home content...")
+        viewModel.loadHomeContent(context)
     }
 
-    LazyColumn(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background),
-        contentPadding = PaddingValues(bottom = 24.dp),
+            .background(colors.background)
     ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
         // Hero banner
         if (heroItems.isNotEmpty()) {
             item(key = "hero") {
                 HeroBanner(
                     items = heroItems,
                     onPlay = { item ->
-                        scope.launch(Dispatchers.IO) {
-                            val videoUrl = CinelabBridge.extractVideoUrl(
-                                item.providerName ?: "",
-                                item.providerUrl ?: ""
+                        navController.navigate(
+                            CinelabDestination.Player.createRoute(
+                                providerName = item.providerName ?: "",
+                                providerUrl = item.providerUrl ?: "",
+                                title = item.title ?: ""
                             )
-                            if (videoUrl != null) {
-                                withContext(Dispatchers.Main) {
-                                    navController.navigate(CinelabDestination.Player.createRoute(videoUrl))
-                                }
-                            } else {
-                                withContext(Dispatchers.Main) {
-                                    CinelabBridge.playTitle(context, item.providerName ?: "", item.providerUrl ?: "")
-                                }
-                            }
-                        }
+                        )
                     },
                     onInfo = { item ->
                         navController.navigate(
@@ -183,19 +174,98 @@ fun HomeScreen(navController: NavHostController) {
             item(key = "empty") {
                 EmptyState(
                     title = "No extensions loaded yet",
-                    description = if (loadKey > 0)
-                        "Extensions may still be loading. Install community extensions to start watching."
+                    description = if (homeState is HomeState.Error)
+                        "Failed to load content. Please try again."
                     else
                         "Install a community extension to start watching, then it will appear here.",
                     ctaText = if (CinelabBridge.getPluginCount() == 0) "Browse extensions" else "Retry",
                     onCta = if (CinelabBridge.getPluginCount() == 0) {
                         { navController.navigate(CinelabDestination.Extensions.route) }
                     } else {
-                        { loadKey += 100 }  // Force LaunchedEffect to re-run
+                        { viewModel.loadHomeContent(context, forceRefresh = true) }
                     },
                 )
             }
         }
+        
+        // Show refreshing indicator at bottom when refreshing in background
+        if (isRefreshing) {
+            item(key = "refreshing") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CinelabSpinner()
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = "Refreshing content…",
+                        fontSize = 12.sp,
+                        color = colors.textMuted,
+                    )
+                }
+            }
+        }
+        
+        // Show error banner if there's an error but we have cached content
+        val errorMsg = (homeState as? HomeState.Success)?.error
+        if (errorMsg != null && homeRows.isNotEmpty()) {
+            item(key = "error-banner") {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    color = Color(0xFFE50914).copy(alpha = 0.1f),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Warning,
+                            contentDescription = null,
+                            tint = Color(0xFFE50914),
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Refresh failed",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Showing cached content. Pull down to refresh.",
+                                color = Color.White.copy(alpha = 0.7f),
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    // Add a FloatingActionButton for manual refresh
+    androidx.compose.material3.FloatingActionButton(
+        onClick = { viewModel.loadHomeContent(context, forceRefresh = true) },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(16.dp)
+            .navigationBarsPadding(),
+        containerColor = Color(0xFFE50914),
+        contentColor = Color.White
+    ) {
+        Icon(
+            Icons.Default.Refresh,
+            contentDescription = "Refresh",
+            modifier = Modifier.size(24.dp)
+        )
+    }
     }
 }
 
