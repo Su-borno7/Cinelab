@@ -632,45 +632,55 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Helper function to capture initial system UI state
-    fun captureInitialState(act: Activity): Boolean {
-        // Save orientation
-        previousOrientation = act.requestedOrientation
-        
-        // Save cutout mode
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
-        }
-        
-        // Save system UI state
+    // Helper function to capture system UI state (requires insets/controller)
+    // Returns true if all required state was captured, false otherwise
+    // Never overwrites already-captured values to preserve original state
+    fun captureSystemUIState(act: Activity): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // For Android 11+, check if status, navigation, and caption bars are visible separately
+            // For Android 11+, requires both insets and controller
             val insets = act.window.decorView.rootWindowInsets
-            if (insets != null) {
-                previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
-                previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
-                previousCaptionBarVisible = insets.isVisible(android.view.WindowInsets.Type.captionBar())
-            }
-            // Save systemBarsBehavior
-            act.window.insetsController?.let { controller ->
-                previousSystemBarsBehavior = controller.systemBarsBehavior
-            }
+            val controller = act.window.insetsController
             
-            // Check if we successfully captured all required state
-            return insets != null && act.window.insetsController != null
+            if (insets != null && controller != null) {
+                // Only capture if not already captured (preserve original values)
+                if (previousStatusBarVisible == null) {
+                    previousStatusBarVisible = insets.isVisible(android.view.WindowInsets.Type.statusBars())
+                }
+                if (previousNavBarVisible == null) {
+                    previousNavBarVisible = insets.isVisible(android.view.WindowInsets.Type.navigationBars())
+                }
+                if (previousCaptionBarVisible == null) {
+                    previousCaptionBarVisible = insets.isVisible(android.view.WindowInsets.Type.captionBar())
+                }
+                if (previousSystemBarsBehavior == null) {
+                    previousSystemBarsBehavior = controller.systemBarsBehavior
+                }
+                return true
+            }
+            return false
         } else {
-            // For older versions, save systemUiVisibility flags
+            // For older versions, capture systemUiVisibility flags
             @Suppress("DEPRECATION")
-            previousSystemUiVisibility = act.window.decorView.systemUiVisibility
-            return true // Older versions don't need insets/controller
+            if (previousSystemUiVisibility == 0) {
+                previousSystemUiVisibility = act.window.decorView.systemUiVisibility
+            }
+            return true
         }
     }
 
     // Orientation and system UI handling - save previous state on entry, restore on exit
     DisposableEffect(Unit) {
-        // Attempt to capture state on entry
         activity?.let { act ->
-            initialStateCaptured = captureInitialState(act)
+            // Capture orientation and cutout mode ONCE before changing them
+            // These don't require insets/controller and must be captured before any changes
+            previousOrientation = act.requestedOrientation
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
+            }
+            
+            // Attempt to capture system UI state (may fail if insets/controller unavailable)
+            initialStateCaptured = captureSystemUIState(act)
         }
         
         // Set landscape immediately when player opens
@@ -733,18 +743,23 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Retry capturing initial state if it failed (e.g., insets not yet available)
+    // Retry capturing system UI state if it failed (e.g., insets not yet available)
+    // Note: This uses bounded retries (~3.1s total). If state becomes available after
+    // this window, immersive mode will be skipped for this session. A callback-based
+    // approach (e.g., OnApplyWindowInsetsListener) could remove this limitation but
+    // requires more complex lifecycle management.
     LaunchedEffect(initialStateCaptured) {
         if (!initialStateCaptured) {
             activity?.let { act ->
                 // Retry capture with exponential backoff
+                // captureSystemUIState() preserves already-captured values
                 var retryDelay = 100L
                 val maxRetries = 5
                 var attempt = 0
                 
                 while (!initialStateCaptured && attempt < maxRetries) {
                     delay(retryDelay)
-                    initialStateCaptured = captureInitialState(act)
+                    initialStateCaptured = captureSystemUIState(act)
                     retryDelay *= 2
                     attempt++
                 }
