@@ -1335,7 +1335,7 @@ object CinelabBridge {
                 poster = posterUrl,
                 id = seriesId,
             )
-            com.lagradost.cloudstream3.utils.DataStore.setKey(
+            com.lagradost.cloudstream3.CloudStreamApp.setKey(
                 com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE,
                 seriesId.toString(),
                 headerCached,
