@@ -535,7 +535,6 @@ fun DesktopPlayerScreen(
                     }
                     
                     SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
-                        .setTreatLoadErrorsAsNonFatal(true) // Don't let subtitle failures crash the player
                         .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
                 } catch (e: CancellationException) {
                     throw e
