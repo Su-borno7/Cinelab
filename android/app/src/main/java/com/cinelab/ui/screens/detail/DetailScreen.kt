@@ -137,7 +137,7 @@ fun DetailScreen(
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        items(cast) { actor ->
+                        items(cast, key = { it.name }) { actor ->
                             ActorCard(name = actor.name, role = actor.role, photoUrl = actor.photoUrl)
                         }
                     }
@@ -191,7 +191,7 @@ fun DetailScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.height(gridHeight.coerceAtMost(500.dp)),
                 ) {
-                    items(episodes) { ep ->
+                    items(episodes, key = { it.number }) { ep ->
                         EpisodeButton(
                             number = ep.number,
                             isWatched = ep.isWatched,
@@ -230,7 +230,7 @@ fun DetailScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(recs) { item ->
+                    items(recs, key = { it.id }) { item ->
                         PosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl,

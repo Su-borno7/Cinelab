@@ -265,7 +265,7 @@ private fun InstalledTab() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.height(gridHeight.coerceAtMost(800.dp)),
             ) {
-                items(extensions) { ext ->
+                items(extensions, key = { it.id }) { ext ->
                     ExtensionCard(
                         extension = ext,
                         onToggle = {

@@ -118,7 +118,7 @@ fun LibraryScreen(navController: NavHostController) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(continueWatching) { item ->
+                    items(continueWatching, key = { it.id }) { item ->
                         PosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl,
@@ -145,7 +145,7 @@ fun LibraryScreen(navController: NavHostController) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(collections) { collection ->
+                        items(collections, key = { it }) { collection ->
                             CollectionChip(
                                 name = collection,
                                 isSelected = selectedCollection == collection || (selectedCollection == null && collection == "All"),
@@ -193,7 +193,7 @@ fun LibraryScreen(navController: NavHostController) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.height(gridHeight.coerceAtMost(600.dp)),
                 ) {
-                    items(filteredBookmarks) { item ->
+                    items(filteredBookmarks, key = { it.id }) { item ->
                         PosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl,

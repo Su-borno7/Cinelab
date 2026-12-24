@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -37,7 +38,7 @@ fun HomeScreen(navController: NavHostController) {
     
     // Use ViewModel to persist state across navigation
     val viewModel: HomeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
-    val homeState by viewModel.homeState.collectAsState()
+    val homeState by viewModel.homeState.collectAsStateWithLifecycle()
 
     var selectedTypeIndex by remember { mutableIntStateOf(0) }
     
@@ -151,7 +152,7 @@ fun HomeScreen(navController: NavHostController) {
                 if (filtered.isNotEmpty()) row.copy(items = filtered) else null
             }
         }
-        items(filteredRows) { row ->
+        items(filteredRows, key = { it.title }) { row ->
             HomeRowSection(
                 row = row,
                 onItemClick = { item ->
@@ -480,7 +481,7 @@ private fun HomeRowSection(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(row.items) { item ->
+            items(row.items, key = { it.id }) { item ->
                 PosterCard(
                     title = item.title,
                     posterUrl = item.posterUrl,

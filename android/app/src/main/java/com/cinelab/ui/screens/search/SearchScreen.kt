@@ -246,7 +246,7 @@ fun SearchScreen(navController: NavHostController) {
                     }
                 } else searchResults
 
-                items(filtered) { item ->
+                items(filtered, key = { it.id }) { item ->
                     PosterCard(
                         title = item.title,
                         posterUrl = item.posterUrl,

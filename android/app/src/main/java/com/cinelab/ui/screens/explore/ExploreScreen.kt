@@ -203,7 +203,7 @@ fun ExploreScreen(navController: NavHostController) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(results) { item ->
+                items(results, key = { it.id }) { item ->
                     PosterCard(
                         title = item.title,
                         posterUrl = item.posterUrl,

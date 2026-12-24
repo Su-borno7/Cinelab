@@ -108,7 +108,7 @@ fun DownloadsScreen(navController: NavHostController) {
 
         // Download items
         if (downloads.isNotEmpty()) {
-            items(downloads) { item ->
+            items(downloads, key = { it.id }) { item ->
                 DownloadRow(
                     item = item,
                     onCancel = { item.status = DownloadStatus.CANCELLED },
