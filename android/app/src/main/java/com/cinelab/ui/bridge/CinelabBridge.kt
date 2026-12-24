@@ -346,41 +346,61 @@ object CinelabBridge {
     // ═══════════ Search ═══════════
 
     @Suppress("DEPRECATION_ERROR")
+    /**
+     * Search all enabled providers concurrently with per-provider timeouts.
+     * Returns partial results — fast providers are never discarded because
+     * a slow provider exceeded the overall deadline.
+     *
+     * @param perProviderTimeoutMs Maximum time allowed for each individual provider.
+     *        Providers that exceed this are skipped; their partial results (if any)
+     *        are still included.
+     */
     suspend fun searchAllProviders(
         context: Context,
         query: String,
+        perProviderTimeoutMs: Long = 12_000L,
     ): List<PosterItem> {
-        val results = mutableListOf<PosterItem>()
-        if (query.isBlank()) return results
+        if (query.isBlank()) return emptyList()
 
-        try {
-            val providers = APIHolder.apis
+        val providers = APIHolder.apis
+        if (providers.isEmpty()) return emptyList()
 
-            for (api in providers) {
-                try {
-                    val repo = APIRepository(api)
-                    val searchResp = repo.search(query, 1)
-                    if (searchResp is Resource.Success) {
-                        searchResp.value.items.forEach { sr ->
-                            results.add(PosterItem(
-                                id = "${api.name}_${sr.url}",
-                                title = sr.name,
-                                posterUrl = sr.posterUrl,
-                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                providerName = api.name,
-                                providerUrl = sr.url,
-                            ))
+        // Launch one coroutine per provider; collect results concurrently.
+        return kotlinx.coroutines.coroutineScope {
+            val deferredResults = providers.map { api ->
+                kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
+                    try {
+                        kotlinx.coroutines.withTimeout(perProviderTimeoutMs) {
+                            val repo = APIRepository(api)
+                            val searchResp = repo.search(query, 1)
+                            if (searchResp is Resource.Success) {
+                                searchResp.value.items.map { sr ->
+                                    PosterItem(
+                                        id = "${api.name}_${sr.url}",
+                                        title = sr.name,
+                                        posterUrl = sr.posterUrl,
+                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                        providerName = api.name,
+                                        providerUrl = sr.url,
+                                    )
+                                }
+                            } else {
+                                emptyList()
+                            }
                         }
+                    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                        android.util.Log.w("CinelabBridge", "Search ${api.name} timed out after ${perProviderTimeoutMs}ms")
+                        emptyList()
+                    } catch (e: Exception) {
+                        android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${sanitizeExceptionMessage(e.message)}")
+                        emptyList()
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${sanitizeExceptionMessage(e.message)}")
                 }
             }
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Search failed: ${sanitizeExceptionMessage(e.message)}")
+            // Await all and flatten; partial results from fast providers are preserved
+            // even if slow providers time out.
+            deferredResults.awaitAll().flatten()
         }
-
-        return results
     }
 
     // ═══════════ Detail / Playback ═══════════
@@ -1101,8 +1121,79 @@ object CinelabBridge {
     }
 
     /**
+     * Explicit outcome of a library mutation.
+     * Distinguishes success from removal from failure — the old Boolean
+     * return (true = added, false = removed OR error) was ambiguous.
+     */
+    sealed class LibraryResult {
+        /** Title was added to the library. */
+        data object Added : LibraryResult()
+        /** Title was removed from the library. */
+        data object Removed : LibraryResult()
+        /** The operation failed; [reason] is a human-safe description. */
+        data class Error(val reason: String) : LibraryResult()
+    }
+
+    /**
+     * Add a title to the library.
+     * Returns [LibraryResult.Added] on success, [LibraryResult.Error] on failure.
+     */
+    fun addToLibrary(
+        providerUrl: String,
+        providerName: String,
+        title: String,
+        posterUrl: String?,
+        typeLabel: String?,
+    ): LibraryResult {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            val type = when (typeLabel?.lowercase()) {
+                "movie" -> com.lagradost.cloudstream3.TvType.Movie
+                "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
+                "anime" -> com.lagradost.cloudstream3.TvType.Anime
+                else -> null
+            }
+            val favData = com.lagradost.cloudstream3.utils.DataStoreHelper.FavoritesData(
+                favoritesTime = System.currentTimeMillis(),
+                id = id,
+                latestUpdatedTime = System.currentTimeMillis(),
+                name = title,
+                url = providerUrl,
+                apiName = providerName,
+                type = type,
+                posterUrl = posterUrl,
+                year = null,
+            )
+            com.lagradost.cloudstream3.utils.DataStoreHelper.setFavoritesData(id, favData)
+            LibraryResult.Added
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Add to library failed: ${sanitizeExceptionMessage(e.message)}")
+            LibraryResult.Error("Could not add to library")
+        }
+    }
+
+    /**
+     * Remove a title from the library.
+     * Returns [LibraryResult.Removed] on success, [LibraryResult.Error] on failure.
+     */
+    fun removeFromLibrary(
+        providerUrl: String,
+        providerName: String,
+    ): LibraryResult {
+        return try {
+            val id = generateTitleId(providerUrl, providerName)
+            com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(id)
+            LibraryResult.Removed
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Remove from library failed: ${sanitizeExceptionMessage(e.message)}")
+            LibraryResult.Error("Could not remove from library")
+        }
+    }
+
+    /**
      * Toggle a title in/out of the library.
-     * Returns true if now in library, false if removed.
+     * Returns [LibraryResult.Added] or [LibraryResult.Removed] on success,
+     * [LibraryResult.Error] on failure.
      */
     fun toggleLibrary(
         providerUrl: String,
@@ -1110,41 +1201,20 @@ object CinelabBridge {
         title: String,
         posterUrl: String?,
         typeLabel: String?,
-    ): Boolean {
+    ): LibraryResult {
         return try {
             val id = generateTitleId(providerUrl, providerName)
             val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
             val existing = favorites.firstOrNull { it.id == id }
 
             if (existing != null) {
-                // Remove from library
-                com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(id)
-                false
+                removeFromLibrary(providerUrl, providerName)
             } else {
-                // Add to library
-                val type = when (typeLabel?.lowercase()) {
-                    "movie" -> com.lagradost.cloudstream3.TvType.Movie
-                    "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
-                    "anime" -> com.lagradost.cloudstream3.TvType.Anime
-                    else -> null
-                }
-                val favData = com.lagradost.cloudstream3.utils.DataStoreHelper.FavoritesData(
-                    favoritesTime = System.currentTimeMillis(),
-                    id = id,
-                    latestUpdatedTime = System.currentTimeMillis(),
-                    name = title,
-                    url = providerUrl,
-                    apiName = providerName,
-                    type = type,
-                    posterUrl = posterUrl,
-                    year = null,
-                )
-                com.lagradost.cloudstream3.utils.DataStoreHelper.setFavoritesData(id, favData)
-                true
+                addToLibrary(providerUrl, providerName, title, posterUrl, typeLabel)
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Toggle library failed: ${e.message}")
-            false
+            android.util.Log.w("CinelabBridge", "Toggle library failed: ${sanitizeExceptionMessage(e.message)}")
+            LibraryResult.Error("Could not update library")
         }
     }
 

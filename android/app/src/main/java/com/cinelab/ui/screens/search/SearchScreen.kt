@@ -56,13 +56,18 @@ fun SearchScreen(navController: NavHostController) {
             searchJob?.cancel()
             searchJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    val results = kotlinx.coroutines.withTimeoutOrNull(30_000L) { // 30 second timeout
+                    // searchAllProviders now handles per-provider timeouts internally,
+                    // returning partial results from fast providers even when slow ones
+                    // time out. The outer timeout is a safety net for the entire call.
+                    val results = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
                         CinelabBridge.searchAllProviders(context, query)
                     } ?: emptyList()
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         searchResults = results
                         isSearching = false
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e // Don't swallow cancellation
                 } catch (e: Exception) {
                     android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
@@ -179,7 +184,7 @@ fun SearchScreen(navController: NavHostController) {
         } else if (hasSearched && searchResults.isEmpty()) {
             EmptyState(
                 title = "No results found",
-                description = "Try a different search term or check your extensions.",
+                description = "Try a different search term, check your extensions are enabled, or verify your connection.",
             )
         } else if (!hasSearched) {
             EmptyState(

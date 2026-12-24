@@ -334,7 +334,7 @@ private fun DiscoverTab(onRepoAdded: () -> Unit = {}) {
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
+                    .defaultMinSize(minHeight = 56.dp),
             )
             AccentButton(
                 text = "Add",
