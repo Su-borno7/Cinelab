@@ -1,5 +1,6 @@
 package com.cinelab.ui
 
+import android.os.Build
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.setContent
@@ -59,6 +60,12 @@ class CinelabActivity : AppCompatActivity() {
 
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Disable nav bar contrast enforcement so content extends fully behind
+        // the navigation bar (edge-to-edge skill: SDK 29+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         // Read saved theme preferences
         loadThemePrefs()
