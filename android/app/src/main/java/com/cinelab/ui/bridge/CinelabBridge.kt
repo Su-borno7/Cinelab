@@ -28,6 +28,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
@@ -815,11 +816,12 @@ object CinelabBridge {
     suspend fun loadContinueWatching(context: Context): List<PosterItem> {
         return try {
             // Read resume state IDs from the existing backend (setLastWatched)
-            val resumeWatching = withContext(Dispatchers.IO) {
-                com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds()
-                    ?.mapNotNull { id -> com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched(id) }
-                    ?.sortedBy { -it.updateTime }
-            } ?: return emptyList()
+            val resumeWatching: List<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.ResumeWatching> =
+                withContext(Dispatchers.IO) {
+                    com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds()
+                        ?.mapNotNull { id -> com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched(id) }
+                        ?.sortedBy { -it.updateTime }
+                } ?: return emptyList()
 
             resumeWatching.mapNotNull { resume ->
                 // Read title/poster from our SEPARATE cache (not DOWNLOAD_HEADER_CACHE)
