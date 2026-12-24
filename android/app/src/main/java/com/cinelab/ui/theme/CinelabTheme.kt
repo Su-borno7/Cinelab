@@ -152,6 +152,14 @@ val LightCinelabColors = CinelabColors(
 
 val LocalCinelabColors = staticCompositionLocalOf { DarkCinelabColors }
 
+/**
+ * Shared [SnackbarHostState] provided by the app shell so any screen can
+ * show confirmation or error messages via `LocalSnackbarHost.current`.
+ */
+val LocalSnackbarHost = androidx.compose.runtime.compositionLocalOf<androidx.compose.material3.SnackbarHostState> {
+    error("No SnackbarHostState provided — wrap your content in CinelabNavShell")
+}
+
 enum class CinelabThemeMode { Netflix, AmoledBlack, LinenLight, FollowSystem }
 
 @Composable

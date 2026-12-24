@@ -22,11 +22,13 @@ import com.cinelab.ui.screens.detail.ActorData as DetailActorData
 import com.cinelab.ui.screens.detail.DetailData
 import com.cinelab.ui.screens.detail.EpisodeData
 import com.cinelab.ui.screens.detail.SeasonData
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -347,59 +349,110 @@ object CinelabBridge {
 
     @Suppress("DEPRECATION_ERROR")
     /**
-     * Search all enabled providers concurrently with per-provider timeouts.
-     * Returns partial results — fast providers are never discarded because
-     * a slow provider exceeded the overall deadline.
+     * Outcome of a multi-provider search.  Distinguishes "no matches" from
+     * "some providers failed or timed out" so the UI can show an appropriate
+     * status instead of a misleading "No results found."
+     */
+    sealed class SearchResult {
+        /** All providers responded; [items] may be empty (genuine no-match). */
+        data class Complete(val items: List<PosterItem>) : SearchResult()
+
+        /** Some providers returned results, but others failed or timed out. */
+        data class Partial(
+            val items: List<PosterItem>,
+            val failedProviderCount: Int,
+        ) : SearchResult()
+
+        /** The overall deadline was exceeded; [items] retains what was collected. */
+        data class DeadlineExceeded(
+            val items: List<PosterItem>,
+        ) : SearchResult()
+
+        /** A non-recoverable error prevented any search. */
+        data class Error(val message: String) : SearchResult()
+    }
+
+    /**
+     * Search all enabled providers concurrently with per-provider timeouts
+     * and bounded parallelism.  Returns a [SearchResult] that distinguishes
+     * genuine "no matches" from partial or failed searches.
      *
-     * @param perProviderTimeoutMs Maximum time allowed for each individual provider.
-     *        Providers that exceed this are skipped; their partial results (if any)
-     *        are still included.
+     * @param perProviderTimeoutMs deadline for each individual provider
+     * @param maxConcurrent maximum providers searched in parallel
      */
     suspend fun searchAllProviders(
         context: Context,
         query: String,
         perProviderTimeoutMs: Long = 12_000L,
-    ): List<PosterItem> {
-        if (query.isBlank()) return emptyList()
+        maxConcurrent: Int = 5,
+    ): SearchResult {
+        if (query.isBlank()) return SearchResult.Complete(emptyList())
 
         val providers = APIHolder.apis
-        if (providers.isEmpty()) return emptyList()
+        if (providers.isEmpty()) return SearchResult.Complete(emptyList())
 
-        // Launch one coroutine per provider; collect results concurrently.
-        return kotlinx.coroutines.coroutineScope {
-            val deferredResults = providers.map { api ->
-                kotlinx.coroutines.async(kotlinx.coroutines.Dispatchers.IO) {
-                    try {
-                        kotlinx.coroutines.withTimeout(perProviderTimeoutMs) {
-                            val repo = APIRepository(api)
-                            val searchResp = repo.search(query, 1)
-                            if (searchResp is Resource.Success) {
-                                searchResp.value.items.map { sr ->
-                                    PosterItem(
-                                        id = "${api.name}_${sr.url}",
-                                        title = sr.name,
-                                        posterUrl = sr.posterUrl,
-                                        typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                                        providerName = api.name,
-                                        providerUrl = sr.url,
-                                    )
+        val semaphore = Semaphore(maxConcurrent)
+
+        return try {
+            coroutineScope {
+                data class ProviderResult(
+                    val items: List<PosterItem>,
+                    val timedOut: Boolean,
+                    val failed: Boolean,
+                )
+
+                val deferredResults = providers.map { api ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            try {
+                                val items = withTimeout(perProviderTimeoutMs) {
+                                    val repo = APIRepository(api)
+                                    val searchResp = repo.search(query, 1)
+                                    if (searchResp is Resource.Success) {
+                                        searchResp.value.items.map { sr ->
+                                            PosterItem(
+                                                id = "${api.name}_${sr.url}",
+                                                title = sr.name,
+                                                posterUrl = sr.posterUrl,
+                                                typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
+                                                providerName = api.name,
+                                                providerUrl = sr.url,
+                                            )
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
                                 }
-                            } else {
-                                emptyList()
+                                ProviderResult(items, timedOut = false, failed = false)
+                            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                                android.util.Log.w("CinelabBridge", "Search ${api.name} timed out after ${perProviderTimeoutMs}ms")
+                                ProviderResult(emptyList(), timedOut = true, failed = false)
+                            } catch (e: CancellationException) {
+                                throw e // Propagate structured-concurrency cancellation
+                            } catch (e: Exception) {
+                                android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${sanitizeExceptionMessage(e.message)}")
+                                ProviderResult(emptyList(), timedOut = false, failed = true)
                             }
                         }
-                    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-                        android.util.Log.w("CinelabBridge", "Search ${api.name} timed out after ${perProviderTimeoutMs}ms")
-                        emptyList()
-                    } catch (e: Exception) {
-                        android.util.Log.w("CinelabBridge", "Search ${api.name} failed: ${sanitizeExceptionMessage(e.message)}")
-                        emptyList()
                     }
                 }
+
+                val results = deferredResults.awaitAll()
+                val allItems = results.flatMap { it.items }
+                val failedCount = results.count { it.timedOut || it.failed }
+
+                when {
+                    failedCount == 0 -> SearchResult.Complete(allItems)
+                    allItems.isEmpty() && failedCount > 0 ->
+                        SearchResult.Partial(allItems, failedCount)
+                    else ->
+                        SearchResult.Partial(allItems, failedCount)
+                }
             }
-            // Await all and flatten; partial results from fast providers are preserved
-            // even if slow providers time out.
-            deferredResults.awaitAll().flatten()
+        } catch (e: CancellationException) {
+            throw e // Never swallow structured-concurrency cancellation
+        } catch (e: Exception) {
+            SearchResult.Error(sanitizeExceptionMessage(e.message) ?: "Search failed")
         }
     }
 

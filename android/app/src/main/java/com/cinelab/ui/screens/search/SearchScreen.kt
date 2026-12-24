@@ -40,6 +40,7 @@ fun SearchScreen(navController: NavHostController) {
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
+    var searchStatusMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
@@ -53,25 +54,39 @@ fun SearchScreen(navController: NavHostController) {
             kotlinx.coroutines.delay(400)
             isSearching = true
             hasSearched = true
+            searchStatusMessage = null
             searchJob?.cancel()
             searchJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    // searchAllProviders now handles per-provider timeouts internally,
-                    // returning partial results from fast providers even when slow ones
-                    // time out. The outer timeout is a safety net for the entire call.
-                    val results = kotlinx.coroutines.withTimeoutOrNull(45_000L) {
-                        CinelabBridge.searchAllProviders(context, query)
-                    } ?: emptyList()
+                    val result = CinelabBridge.searchAllProviders(context, query)
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        searchResults = results
+                        when (result) {
+                            is CinelabBridge.SearchResult.Complete -> {
+                                searchResults = result.items
+                                searchStatusMessage = null
+                            }
+                            is CinelabBridge.SearchResult.Partial -> {
+                                searchResults = result.items
+                                searchStatusMessage = "${result.failedProviderCount} provider(s) timed out or failed"
+                            }
+                            is CinelabBridge.SearchResult.DeadlineExceeded -> {
+                                searchResults = result.items
+                                searchStatusMessage = "Search timed out — showing partial results"
+                            }
+                            is CinelabBridge.SearchResult.Error -> {
+                                searchResults = emptyList()
+                                searchStatusMessage = result.message
+                            }
+                        }
                         isSearching = false
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e // Don't swallow cancellation
+                    throw e // Propagate cancellation — don't swallow it
                 } catch (e: Exception) {
                     android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         searchResults = emptyList()
+                        searchStatusMessage = "Search failed"
                         isSearching = false
                     }
                 }
@@ -81,12 +96,14 @@ fun SearchScreen(navController: NavHostController) {
             searchResults = emptyList()
             hasSearched = false
             isSearching = false
+            searchStatusMessage = null
         }
         // When query is shortened (1-2 chars), clear old results
         else if (query.length in 1..2) {
             searchJob?.cancel()
             searchResults = emptyList()
             isSearching = false
+            searchStatusMessage = null
         }
     }
 
@@ -157,6 +174,17 @@ fun SearchScreen(navController: NavHostController) {
 
         // Search status
         if (hasSearched && !isSearching) {
+            // Status message from provider failures/timeouts (if any)
+            if (searchStatusMessage != null) {
+                Text(
+                    text = searchStatusMessage!!,
+                    fontSize = 11.sp,
+                    color = if (searchResults.isEmpty()) colors.danger else colors.textFaint,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.3.sp,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
             Text(
                 text = if (selectedFilter != null) {
                     val fMap = mapOf("Movies" to setOf("movie"), "Series" to setOf("tvseries", "series"), "Anime" to setOf("anime"))
@@ -182,9 +210,14 @@ fun SearchScreen(navController: NavHostController) {
                 items(8) { PosterSkeleton() }
             }
         } else if (hasSearched && searchResults.isEmpty()) {
+            // Distinguish between "no matches" and "all providers failed"
+            val isProviderError = searchStatusMessage != null
             EmptyState(
-                title = "No results found",
-                description = "Try a different search term, check your extensions are enabled, or verify your connection.",
+                title = if (isProviderError) "Search failed" else "No results found",
+                description = if (isProviderError)
+                    "All providers timed out or returned errors. Check your connection and extensions."
+                else
+                    "Try a different search term or check your extensions.",
             )
         } else if (!hasSearched) {
             EmptyState(

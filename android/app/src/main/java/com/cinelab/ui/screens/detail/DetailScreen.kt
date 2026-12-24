@@ -33,6 +33,7 @@ import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.cinelab.ui.theme.LocalSnackbarHost
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -80,7 +81,7 @@ fun DetailScreen(
     var selectedSeason by remember { mutableIntStateOf(0) }
     var isInLibrary by remember { mutableStateOf(CinelabBridge.isInLibrary(providerUrl, providerName)) }
     var showLibraryDialog by remember { mutableStateOf(false) }
-    var toastMessage by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = LocalSnackbarHost.current
 
     LazyColumn(
         modifier = Modifier
@@ -112,31 +113,9 @@ fun DetailScreen(
                 },
                 isInLibrary = isInLibrary,
                 onToggleLibrary = {
-                    // Only allow bookmarking after details are loaded
+                    // Show selection dialog for both add and remove actions
                     if (detailState.value != null) {
-                        if (isInLibrary) {
-                            // Show confirmation dialog before removing
-                            showLibraryDialog = true
-                        } else {
-                            // Add directly with confirmation toast
-                            val result = CinelabBridge.addToLibrary(
-                                providerUrl = providerUrl,
-                                providerName = providerName,
-                                title = detailState.value?.title ?: "",
-                                posterUrl = detailState.value?.posterUrl,
-                                typeLabel = detailState.value?.typeLabel,
-                            )
-                            when (result) {
-                                is CinelabBridge.LibraryResult.Added -> {
-                                    isInLibrary = true
-                                    toastMessage = "Added to library"
-                                }
-                                is CinelabBridge.LibraryResult.Error -> {
-                                    toastMessage = result.reason
-                                }
-                                else -> {}
-                            }
-                        }
+                        showLibraryDialog = true
                     }
                 },
                 isLoading = isLoading.value,
@@ -317,28 +296,139 @@ fun DetailScreen(
         }
     }
 
-    // Library removal confirmation dialog
+    // Library status selection dialog — lets user choose to add or remove
     if (showLibraryDialog) {
+        val title = detailState.value?.title ?: "this title"
         AlertDialog(
             onDismissRequest = { showLibraryDialog = false },
-            title = { Text("Remove from library", fontWeight = FontWeight.Bold) },
-            text = { Text("Remove \"${detailState.value?.title ?: "this title"}\" from your library?") },
-            confirmButton = {
-                TextButton(onClick = {
-                    showLibraryDialog = false
-                    val result = CinelabBridge.removeFromLibrary(providerUrl, providerName)
-                    when (result) {
-                        is CinelabBridge.LibraryResult.Removed -> {
-                            isInLibrary = false
-                            toastMessage = "Removed from library"
-                        }
-                        is CinelabBridge.LibraryResult.Error -> {
-                            toastMessage = result.reason
-                        }
-                        else -> {}
+            title = {
+                Text(
+                    text = if (isInLibrary) "Library" else "Add to library",
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (isInLibrary) {
+                        Text(
+                            text = "\"$title\" is in your library.",
+                            fontSize = 13.sp,
+                            color = colors.textMuted,
+                        )
+                    } else {
+                        Text(
+                            text = "Choose a list for \"$title\":",
+                            fontSize = 13.sp,
+                            color = colors.textMuted,
+                        )
                     }
-                }) {
-                    Text("Remove", color = Color(0xFFE53935))
+                    Spacer(Modifier.height(4.dp))
+
+                    // "My Library" option (always available)
+                    val librarySelected = isInLibrary
+                    Surface(
+                        onClick = {
+                            showLibraryDialog = false
+                            if (librarySelected) {
+                                // Remove from library
+                                scope.launch {
+                                    val result = CinelabBridge.removeFromLibrary(providerUrl, providerName)
+                                    when (result) {
+                                        is CinelabBridge.LibraryResult.Removed -> {
+                                            isInLibrary = false
+                                            snackbarHostState.showSnackbar("Removed from library")
+                                        }
+                                        is CinelabBridge.LibraryResult.Error -> {
+                                            snackbarHostState.showSnackbar(result.reason)
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                            } else {
+                                // Add to library
+                                scope.launch {
+                                    val result = CinelabBridge.addToLibrary(
+                                        providerUrl = providerUrl,
+                                        providerName = providerName,
+                                        title = detailState.value?.title ?: "",
+                                        posterUrl = detailState.value?.posterUrl,
+                                        typeLabel = detailState.value?.typeLabel,
+                                    )
+                                    when (result) {
+                                        is CinelabBridge.LibraryResult.Added -> {
+                                            isInLibrary = true
+                                            snackbarHostState.showSnackbar("Added to library")
+                                        }
+                                        is CinelabBridge.LibraryResult.Error -> {
+                                            snackbarHostState.showSnackbar(result.reason)
+                                        }
+                                        else -> {}
+                                    }
+                                }
+                            }
+                        },
+                        color = if (librarySelected) colors.accentSoft else colors.surface2,
+                        shape = RoundedCornerShape(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (librarySelected) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
+                                contentDescription = null,
+                                tint = if (librarySelected) colors.accent else colors.textMuted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "My Library",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (librarySelected) colors.accent else colors.text,
+                                )
+                                Text(
+                                    text = if (librarySelected) "Tap to remove" else "Save for later",
+                                    fontSize = 11.sp,
+                                    color = colors.textFaint,
+                                )
+                            }
+                            if (librarySelected) {
+                                Text(
+                                    text = "✓",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.accent,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                // Only show remove button if already in library
+                if (isInLibrary) {
+                    TextButton(onClick = {
+                        showLibraryDialog = false
+                        scope.launch {
+                            val result = CinelabBridge.removeFromLibrary(providerUrl, providerName)
+                            when (result) {
+                                is CinelabBridge.LibraryResult.Removed -> {
+                                    isInLibrary = false
+                                    snackbarHostState.showSnackbar("Removed from library")
+                                }
+                                is CinelabBridge.LibraryResult.Error -> {
+                                    snackbarHostState.showSnackbar(result.reason)
+                                }
+                                else -> {}
+                            }
+                        }
+                    }) {
+                        Text("Remove", color = Color(0xFFE53935))
+                    }
                 }
             },
             dismissButton = {
@@ -350,26 +440,6 @@ fun DetailScreen(
             titleContentColor = colors.text,
             textContentColor = colors.textMuted,
         )
-    }
-
-    // Confirmation toast (auto-dismisses after 2 seconds)
-    toastMessage?.let { message ->
-        LaunchedEffect(message) {
-            kotlinx.coroutines.delay(2000)
-            toastMessage = null
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(bottom = 80.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            CinelabToast(
-                message = message,
-                type = if (message.contains("Removed") || message.contains("Added")) ToastType.SUCCESS else ToastType.ERROR,
-                onDismiss = { toastMessage = null },
-            )
-        }
     }
 }
 

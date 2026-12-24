@@ -44,6 +44,7 @@ import com.cinelab.ui.player.DesktopPlayerScreen
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.CinelabThemeMode
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.cinelab.ui.theme.LocalSnackbarHost
 
 /**
  * Main application shell — mirrors the desktop's frameless window with
@@ -136,6 +137,10 @@ fun CinelabNavShell(
     val showTopBar = currentDestination?.route != CinelabDestination.Detail.route &&
                      currentDestination?.route != CinelabDestination.Player.route
 
+    // Shared snackbar host — any screen can show messages through LocalSnackbarHost
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    CompositionLocalProvider(LocalSnackbarHost provides snackbarHostState) {
     Scaffold(
         topBar = {
             AnimatedVisibility(
@@ -153,6 +158,16 @@ fun CinelabNavShell(
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             ) {
                 CinelabBottomBar(navController, currentDestination?.route)
+            }
+        },
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    containerColor = colors.surface2,
+                    contentColor = colors.text,
+                    actionColor = colors.accent,
+                )
             }
         },
         containerColor = colors.background,
@@ -198,6 +213,7 @@ fun CinelabNavShell(
             }
         }
     }
+    } // end CompositionLocalProvider
 }
 
 /**

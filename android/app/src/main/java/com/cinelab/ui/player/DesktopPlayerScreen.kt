@@ -145,6 +145,8 @@ fun DesktopPlayerScreen(
     // Timestamp (elapsedRealtime) of last subtitle selection/deselection by the user.
     // Used to distinguish subtitle-loading errors from video-source errors in onPlayerError.
     var lastSubtitleActionTimeMs by remember { mutableLongStateOf(0L) }
+    // Bounded subtitle recovery attempts — prevents infinite re-prepare loops
+    var subtitleRecoveryAttempts by remember { mutableIntStateOf(0) }
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -361,70 +363,91 @@ fun DesktopPlayerScreen(
                 val sanitizedMessage = error.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
                 android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
                 
-                // Determine if this error is likely caused by a subtitle action
-                // (selecting or deselecting a subtitle track). If so, disable the
-                // subtitle instead of reloading the video source.
-                val timeSinceSubtitleAction = SystemClock.elapsedRealtime() - lastSubtitleActionTimeMs
-                val isSubtitleRelated = lastSubtitleActionTimeMs > 0L && timeSinceSubtitleAction < 5000L
-
-                // Check if this is a period-count mismatch error from MergingMediaSource
-                // Walk the cause chain to find IllegalMergeException
+                // Walk the cause chain to identify the error type.
+                // We look for: (1) period-count mismatch from MergingMediaSource,
+                // (2) subtitle/text-specific source errors, (3) recent subtitle action.
                 var cause: Throwable? = error.cause
                 var isPeriodMismatch = false
+                var isTextSourceError = false
                 while (cause != null) {
                     if (cause is androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException) {
                         if (cause.reason == androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException.REASON_PERIOD_COUNT_MISMATCH) {
                             isPeriodMismatch = true
-                            break
+                        }
+                    }
+                    // Media3 wraps per-source errors in SourceException or
+                    // ParserException; check the error code for text-renderer errors
+                    if (cause is PlaybackException &&
+                        cause.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED) {
+                        // Check if the error mentions "text" or "subtitle" in its message
+                        val msg = cause.message?.lowercase() ?: ""
+                        if (msg.contains("text") || msg.contains("subtitle") || msg.contains("subrip")) {
+                            isTextSourceError = true
                         }
                     }
                     cause = cause.cause
                 }
-                
+
+                // Heuristic: error within 3 seconds of a subtitle action AND
+                // bounded recovery attempts haven't been exhausted.
+                val timeSinceSubtitleAction = SystemClock.elapsedRealtime() - lastSubtitleActionTimeMs
+                val isRecentSubtitleAction = lastSubtitleActionTimeMs > 0L && timeSinceSubtitleAction < 3000L
+                val maxSubtitleRecoveryAttempts = 2
+                val canRecoverSubtitle = isRecentSubtitleAction &&
+                    subtitleRecoveryAttempts < maxSubtitleRecoveryAttempts
+
                 // If period mismatch and subtitles were actually added to merge and haven't tried fallback yet, rebuild without subtitles
                 if (isPeriodMismatch && hasActiveSubtitleSources && !hasTriedVideoOnlyFallback) {
                     android.util.Log.w("DesktopPlayer", "Period count mismatch detected, falling back to video-only")
                     hasTriedVideoOnlyFallback = true
-                    selectedTrackFormatId = null // Disable subtitles in UI
-                    
-                    // Preserve current position and play/pause intent (not actual playing state)
+                    selectedTrackFormatId = null
+                    subtitleRecoveryAttempts = 0
+
                     val currentPositionMs = exoPlayer.currentPosition
                     val wasPlaying = exoPlayer.playWhenReady
-                    
-                    // Rebuild source without subtitles
                     rebuildSourceVideoOnly(currentPositionMs, wasPlaying)
                     return
                 }
 
-                // If the error occurred shortly after a subtitle selection/deselection,
-                // treat it as a subtitle loading failure. Disable the subtitle track and
-                // keep the video playing at its current position instead of advancing
-                // to the next source (which would restart playback from 0).
-                if (isSubtitleRelated) {
-                    android.util.Log.w("DesktopPlayer", "Error likely caused by subtitle action, disabling subtitles")
+                // If the error is likely from a subtitle action (recent action + bounded attempts),
+                // disable the subtitle track and re-prepare at the current position.
+                if (canRecoverSubtitle || isTextSourceError) {
+                    subtitleRecoveryAttempts++
+                    android.util.Log.w("DesktopPlayer",
+                        "Subtitle-related error (attempt $subtitleRecoveryAttempts/$maxSubtitleRecoveryAttempts), disabling subtitles")
                     selectedTrackFormatId = null
+                    lastSubtitleActionTimeMs = 0L // Reset so repeated errors aren't misattributed
                     trackSelector.parameters = trackSelector.buildUponParameters()
                         .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
                         .build()
-                    // Re-prepare the player at the current position to recover
+                    // Re-prepare the player at the current position to recover.
+                    // If this fails, fall through to source-level recovery below.
                     val savedPosition = exoPlayer.currentPosition
                     val wasPlaying = exoPlayer.playWhenReady
+                    var recovered = false
                     try {
                         exoPlayer.prepare()
                         if (savedPosition > 0) exoPlayer.seekTo(savedPosition)
                         exoPlayer.playWhenReady = wasPlaying
+                        recovered = true
                     } catch (_: Exception) {
-                        // If re-prepare fails, fall through to source-level recovery
+                        // Recovery failed — fall through to source-level recovery
                     }
-                    Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
-                    return
+                    if (recovered) {
+                        Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    // If we get here, recovery failed — fall through to next-source logic
                 }
+
+                // Reset subtitle recovery counter when a non-subtitle error occurs
+                subtitleRecoveryAttempts = 0
 
                 // Video source error — try next source on failure
                 if (currentLinkIndex < links.size - 1) {
                     android.util.Log.d("DesktopPlayer", "Trying next source...")
-                    hasTriedVideoOnlyFallback = false // Reset for next source
+                    hasTriedVideoOnlyFallback = false
                     currentLinkIndex++
                 } else {
                     hasError = true
@@ -497,22 +520,26 @@ fun DesktopPlayerScreen(
                     // Detect MIME type from path extension (not query parameters).
                     // Also scan the full URL for format hints (some providers use
                     // extensionless URLs like /download/subformat-vtt/fileid).
-                    // When no format can be determined, default to SRT (the most
-                    // common subtitle format) instead of skipping — this matches
-                    // the behaviour of the legacy player.
+                    // When the format cannot be determined, skip the track and report
+                    // it as unsupported — do NOT guess SRT, which would cause Media3
+                    // to fail at parse time with a misleading error.
                     val fullUrl = subtitle.url.lowercase()
-                    val mimeType = when {
-                        path.endsWith(".vtt") || fullUrl.contains("vtt") -> "text/vtt"
-                        path.endsWith(".srt") || fullUrl.contains("srt") -> "application/x-subrip"
-                        path.endsWith(".ass") || fullUrl.contains(".ass") -> "text/x-ssa"
-                        path.endsWith(".ssa") || fullUrl.contains(".ssa") -> "text/x-ssa"
-                        path.endsWith(".ttml") || fullUrl.contains("ttml") -> "application/ttml+xml"
-                        path.endsWith(".xml") -> "application/ttml+xml"
-                        else -> {
-                            // Default to SRT for extensionless URLs (most providers serve SRT)
-                            android.util.Log.d("DesktopPlayer", "Unknown subtitle format for track $index, defaulting to SRT")
-                            "application/x-subrip"
-                        }
+                    val mimeType: String? = when {
+                        path.endsWith(".vtt") -> "text/vtt"
+                        path.endsWith(".srt") -> "application/x-subrip"
+                        path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
+                        path.endsWith(".ttml") || path.endsWith(".xml") -> "application/ttml+xml"
+                        // URL-path hints for extensionless URLs
+                        fullUrl.contains("/vtt") || fullUrl.contains("subformat=vtt") -> "text/vtt"
+                        fullUrl.contains("/srt") || fullUrl.contains("subformat=srt") -> "application/x-subrip"
+                        fullUrl.contains(".ass") || fullUrl.contains(".ssa") -> "text/x-ssa"
+                        else -> null // Unknown format — will be skipped below
+                    }
+
+                    if (mimeType == null) {
+                        android.util.Log.w("DesktopPlayer",
+                            "Unsupported subtitle format for track $index — skipping (URL path has no recognisable extension)")
+                        return@mapIndexedNotNull null
                     }
                     
                     // Generate a distinct ID for each external subtitle to help Media3 distinguish them
@@ -1113,6 +1140,7 @@ fun DesktopPlayerScreen(
                                                 // Mark the time of this subtitle action so onPlayerError
                                                 // can distinguish subtitle-load failures from video-source failures
                                                 lastSubtitleActionTimeMs = SystemClock.elapsedRealtime()
+                                                subtitleRecoveryAttempts = 0 // Reset bounded recovery counter
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
