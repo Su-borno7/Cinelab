@@ -1333,6 +1333,7 @@ object CinelabBridge {
                 type = type,
                 name = title,
                 poster = posterUrl,
+                cacheTime = System.currentTimeMillis(),
                 id = seriesId,
             )
             com.lagradost.cloudstream3.CloudStreamApp.setKey(
