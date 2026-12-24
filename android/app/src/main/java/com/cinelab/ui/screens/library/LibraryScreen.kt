@@ -44,8 +44,15 @@ fun LibraryScreen(navController: NavHostController) {
     val continueWatching = remember { mutableStateListOf<PosterItem>() }
     val bookmarks = remember { mutableStateListOf<PosterItem>() }
 
-    // Load from bridge on first composition
+    // Load from bridge — re-runs each time the screen becomes visible
+    // (LaunchedEffect with a timestamp key ensures reload on navigation back)
+    var refreshKey by remember { mutableIntStateOf(0) }
     LaunchedEffect(Unit) {
+        // Increment refresh key whenever this composable is active, triggering a reload.
+        // This handles the case where the user plays something and navigates back.
+        refreshKey++
+    }
+    LaunchedEffect(refreshKey) {
         try {
             bookmarks.clear()
             bookmarks.addAll(CinelabBridge.loadLibrary(context))

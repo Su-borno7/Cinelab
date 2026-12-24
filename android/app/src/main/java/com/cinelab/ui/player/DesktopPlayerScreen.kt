@@ -142,11 +142,6 @@ fun DesktopPlayerScreen(
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
-    // Timestamp (elapsedRealtime) of last subtitle selection/deselection by the user.
-    // Used to distinguish subtitle-loading errors from video-source errors in onPlayerError.
-    var lastSubtitleActionTimeMs by remember { mutableLongStateOf(0L) }
-    // Bounded subtitle recovery attempts — prevents infinite re-prepare loops
-    var subtitleRecoveryAttempts by remember { mutableIntStateOf(0) }
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -349,6 +344,36 @@ fun DesktopPlayerScreen(
 
     // Add listener once, not on every source change
     DisposableEffect(exoPlayer) {
+        // AnalyticsListener to detect per-source load errors (subtitle-specific failures).
+        // This is more reliable than timing heuristics: Media3 fires onLoadError when
+        // a SingleSampleMediaSource (subtitle) fails to load, even if the player
+        // continues playing the video.
+        val analyticsListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onLoadError(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                error: java.io.IOException,
+                wasCanceled: Boolean,
+            ) {
+                // Only care about text track load errors
+                if (mediaLoadData.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT) {
+                    val sanitizedMsg = error.message?.replace(Regex("https?://[^\\s]+"), "[URL]") ?: "unknown"
+                    android.util.Log.w("DesktopPlayer",
+                        "Subtitle source load error: ${error.javaClass.simpleName}: $sanitizedMsg (canceled=$wasCanceled)")
+                    if (!wasCanceled) {
+                        // Show toast on main thread — subtitle failed to load
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
+                            // Clear selection UI since the subtitle isn't available
+                            selectedTrackFormatId = null
+                        }
+                    }
+                }
+            }
+        }
+        exoPlayer.addAnalyticsListener(analyticsListener)
+
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 isLoading = state == Player.STATE_BUFFERING
@@ -362,46 +387,27 @@ fun DesktopPlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 val sanitizedMessage = error.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
                 android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
-                
-                // Walk the cause chain to identify the error type.
-                // We look for: (1) period-count mismatch from MergingMediaSource,
-                // (2) subtitle/text-specific source errors, (3) recent subtitle action.
+
+                // Walk the cause chain to check for period-count mismatch from MergingMediaSource.
+                // Subtitle load errors are now handled by AnalyticsListener.onLoadError +
+                // setTreatLoadErrorsAsNonFatal, so they no longer reach onPlayerError.
                 var cause: Throwable? = error.cause
                 var isPeriodMismatch = false
-                var isTextSourceError = false
                 while (cause != null) {
                     if (cause is androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException) {
                         if (cause.reason == androidx.media3.exoplayer.source.MergingMediaSource.IllegalMergeException.REASON_PERIOD_COUNT_MISMATCH) {
                             isPeriodMismatch = true
                         }
                     }
-                    // Media3 wraps per-source errors in SourceException or
-                    // ParserException; check the error code for text-renderer errors
-                    if (cause is PlaybackException &&
-                        cause.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED) {
-                        // Check if the error mentions "text" or "subtitle" in its message
-                        val msg = cause.message?.lowercase() ?: ""
-                        if (msg.contains("text") || msg.contains("subtitle") || msg.contains("subrip")) {
-                            isTextSourceError = true
-                        }
-                    }
                     cause = cause.cause
                 }
 
-                // Heuristic: error within 3 seconds of a subtitle action AND
-                // bounded recovery attempts haven't been exhausted.
-                val timeSinceSubtitleAction = SystemClock.elapsedRealtime() - lastSubtitleActionTimeMs
-                val isRecentSubtitleAction = lastSubtitleActionTimeMs > 0L && timeSinceSubtitleAction < 3000L
-                val maxSubtitleRecoveryAttempts = 2
-                val canRecoverSubtitle = isRecentSubtitleAction &&
-                    subtitleRecoveryAttempts < maxSubtitleRecoveryAttempts
-
-                // If period mismatch and subtitles were actually added to merge and haven't tried fallback yet, rebuild without subtitles
+                // If period mismatch and subtitles were merged and haven't tried fallback yet,
+                // rebuild without subtitles.
                 if (isPeriodMismatch && hasActiveSubtitleSources && !hasTriedVideoOnlyFallback) {
-                    android.util.Log.w("DesktopPlayer", "Period count mismatch detected, falling back to video-only")
+                    android.util.Log.w("DesktopPlayer", "Period count mismatch, falling back to video-only")
                     hasTriedVideoOnlyFallback = true
                     selectedTrackFormatId = null
-                    subtitleRecoveryAttempts = 0
 
                     val currentPositionMs = exoPlayer.currentPosition
                     val wasPlaying = exoPlayer.playWhenReady
@@ -409,42 +415,7 @@ fun DesktopPlayerScreen(
                     return
                 }
 
-                // If the error is likely from a subtitle action (recent action + bounded attempts),
-                // disable the subtitle track and re-prepare at the current position.
-                if (canRecoverSubtitle || isTextSourceError) {
-                    subtitleRecoveryAttempts++
-                    android.util.Log.w("DesktopPlayer",
-                        "Subtitle-related error (attempt $subtitleRecoveryAttempts/$maxSubtitleRecoveryAttempts), disabling subtitles")
-                    selectedTrackFormatId = null
-                    lastSubtitleActionTimeMs = 0L // Reset so repeated errors aren't misattributed
-                    trackSelector.parameters = trackSelector.buildUponParameters()
-                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
-                        .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
-                        .build()
-                    // Re-prepare the player at the current position to recover.
-                    // If this fails, fall through to source-level recovery below.
-                    val savedPosition = exoPlayer.currentPosition
-                    val wasPlaying = exoPlayer.playWhenReady
-                    var recovered = false
-                    try {
-                        exoPlayer.prepare()
-                        if (savedPosition > 0) exoPlayer.seekTo(savedPosition)
-                        exoPlayer.playWhenReady = wasPlaying
-                        recovered = true
-                    } catch (_: Exception) {
-                        // Recovery failed — fall through to source-level recovery
-                    }
-                    if (recovered) {
-                        Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
-                        return
-                    }
-                    // If we get here, recovery failed — fall through to next-source logic
-                }
-
-                // Reset subtitle recovery counter when a non-subtitle error occurs
-                subtitleRecoveryAttempts = 0
-
-                // Video source error — try next source on failure
+                // Video source error — try next source on failure.
                 if (currentLinkIndex < links.size - 1) {
                     android.util.Log.d("DesktopPlayer", "Trying next source...")
                     hasTriedVideoOnlyFallback = false
@@ -467,6 +438,7 @@ fun DesktopPlayerScreen(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            exoPlayer.removeAnalyticsListener(analyticsListener)
         }
     }
     
@@ -563,6 +535,7 @@ fun DesktopPlayerScreen(
                     }
                     
                     SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
+                        .setTreatLoadErrorsAsNonFatal(true) // Don't let subtitle failures crash the player
                         .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
                 } catch (e: CancellationException) {
                     throw e
@@ -596,6 +569,17 @@ fun DesktopPlayerScreen(
             exoPlayer.setMediaSource(mergedSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
+
+            // Restore saved watch position (continue watching)
+            val savedProgress = CinelabBridge.getWatchProgress(providerUrl, providerName)
+            if (savedProgress != null) {
+                val (savedPos, savedDur) = savedProgress
+                // Only restore if position is meaningful and not near the end (> 95% watched = start over)
+                if (savedPos > 5_000L && savedDur > 0L && savedPos * 100L / savedDur < 95L) {
+                    exoPlayer.seekTo(savedPos)
+                    android.util.Log.d("DesktopPlayer", "Restored watch position: ${savedPos / 1000}s / ${savedDur / 1000}s")
+                }
+            }
             
         } catch (e: CancellationException) {
             throw e
@@ -607,12 +591,34 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Update position periodically
+    // Update position periodically and save continue watching progress
     LaunchedEffect(Unit) {
+        var lastSaveTimeMs = 0L
         while (true) {
             currentPosition = exoPlayer.currentPosition
             duration = exoPlayer.duration.coerceAtLeast(0)
             bufferedPosition = exoPlayer.bufferedPosition
+
+            // Save continue watching progress every 10 seconds (not more often to avoid I/O pressure)
+            val now = SystemClock.elapsedRealtime()
+            if (duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+                lastSaveTimeMs = now
+                // Capture values before entering IO dispatcher
+                val savePos = currentPosition
+                val saveDur = duration
+                withContext(Dispatchers.IO) {
+                    CinelabBridge.saveWatchProgress(
+                        providerUrl = providerUrl,
+                        providerName = providerName,
+                        title = title,
+                        posterUrl = null, // Not available in player route
+                        typeLabel = if (isEpisode) "Series" else "Movie",
+                        positionMs = savePos,
+                        durationMs = saveDur,
+                    )
+                }
+            }
+
             delay(500)
         }
     }
@@ -759,6 +765,25 @@ fun DesktopPlayerScreen(
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
         onDispose {
+            // Save continue watching progress one last time before releasing the player
+            try {
+                val finalPos = exoPlayer.currentPosition
+                val finalDur = exoPlayer.duration.coerceAtLeast(0)
+                if (finalDur > 30_000L && finalPos > 0L) {
+                    CinelabBridge.saveWatchProgress(
+                        providerUrl = providerUrl,
+                        providerName = providerName,
+                        title = title,
+                        posterUrl = null,
+                        typeLabel = if (isEpisode) "Series" else "Movie",
+                        positionMs = finalPos,
+                        durationMs = finalDur,
+                    )
+                }
+            } catch (_: Exception) {
+                // Best-effort save — don't block exit
+            }
+
             // Notify manager that player is no longer active
             WindowStateManager.onPlayerInactive()
             exoPlayer.release()
@@ -1102,7 +1127,6 @@ fun DesktopPlayerScreen(
                                     Surface(
                                         onClick = {
                                             selectedTrackFormatId = null
-                                            lastSubtitleActionTimeMs = SystemClock.elapsedRealtime()
                                             // Disable all subtitle tracks by clearing overrides and disabling track type
                                             trackSelector.parameters = trackSelector.buildUponParameters()
                                                 .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
@@ -1137,10 +1161,6 @@ fun DesktopPlayerScreen(
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
                                             if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex < group.length) {
-                                                // Mark the time of this subtitle action so onPlayerError
-                                                // can distinguish subtitle-load failures from video-source failures
-                                                lastSubtitleActionTimeMs = SystemClock.elapsedRealtime()
-                                                subtitleRecoveryAttempts = 0 // Reset bounded recovery counter
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,

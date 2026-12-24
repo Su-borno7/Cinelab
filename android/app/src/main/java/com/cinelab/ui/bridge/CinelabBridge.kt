@@ -1271,6 +1271,94 @@ object CinelabBridge {
         }
     }
 
+    // ═══════════ Continue Watching ═══════════
+
+    /**
+     * Save watch progress for a title so it appears in Continue Watching.
+     *
+     * Stores both the position/duration (via [DataStoreHelper.setViewPos]) and
+     * the resume metadata (via [DataStoreHelper.setLastWatched] + download
+     * header cache) so that the library screen can display the title, poster,
+     * and progress bar.
+     *
+     * @param providerUrl   The URL that identifies this title (movie URL or episode URL)
+     * @param providerName  The provider name
+     * @param title         Display title
+     * @param posterUrl     Poster image URL
+     * @param typeLabel     Content type ("Movie", "Series", "Anime")
+     * @param positionMs    Current playback position in milliseconds
+     * @param durationMs    Total duration in milliseconds
+     * @param parentId      Optional parent series ID (for episodes). If null, derived from providerUrl.
+     * @param episodeNumber Optional episode number (for series)
+     * @param seasonNumber  Optional season number (for series)
+     */
+    fun saveWatchProgress(
+        providerUrl: String,
+        providerName: String,
+        title: String,
+        posterUrl: String?,
+        typeLabel: String?,
+        positionMs: Long,
+        durationMs: Long,
+        parentId: Int? = null,
+        episodeNumber: Int? = null,
+        seasonNumber: Int? = null,
+    ) {
+        try {
+            val contentId = generateTitleId(providerUrl, providerName)
+            val seriesId = parentId ?: contentId // Use content ID as parent for movies
+
+            // Store position/duration (used by getViewPos for progress bar)
+            com.lagradost.cloudstream3.utils.DataStoreHelper.setViewPos(contentId, positionMs, durationMs)
+
+            // Store resume metadata (used by getResumeWatching for the list)
+            com.lagradost.cloudstream3.utils.DataStoreHelper.setLastWatched(
+                parentId = seriesId,
+                episodeId = contentId,
+                episode = episodeNumber,
+                season = seasonNumber,
+            )
+
+            // Store title/poster in the download header cache (used by getResumeWatching
+            // to display title, poster, and type in the continue watching list)
+            val type = when (typeLabel?.lowercase()) {
+                "movie" -> com.lagradost.cloudstream3.TvType.Movie
+                "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
+                "anime" -> com.lagradost.cloudstream3.TvType.Anime
+                else -> com.lagradost.cloudstream3.TvType.Others
+            }
+            val headerCached = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached(
+                apiName = providerName,
+                url = providerUrl,
+                type = type,
+                name = title,
+                poster = posterUrl,
+                id = seriesId,
+            )
+            com.lagradost.cloudstream3.utils.DataStore.setKey(
+                com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE,
+                seriesId.toString(),
+                headerCached,
+            )
+        } catch (e: Exception) {
+            android.util.Log.w("CinelabBridge", "Save watch progress failed: ${sanitizeExceptionMessage(e.message)}")
+        }
+    }
+
+    /**
+     * Get saved watch progress for a title.
+     * Returns a Pair of (positionMs, durationMs) or null if no progress saved.
+     */
+    fun getWatchProgress(providerUrl: String, providerName: String): Pair<Long, Long>? {
+        return try {
+            val contentId = generateTitleId(providerUrl, providerName)
+            val posDur = com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos(contentId)
+            posDur?.let { Pair(it.position, it.duration) }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     // ═══════════ Settings ═══════════
 
     /**
