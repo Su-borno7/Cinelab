@@ -3,6 +3,8 @@ package com.cinelab.ui.player
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Build
+import android.os.SystemClock
+import android.widget.Toast
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
@@ -140,6 +142,9 @@ fun DesktopPlayerScreen(
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
+    // Timestamp (elapsedRealtime) of last subtitle selection/deselection by the user.
+    // Used to distinguish subtitle-loading errors from video-source errors in onPlayerError.
+    var lastSubtitleActionTimeMs by remember { mutableLongStateOf(0L) }
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -356,6 +361,12 @@ fun DesktopPlayerScreen(
                 val sanitizedMessage = error.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
                 android.util.Log.e("DesktopPlayer", "Playback error: ${error.errorCodeName}: $sanitizedMessage")
                 
+                // Determine if this error is likely caused by a subtitle action
+                // (selecting or deselecting a subtitle track). If so, disable the
+                // subtitle instead of reloading the video source.
+                val timeSinceSubtitleAction = SystemClock.elapsedRealtime() - lastSubtitleActionTimeMs
+                val isSubtitleRelated = lastSubtitleActionTimeMs > 0L && timeSinceSubtitleAction < 5000L
+
                 // Check if this is a period-count mismatch error from MergingMediaSource
                 // Walk the cause chain to find IllegalMergeException
                 var cause: Throwable? = error.cause
@@ -384,8 +395,33 @@ fun DesktopPlayerScreen(
                     rebuildSourceVideoOnly(currentPositionMs, wasPlaying)
                     return
                 }
-                
-                // Try next source on failure
+
+                // If the error occurred shortly after a subtitle selection/deselection,
+                // treat it as a subtitle loading failure. Disable the subtitle track and
+                // keep the video playing at its current position instead of advancing
+                // to the next source (which would restart playback from 0).
+                if (isSubtitleRelated) {
+                    android.util.Log.w("DesktopPlayer", "Error likely caused by subtitle action, disabling subtitles")
+                    selectedTrackFormatId = null
+                    trackSelector.parameters = trackSelector.buildUponParameters()
+                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    // Re-prepare the player at the current position to recover
+                    val savedPosition = exoPlayer.currentPosition
+                    val wasPlaying = exoPlayer.playWhenReady
+                    try {
+                        exoPlayer.prepare()
+                        if (savedPosition > 0) exoPlayer.seekTo(savedPosition)
+                        exoPlayer.playWhenReady = wasPlaying
+                    } catch (_: Exception) {
+                        // If re-prepare fails, fall through to source-level recovery
+                    }
+                    Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
+                    return
+                }
+
+                // Video source error — try next source on failure
                 if (currentLinkIndex < links.size - 1) {
                     android.util.Log.d("DesktopPlayer", "Trying next source...")
                     hasTriedVideoOnlyFallback = false // Reset for next source
@@ -458,19 +494,24 @@ fun DesktopPlayerScreen(
                     val uri = android.net.Uri.parse(subtitle.url)
                     val path = uri.path?.lowercase() ?: ""
                     
-                    // Detect MIME type from path extension (not query parameters)
-                    // Skip subtitles with unknown formats to avoid playback issues
+                    // Detect MIME type from path extension (not query parameters).
+                    // Also scan the full URL for format hints (some providers use
+                    // extensionless URLs like /download/subformat-vtt/fileid).
+                    // When no format can be determined, default to SRT (the most
+                    // common subtitle format) instead of skipping — this matches
+                    // the behaviour of the legacy player.
+                    val fullUrl = subtitle.url.lowercase()
                     val mimeType = when {
-                        path.endsWith(".vtt") -> "text/vtt"
-                        path.endsWith(".srt") -> "application/x-subrip"
-                        path.endsWith(".ass") -> "text/x-ssa"
-                        path.endsWith(".ssa") -> "text/x-ssa"
-                        path.endsWith(".ttml") -> "application/ttml+xml"
+                        path.endsWith(".vtt") || fullUrl.contains("vtt") -> "text/vtt"
+                        path.endsWith(".srt") || fullUrl.contains("srt") -> "application/x-subrip"
+                        path.endsWith(".ass") || fullUrl.contains(".ass") -> "text/x-ssa"
+                        path.endsWith(".ssa") || fullUrl.contains(".ssa") -> "text/x-ssa"
+                        path.endsWith(".ttml") || fullUrl.contains("ttml") -> "application/ttml+xml"
                         path.endsWith(".xml") -> "application/ttml+xml"
                         else -> {
-                            // Log only index, not provider-supplied language (unvalidated data)
-                            android.util.Log.w("DesktopPlayer", "Unknown subtitle format for track $index, skipping")
-                            return@mapIndexedNotNull null // Skip unknown formats
+                            // Default to SRT for extensionless URLs (most providers serve SRT)
+                            android.util.Log.d("DesktopPlayer", "Unknown subtitle format for track $index, defaulting to SRT")
+                            "application/x-subrip"
                         }
                     }
                     
@@ -841,6 +882,11 @@ fun DesktopPlayerScreen(
                     useController = false
                     player = exoPlayer
                     resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    // Ensure the subtitle view is visible and configured.
+                    // PlayerView creates a SubtitleView by default, but we set
+                    // a transparent background and some padding for readability.
+                    subtitleView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    subtitleView?.setPadding(16, 0, 16, 48)
                 }
             },
             modifier = Modifier
@@ -1029,6 +1075,7 @@ fun DesktopPlayerScreen(
                                     Surface(
                                         onClick = {
                                             selectedTrackFormatId = null
+                                            lastSubtitleActionTimeMs = SystemClock.elapsedRealtime()
                                             // Disable all subtitle tracks by clearing overrides and disabling track type
                                             trackSelector.parameters = trackSelector.buildUponParameters()
                                                 .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
@@ -1063,6 +1110,9 @@ fun DesktopPlayerScreen(
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
                                             if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex < group.length) {
+                                                // Mark the time of this subtitle action so onPlayerError
+                                                // can distinguish subtitle-load failures from video-source failures
+                                                lastSubtitleActionTimeMs = SystemClock.elapsedRealtime()
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
