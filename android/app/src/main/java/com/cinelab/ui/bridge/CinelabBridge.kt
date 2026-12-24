@@ -782,27 +782,68 @@ object CinelabBridge {
             favorites.forEach { fav ->
                 com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(fav.id)
             }
-            // Clear all resume watching state
+            // Clear all resume watching state (position/duration + last watched)
             com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds()
+            // Clear the separate continue watching metadata cache
+            try {
+                val cwKeys = com.lagradost.cloudstream3.CloudStreamApp.getKeys(CONTINUE_WATCHING_CACHE)
+                cwKeys?.forEach { key ->
+                    com.lagradost.cloudstream3.CloudStreamApp.removeKey(CONTINUE_WATCHING_CACHE, key)
+                }
+            } catch (_: Exception) { /* best effort */ }
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Clear library failed: ${e.message}")
         }
     }
 
+    /**
+     * Metadata stored separately from downloads so continue watching items
+     * never appear in the Downloads screen and vice versa.
+     */
+    @kotlinx.serialization.Serializable
+    data class ContinueWatchingEntry(
+        val title: String,
+        val posterUrl: String?,
+        val typeLabel: String?,
+        val providerName: String,
+        val providerUrl: String,
+        val timestamp: Long,
+    )
+
+    private const val CONTINUE_WATCHING_CACHE = "cinelab_continue_watching_cache"
+
     suspend fun loadContinueWatching(context: Context): List<PosterItem> {
         return try {
-            val resumeWatching = com.lagradost.cloudstream3.ui.home.HomeViewModel.getResumeWatching()
-            resumeWatching?.map { resume ->
+            // Read resume state IDs from the existing backend (setLastWatched)
+            val resumeWatching = withContext(Dispatchers.IO) {
+                com.lagradost.cloudstream3.utils.DataStoreHelper.getAllResumeStateIds()
+                    ?.mapNotNull { id -> com.lagradost.cloudstream3.utils.DataStoreHelper.getLastWatched(id) }
+                    ?.sortedBy { -it.updateTime }
+            } ?: return emptyList()
+
+            resumeWatching.mapNotNull { resume ->
+                // Read title/poster from our SEPARATE cache (not DOWNLOAD_HEADER_CACHE)
+                val entry = with(com.lagradost.cloudstream3.utils.DataStore) {
+                    context.getKey<ContinueWatchingEntry>(
+                        CONTINUE_WATCHING_CACHE,
+                        resume.parentId.toString(),
+                    )
+                } ?: return@mapNotNull null // Skip if no metadata (wasn't saved by our player)
+
+                val watchPos = com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos(resume.episodeId)
+
                 PosterItem(
                     id = "resume_${resume.parentId}",
-                    title = resume.name,
-                    posterUrl = resume.posterUrl,
-                    typeLabel = resume.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
-                    providerName = resume.apiName,
-                    providerUrl = resume.url,
-                    progressFraction = if (resume.watchPos?.duration == 0L) null else resume.watchPos?.let { (it.position.toFloat() / it.duration.toFloat()).coerceIn(0f, 1f) },
+                    title = entry.title,
+                    posterUrl = entry.posterUrl,
+                    typeLabel = entry.typeLabel,
+                    providerName = entry.providerName,
+                    providerUrl = entry.providerUrl,
+                    progressFraction = if (watchPos?.duration == 0L) null else watchPos?.let {
+                        (it.position.toFloat() / it.duration.toFloat()).coerceIn(0f, 1f)
+                    },
                 )
-            } ?: emptyList()
+            }
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Continue watching load failed: ${e.message}")
             emptyList()
@@ -1319,27 +1360,22 @@ object CinelabBridge {
                 season = seasonNumber,
             )
 
-            // Store title/poster in the download header cache (used by getResumeWatching
-            // to display title, poster, and type in the continue watching list)
-            val type = when (typeLabel?.lowercase()) {
-                "movie" -> com.lagradost.cloudstream3.TvType.Movie
-                "series", "tvseries" -> com.lagradost.cloudstream3.TvType.TvSeries
-                "anime" -> com.lagradost.cloudstream3.TvType.Anime
-                else -> com.lagradost.cloudstream3.TvType.Others
-            }
-            val headerCached = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached(
-                apiName = providerName,
-                url = providerUrl,
-                type = type,
-                name = title,
-                poster = posterUrl,
-                cacheTime = System.currentTimeMillis(),
-                id = seriesId,
+            // Store title/poster in a SEPARATE continue watching cache.
+            // We do NOT write to DOWNLOAD_HEADER_CACHE to avoid making played
+            // items appear in the Downloads screen or overwriting real download
+            // metadata.
+            val cwEntry = ContinueWatchingEntry(
+                title = title,
+                posterUrl = posterUrl,
+                typeLabel = typeLabel,
+                providerName = providerName,
+                providerUrl = providerUrl,
+                timestamp = System.currentTimeMillis(),
             )
             com.lagradost.cloudstream3.CloudStreamApp.setKey(
-                com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE,
+                CONTINUE_WATCHING_CACHE,
                 seriesId.toString(),
-                headerCached,
+                cwEntry,
             )
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Save watch progress failed: ${sanitizeExceptionMessage(e.message)}")

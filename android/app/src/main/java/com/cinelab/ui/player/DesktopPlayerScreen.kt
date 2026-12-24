@@ -142,6 +142,10 @@ fun DesktopPlayerScreen(
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
+    // Set of active subtitle URIs for matching load errors.
+    // SingleSampleMediaSource may report TRACK_TYPE_UNKNOWN in onLoadError,
+    // so we match by URI instead of trackType.
+    var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode) {
@@ -345,9 +349,10 @@ fun DesktopPlayerScreen(
     // Add listener once, not on every source change
     DisposableEffect(exoPlayer) {
         // AnalyticsListener to detect per-source load errors (subtitle-specific failures).
-        // This is more reliable than timing heuristics: Media3 fires onLoadError when
-        // a SingleSampleMediaSource (subtitle) fails to load, even if the player
-        // continues playing the video.
+        // Media3 1.9.x SingleSampleMediaSource may report TRACK_TYPE_UNKNOWN for its
+        // load errors, so we identify subtitle failures by matching the load URI against
+        // known subtitle URIs rather than relying on trackType alone.
+        // Terminal errors may also have wasCanceled=true, so we don't exclude them.
         val analyticsListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
             override fun onLoadError(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
@@ -356,18 +361,24 @@ fun DesktopPlayerScreen(
                 error: java.io.IOException,
                 wasCanceled: Boolean,
             ) {
-                // Only care about text track load errors
-                if (mediaLoadData.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT) {
+                // Identify subtitle sources by URI match (trackType may be UNKNOWN
+                // for SingleSampleMediaSource in Media3 1.9.x)
+                val loadUri = loadEventInfo.uri?.toString() ?: ""
+                val isSubtitleSource = activeSubtitleUris.any { subUri ->
+                    loadUri == subUri || loadUri.contains(subUri) || subUri.contains(loadUri)
+                }
+                val isTextTrack = mediaLoadData.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT
+
+                if (isSubtitleSource || isTextTrack) {
                     val sanitizedMsg = error.message?.replace(Regex("https?://[^\\s]+"), "[URL]") ?: "unknown"
                     android.util.Log.w("DesktopPlayer",
-                        "Subtitle source load error: ${error.javaClass.simpleName}: $sanitizedMsg (canceled=$wasCanceled)")
-                    if (!wasCanceled) {
-                        // Show toast on main thread — subtitle failed to load
-                        android.os.Handler(android.os.Looper.getMainLooper()).post {
-                            Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
-                            // Clear selection UI since the subtitle isn't available
-                            selectedTrackFormatId = null
-                        }
+                        "Subtitle source load error: ${error.javaClass.simpleName}: $sanitizedMsg " +
+                        "(trackType=${mediaLoadData.trackType}, canceled=$wasCanceled, uriMatch=$isSubtitleSource)")
+                    // Show toast on main thread — subtitle failed to load.
+                    // Don't exclude wasCanceled: terminal errors can have this flag.
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
+                        selectedTrackFormatId = null
                     }
                 }
             }
@@ -545,6 +556,14 @@ fun DesktopPlayerScreen(
             }
             
             android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
+
+            // Track subtitle URIs for matching load errors in AnalyticsListener.
+            // We normalize URIs to match regardless of encoding differences.
+            activeSubtitleUris = providerSubtitleTracks
+                .mapNotNull { track ->
+                    try { android.net.Uri.parse(track.url).toString() } catch (_: Exception) { null }
+                }
+                .toSet()
             
             // Merge video and subtitle sources using varargs
             // If merging fails (e.g., period count mismatch), fall back to video-only
@@ -887,7 +906,10 @@ fun DesktopPlayerScreen(
         } else if (isFullscreen) {
             isFullscreen = false
         } else {
-            exoPlayer.release()
+            // Don't release the player here — the DisposableEffect.onDispose
+            // handles saving progress and releasing in the correct order.
+            // Releasing here would cause the disposal-time save to read from
+            // an already-released player (position = 0 or exception).
             onBack()
         }
     }
