@@ -47,6 +47,18 @@ class HomeViewModel(
     private var cacheTimestamp: Long = 0
     private val CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
     
+    // Retain provider identities across navigation so extension changes invalidate Home.
+    private var providerSnapshot: List<com.lagradost.cloudstream3.MainAPI>? = null
+
+    fun loadForProviders(context: Context, providers: List<com.lagradost.cloudstream3.MainAPI>) {
+        val previous = providerSnapshot
+        val changed = previous != null && (previous.size != providers.size ||
+            previous.indices.any { previous[it] !== providers[it] })
+        providerSnapshot = providers.toList()
+        if (changed) invalidateCache()
+        loadHomeContent(context)
+    }
+
     // Prevent duplicate in-flight requests
     private var loadJob: kotlinx.coroutines.Job? = null
     

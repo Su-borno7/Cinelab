@@ -85,4 +85,23 @@ class HomeViewModelTest {
         assertTrue(cancelled)
     }
 
+    @Test fun `provider changes invalidate cached home when returning`() = runTest(dispatcher) {
+        var calls = 0
+        val vm = HomeViewModel(HomeContentLoader { _, _ ->
+            calls++
+            CinelabBridge.HomeLoadResult.Success(emptyList(), emptyList(), 0)
+        }, dispatcher)
+        val context = RuntimeEnvironment.getApplication()
+        val first = object : com.lagradost.cloudstream3.MainAPI() {}
+        val second = object : com.lagradost.cloudstream3.MainAPI() {}
+        vm.loadForProviders(context, listOf(first))
+        advanceUntilIdle()
+        vm.loadForProviders(context, listOf(first))
+        advanceUntilIdle()
+        assertEquals(1, calls)
+        vm.loadForProviders(context, listOf(second))
+        advanceUntilIdle()
+        assertEquals(2, calls)
+    }
+
 }

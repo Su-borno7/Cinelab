@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.first
 fun HomeScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     
     // Use ViewModel to persist state across navigation
@@ -63,7 +67,20 @@ fun HomeScreen(navController: NavHostController) {
             com.cinelab.ui.CinelabActivity.pluginsInitialized.first { it }
         }
         android.util.Log.d("HomeScreen", "Plugins initialized, loading home content...")
-        viewModel.loadHomeContent(context)
+        viewModel.loadForProviders(context, com.lagradost.cloudstream3.APIHolder.apis.toList())
+        // A late plugin initialization after the timeout must also refresh Home.
+        com.cinelab.ui.CinelabActivity.pluginsInitialized.collect { initialized ->
+            if (initialized) viewModel.loadForProviders(context, com.lagradost.cloudstream3.APIHolder.apis.toList())
+        }
+    }
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && com.cinelab.ui.CinelabActivity.pluginsInitialized.value) {
+                viewModel.loadForProviders(context, com.lagradost.cloudstream3.APIHolder.apis.toList())
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Restore window state if needed, then save Home's baseline
