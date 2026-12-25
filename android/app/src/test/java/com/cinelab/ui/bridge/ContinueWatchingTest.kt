@@ -101,6 +101,28 @@ class ContinueWatchingTest {
         assertTrue(!CinelabBridge.isInLibrary(title.url, title.provider))
     }
 
+    @Test fun `resume writes and library clear preserve existing download file metadata`() = runTest {
+        val url = "https://example.test/movie"
+        val provider = "Test"
+        val id = getLoadResponseIdFromUrl(url, provider)
+        val info = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo(
+            totalBytes = 120000L, relativePath = "Movies", displayName = "movie.mp4", basePath = "app-private"
+        )
+        CloudStreamApp.setKey(com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_DOWNLOAD_INFO, id.toString(), info)
+        CinelabBridge.saveWatchProgress(url, provider, "Movie", null, "Movie", 24000L, 60000L)
+        val afterSave = with(DataStore) {
+            context.getKey<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo>(
+                com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_DOWNLOAD_INFO, id.toString())
+        }
+        assertEquals(info, afterSave)
+        assertTrue(CinelabBridge.clearLibrary())
+        val afterClear = with(DataStore) {
+            context.getKey<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo>(
+                com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.KEY_DOWNLOAD_INFO, id.toString())
+        }
+        assertEquals(info, afterClear)
+    }
+
     @Test fun `clearing library removes resume without deleting download records`() = runTest {
         val url = "https://example.test/movie"
         val id = getLoadResponseIdFromUrl(url, "Test")
