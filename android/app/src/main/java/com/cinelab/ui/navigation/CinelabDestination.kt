@@ -93,14 +93,14 @@ sealed class CinelabDestination(
                 providerUrl.toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
-            return "detail/$nameEncoded/$urlEncoded"
+            return "detail/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}"
         }
 
         fun decodeName(encoded: String): String =
-            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+            if (encoded == "~") "" else String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
 
         fun decodeUrl(encoded: String): String =
-            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+            if (encoded == "~") "" else String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
     }
 
     data object Player : CinelabDestination(
@@ -127,17 +127,17 @@ sealed class CinelabDestination(
                 isEpisode.toString().toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
-            return "player/$nameEncoded/$urlEncoded/$titleEncoded/$episodeEncoded"
+            return "player/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}/${titleEncoded.ifEmpty { "~" }}/$episodeEncoded"
         }
 
         fun decodeName(encoded: String): String =
-            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+            if (encoded == "~") "" else String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
 
         fun decodeUrl(encoded: String): String =
-            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+            if (encoded == "~") "" else String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
 
         fun decodeTitle(encoded: String): String =
-            String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
+            if (encoded == "~") "" else String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8)
 
         fun decodeIsEpisode(encoded: String): Boolean =
             String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8).toBoolean()

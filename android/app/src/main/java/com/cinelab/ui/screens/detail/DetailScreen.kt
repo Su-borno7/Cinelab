@@ -71,8 +71,10 @@ fun DetailScreen(
             val data = CinelabBridge.loadDetail(context, providerName, providerUrl)
             detailState.value = data
             if (data == null) hasError.value = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("DetailScreen", "Load failed: ${e.message}")
+            android.util.Log.w("DetailScreen", "Load failed: ${e.javaClass.simpleName}")
             hasError.value = true
         } finally {
             isLoading.value = false
@@ -118,7 +120,7 @@ fun DetailScreen(
                         showLibraryDialog = true
                     }
                 },
-                isLoading = isLoading.value,
+                isLoading = isLoading.value || detailState.value == null,
             )
         }
 
@@ -642,7 +644,7 @@ private fun DetailHero(
                 // Actions
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AccentButton(text = "▶ Play", onClick = onPlay)
+                    AccentButton(text = "▶ Play", onClick = onPlay, enabled = !isLoading)
                     IconButton(
                         onClick = onToggleLibrary,
                         enabled = !isLoading,

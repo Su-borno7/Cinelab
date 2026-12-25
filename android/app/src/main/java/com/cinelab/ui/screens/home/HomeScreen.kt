@@ -263,7 +263,7 @@ fun HomeScreen(navController: NavHostController) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Showing cached content. Pull down to refresh.",
+                                text = "Showing available content. Use the refresh button to retry.",
                                 color = Color.White.copy(alpha = 0.7f),
                                 fontSize = 12.sp
                             )
