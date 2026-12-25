@@ -150,7 +150,19 @@ class DesktopPlayerPlaybackTest {
             group.type == C.TRACK_TYPE_TEXT && group.length > 0 && group.isTrackSelected(0) &&
                 group.getTrackFormat(0).language == "en"
         } } }
-        rule.waitUntil(10_000) { validRequested.get() }
+        try {
+            rule.waitUntil(10_000) { validRequested.get() }
+        } finally {
+            // Fixed-format numeric/boolean diagnostics only; never log URLs or headers.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                findPlayer(rule.activity.window.decorView)?.let { player ->
+                    android.util.Log.i("CinelabPlaybackTest", "TEST_DIAG valid=${validRequested.get()} " +
+                        "position=${player.currentPosition} duration=${player.duration} " +
+                        "state=${player.playbackState} playing=${player.isPlaying} " +
+                        "playWhenReady=${player.playWhenReady} error=${player.playerError != null}")
+                }
+            }
+        }
         assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)
         openSubtitles()
         rule.onNodeWithText("Off").performClick()

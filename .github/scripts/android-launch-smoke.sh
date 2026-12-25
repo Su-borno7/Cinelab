@@ -13,6 +13,9 @@ capture_failure() {
     adb logcat -d -v brief | python3 -c '
 import re, sys
 for line in sys.stdin:
+    diagnostic = re.search(r"\bTEST_DIAG (valid=(?:true|false) position=-?\d+ duration=-?\d+ state=\d+ playing=(?:true|false) playWhenReady=(?:true|false) error=(?:true|false))", line)
+    if diagnostic:
+        print("TEST_DIAG " + diagnostic.group(1))
     if "FATAL EXCEPTION" in line:
         print("FATAL EXCEPTION (details redacted)")
     elif "ANR in com.cinelab.app.debug" in line:
@@ -44,7 +47,7 @@ for line in sys.stdin:
     if grep -q '^FATAL EXCEPTION' "$out/logcat-sanitized.txt"; then
       echo '::warning::A fatal exception was recorded (process attribution unconfirmed)'
     fi
-    head -n 12 "$out/logcat-sanitized.txt" | while IFS= read -r line; do
+    { grep '^TEST_DIAG ' "$out/logcat-sanitized.txt" || true; head -n 12 "$out/logcat-sanitized.txt"; } | while IFS= read -r line; do
       printf '::notice::%s\n' "$line"
     done
   fi
