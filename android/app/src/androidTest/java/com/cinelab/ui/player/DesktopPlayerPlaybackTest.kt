@@ -79,7 +79,7 @@ class DesktopPlayerPlaybackTest {
         server.start()
     }
 
-    @After fun tearDown() { server.shutdown() }
+    @After fun tearDown() { if (::server.isInitialized) server.shutdown() }
 
     private fun findPlayer(view: View): Player? {
         if (view is PlayerView) return view.player
