@@ -18,6 +18,10 @@ on:
         description: "Optional run ID with a debug APK; run emulator diagnostics only"
         required: false
         type: string
+      instrumentation_apk_run_id:
+        description: "Optional run ID with matching instrumentation APK; run player tests too"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -298,11 +302,13 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.debug_apk_run_id || github.run_id }}
       - name: Download instrumentation APK
-        if: ${{ github.event_name != 'workflow_dispatch' || inputs.debug_apk_run_id == '' }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.debug_apk_run_id == '' || inputs.instrumentation_apk_run_id != '' }}
         uses: actions/download-artifact@v4
         with:
           name: cinelab-android-instrumentation-apk
           path: ${{ runner.temp }}/cinelab-test-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.instrumentation_apk_run_id || github.run_id }}
 
       - name: Enable KVM
         run: |
@@ -312,7 +318,7 @@ jobs:
       - name: Launch app and run playback tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          RUN_PLAYER_TESTS: ${{ inputs.debug_apk_run_id == '' && '1' || '0' }}
+          RUN_PLAYER_TESTS: ${{ (inputs.debug_apk_run_id == '' || inputs.instrumentation_apk_run_id != '') && '1' || '0' }}
         with:
           api-level: 34
           target: google_apis

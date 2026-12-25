@@ -122,6 +122,21 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
     exit 1
   fi
   if ! grep -q '^OK (' "$raw" || grep -q 'FAILURES!!!' "$raw"; then
+    # Retain exception class names and our own source locations only, never
+    # assertion messages, URLs, request headers, or arbitrary test output.
+    python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
+import re, sys
+for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    exception = re.search(r"\b((?:java|kotlin|androidx)\.[\w.$]*(?:Exception|Error))\b", line)
+    frame = re.search(r"\bat (com\.cinelab\.[\w.$]+\([\w.$]+:\d+\))", line)
+    if exception:
+        print("exception " + exception.group(1))
+    if frame:
+        print("at " + frame.group(1))
+PYCODE
+    head -n 15 "$out/instrumentation-sanitized.txt" | while IFS= read -r line; do
+      printf '::notice::%s\n' "$line"
+    done
     echo '::error::Player instrumentation tests failed or produced no success result'
     exit 1
   fi
