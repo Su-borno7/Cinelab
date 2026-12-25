@@ -138,6 +138,8 @@ fun DesktopPlayerScreen(
     var isFullscreen by remember { mutableStateOf(true) } // Start in fullscreen (landscape)
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
+    var showAudioPanel by remember { mutableStateOf(false) }
+    var audioTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
     var previousCutoutMode by remember { mutableStateOf<Int?>(null) }
     var previousSystemUiVisibility by remember { mutableIntStateOf(0) }
@@ -305,6 +307,22 @@ fun DesktopPlayerScreen(
         android.util.Log.d("DesktopPlayer", "Found ${media3SubtitleTracks.size} Media3 subtitle tracks")
     }
 
+    fun updateAudioTracks(tracks: Tracks) {
+        val result = mutableListOf<TrackInfo>()
+        for (group in tracks.groups) {
+            if (group.type != androidx.media3.common.C.TRACK_TYPE_AUDIO) continue
+            for (index in 0 until group.length) {
+                if (!group.isTrackSupported(index)) continue
+                val format = group.getTrackFormat(index)
+                val base = format.label ?: format.language?.uppercase() ?: "Audio"
+                result.add(TrackInfo(group.mediaTrackGroup, index, format.language, format.label,
+                    format.id, group.isTrackSelected(index), "$base (${result.size + 1})"))
+            }
+        }
+        audioTracks = result
+        if (result.size < 2) showAudioPanel = false
+    }
+
     // Function to check if any text track is currently selected (from snapshot)
     fun isAnyTextTrackSelected(): Boolean {
         return media3SubtitleTracks.any { it.isSelected }
@@ -470,6 +488,7 @@ fun DesktopPlayerScreen(
             
             override fun onTracksChanged(tracks: Tracks) {
                 updateMedia3SubtitleTracks()
+                updateAudioTracks(tracks)
             }
         }
         exoPlayer.addListener(listener)
@@ -668,8 +687,8 @@ fun DesktopPlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, isPlaying) {
-        if (showControls && isPlaying) {
+    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel) {
+        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel) {
             delay(4000)
             showControls = false
         }
@@ -927,7 +946,9 @@ fun DesktopPlayerScreen(
     }
 
     BackHandler {
-        if (showSubtitlesPanel) {
+        if (showAudioPanel) {
+            showAudioPanel = false
+        } else if (showSubtitlesPanel) {
             showSubtitlesPanel = false
         } else if (showSourcesPanel) {
             showSourcesPanel = false
@@ -1072,7 +1093,7 @@ fun DesktopPlayerScreen(
                         TextButton(
                             onClick = { 
                                 showSourcesPanel = !showSourcesPanel
-                                if (showSourcesPanel) showSubtitlesPanel = false
+                                if (showSourcesPanel) { showSubtitlesPanel = false; showAudioPanel = false }
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
@@ -1080,12 +1101,21 @@ fun DesktopPlayerScreen(
                         }
                     }
                     
+                    if (audioTracks.size > 1) {
+                        TextButton(onClick = {
+                            showAudioPanel = !showAudioPanel
+                            if (showAudioPanel) { showSourcesPanel = false; showSubtitlesPanel = false }
+                        }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
+                            Text("Audio", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
                     // Subtitles button
                     if (media3SubtitleTracks.isNotEmpty()) {
                         TextButton(
                             onClick = { 
                                 showSubtitlesPanel = !showSubtitlesPanel
-                                if (showSubtitlesPanel) showSourcesPanel = false
+                                if (showSubtitlesPanel) { showSourcesPanel = false; showAudioPanel = false }
                             },
                             colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
                         ) {
@@ -1250,6 +1280,43 @@ fun DesktopPlayerScreen(
                                                 Text(track.displayLabel, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = showAudioPanel,
+                    modifier = Modifier.zIndex(1f).align(Alignment.TopEnd).padding(top = 70.dp, end = 18.dp),
+                    enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
+                    exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
+                ) {
+                    Card(modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                        shape = RoundedCornerShape(12.dp)) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text("Audio tracks", color = Color.White, fontWeight = FontWeight.Bold)
+                            LazyColumn {
+                                items(audioTracks.size) { index ->
+                                    val track = audioTracks[index]
+                                    Surface(onClick = {
+                                        val group = exoPlayer.currentTracks.groups.firstOrNull {
+                                            it.mediaTrackGroup === track.mediaTrackGroup &&
+                                                it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO
+                                        }
+                                        if (group != null && track.trackIndex in 0 until group.length && group.isTrackSupported(track.trackIndex)) {
+                                            trackSelector.parameters = trackSelector.buildUponParameters()
+                                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, false)
+                                                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_AUDIO)
+                                                .addOverride(TrackSelectionOverride(group.mediaTrackGroup, listOf(track.trackIndex)))
+                                                .build()
+                                        } else updateAudioTracks(exoPlayer.currentTracks)
+                                        showAudioPanel = false
+                                    }, color = if (track.isSelected) Color(0x38E50914) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)) {
+                                        Text(track.displayLabel, modifier = Modifier.fillMaxWidth().padding(12.dp), color = Color.White)
                                     }
                                 }
                             }
