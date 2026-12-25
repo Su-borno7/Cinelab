@@ -34,6 +34,8 @@ fun SearchScreen(navController: NavHostController) {
     var query by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
+    val historyStore = remember(context) { SearchHistory(context) }
+    var history by remember(historyStore) { mutableStateOf(historyStore.entries()) }
 
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
     var isSearching by remember { mutableStateOf(false) }
@@ -58,6 +60,7 @@ fun SearchScreen(navController: NavHostController) {
         isSearching = query.length >= 3
         if (query.length >= 3) {
             kotlinx.coroutines.delay(400)
+            history = historyStore.add(query)
             try {
                 CinelabBridge.searchProvidersProgressively(context, query).collect { event ->
                     when (event) {
@@ -118,6 +121,24 @@ fun SearchScreen(navController: NavHostController) {
         )
 
         Spacer(Modifier.height(12.dp))
+
+        if (query.isBlank() && history.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Recent searches", modifier = Modifier.weight(1f), color = colors.text, fontWeight = FontWeight.Bold)
+                TextButton(onClick = { history = historyStore.clear() }) { Text("Clear all") }
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                history.forEach { entry ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry, modifier = Modifier.weight(1f).clickable { query = entry }.padding(12.dp),
+                            color = colors.text, maxLines = 1)
+                        IconButton(onClick = { history = historyStore.remove(entry) }) {
+                            Icon(CinelabIcons.Close, contentDescription = "Remove $entry from history", tint = colors.textMuted)
+                        }
+                    }
+                }
+            }
+        }
 
         // Filter chips
         if (hasSearched) {
