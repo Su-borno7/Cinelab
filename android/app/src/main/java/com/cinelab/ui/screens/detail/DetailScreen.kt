@@ -34,6 +34,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.cinelab.ui.collections.CollectionStore
+import com.cinelab.ui.collections.TitleListsDialog
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import com.cinelab.ui.theme.LocalSnackbarHost
@@ -107,6 +109,8 @@ fun DetailScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     var showLibraryDialog by remember { mutableStateOf(false) }
+    var showListsDialog by remember { mutableStateOf(false) }
+    val collectionStore = remember(context) { CollectionStore(context) }
     val snackbarHostState = LocalSnackbarHost.current
 
     LazyColumn(
@@ -146,6 +150,14 @@ fun DetailScreen(
                 },
                 isLoading = isLoading.value || detailState.value == null,
             )
+        }
+
+        item(key = "title-lists") {
+            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                OutlinedButton(onClick = { showListsDialog = true }, enabled = detailState.value != null) {
+                    Text("Lists")
+                }
+            }
         }
 
         // Cast section
@@ -320,6 +332,15 @@ fun DetailScreen(
                     )
                 }
             }
+        }
+    }
+
+    if (showListsDialog) {
+        val detail = detailState.value
+        if (detail != null) {
+            TitleListsDialog(store = collectionStore, provider = providerName, url = providerUrl,
+                title = detail.title, posterUrl = detail.posterUrl, typeLabel = detail.typeLabel,
+                onBookmarked = { isInLibrary = true }, onDismiss = { showListsDialog = false })
         }
     }
 
