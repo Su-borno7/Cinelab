@@ -1236,10 +1236,11 @@ fun DesktopPlayerScreen(
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
                                             val valid = group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex in 0 until group.length
-                                            val safeId = track.formatId?.takeIf { it.matches(Regex("ext_subtitle_[0-9]{1,6}")) } ?: "redacted"
+                                            val safeId = track.formatId?.takeIf { it.matches(Regex("(?:[0-9]{1,6}:)?ext_subtitle_[0-9]{1,6}")) } ?: "redacted"
                                             val diagnostic = SubtitleClickDiagnostic(group?.mediaTrackGroup, track.trackIndex, group != null,
                                                 if (valid) group!!.isTrackSupported(track.trackIndex).toString() else "unavailable", safeId)
                                             if (valid) {
+                                                SubtitleDiagnosticSnapshot.latest = "matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable"
                                                 pendingSubtitleDiagnostic[0] = diagnostic
                                                 // If the selection produces no tracks callback, emit one
                                                 // bounded diagnostic rather than silently losing the click.
