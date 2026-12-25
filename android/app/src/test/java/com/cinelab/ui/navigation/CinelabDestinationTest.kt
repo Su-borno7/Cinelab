@@ -34,4 +34,12 @@ class CinelabDestinationTest {
         assertEquals(title, CinelabDestination.Player.decodeTitle(parts[3]))
         assertTrue(CinelabDestination.Player.decodeIsEpisode(parts[4]))
     }
+    @Test fun `episode parent url is safely encoded for next navigation`() {
+        val parent = "https://example.test/series/a?x=1&y=বাংলা"
+        val route = CinelabDestination.Player.createRoute("provider", "episode/1", "Title", true, parent)
+        val encodedParent = route.substringAfter("?parentUrl=")
+        assertEquals(parent, CinelabDestination.Player.decodeUrl(encodedParent))
+        assertEquals(5, route.substringBefore('?').split('/').size)
+    }
+
 }
