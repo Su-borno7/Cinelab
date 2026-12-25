@@ -74,7 +74,19 @@ jobs:
 
       - name: Assemble instrumentation test APK
         working-directory: android
-        run: ./gradlew :app:assembleStableDebugAndroidTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleStableDebugAndroidTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-instrumentation-build.log"
+
+      - name: Annotate instrumentation build failures
+        if: failure()
+        run: |
+          LOG="$RUNNER_TEMP/android-instrumentation-build.log"
+          if [ -f "$LOG" ]; then
+            grep -E '(^|[[:space:]])e: |What went wrong|Execution failed for task|Could not resolve' "$LOG" | head -15 | while IFS= read -r line; do
+              printf '::error::%s\n' "$(printf '%s' "$line" | sed 's/%/%25/g' | cut -c1-450)"
+            done || true
+          fi
 
       - name: Assemble debug APK and run lint
         working-directory: android
