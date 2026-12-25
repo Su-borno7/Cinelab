@@ -181,6 +181,10 @@ class DesktopPlayerPlaybackTest {
 
         openSubtitles()
         rule.onNodeWithText("FR").performClick()
+        rule.waitUntil(10_000) { readPlayer { player -> player.currentTracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_TEXT && group.length > 0 && group.isTrackSelected(0) &&
+                group.getTrackFormat(0).language == "fr"
+        } } }
         rule.waitUntil(15_000) { brokenRequested.get() }
         val after404 = currentPosition()
         rule.waitUntil(10_000) { readPlayer {
