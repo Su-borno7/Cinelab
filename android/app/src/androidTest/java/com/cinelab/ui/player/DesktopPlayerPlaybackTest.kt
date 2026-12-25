@@ -155,8 +155,10 @@ class DesktopPlayerPlaybackTest {
         } catch (failure: Throwable) {
             // Only fixed-format booleans and numbers; no provider data or URLs.
             var details = "valid=${validRequested.get()} position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false errorCode=NONE cause=NONE"
+            var playerFailure: Throwable? = null
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 findPlayer(rule.activity.window.decorView)?.let { player ->
+                    playerFailure = player.playerError
                     details = "valid=${validRequested.get()} position=${player.currentPosition} " +
                         "duration=${player.duration} state=${player.playbackState} playing=${player.isPlaying} " +
                         "playWhenReady=${player.playWhenReady} error=${player.playerError != null} " +
@@ -164,6 +166,7 @@ class DesktopPlayerPlaybackTest {
                         "cause=${player.playerError?.cause?.javaClass?.simpleName ?: "NONE"}"
                 }
             }
+            playerFailure?.let { failure.addSuppressed(it) }
             throw AssertionError("TEST_DIAG $details", failure)
         }
         assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)

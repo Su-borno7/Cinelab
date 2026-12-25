@@ -145,7 +145,7 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     if "signature" in line.lower() and ("match" in line.lower() or "sign" in line.lower()):
         print("instrumentation error mentions signing or signature matching")
     exception = re.search(r"\b((?:java|kotlin|androidx)\.[\w.$]*(?:Exception|Error))\b", line)
-    frame = re.search(r"\bat (com\.cinelab\.[\w.$]+\([\w.$]+:\d+\))", line)
+    frame = re.search(r"\bat ((?:com\.cinelab|androidx\.media3)\.[\w.$]+\([\w.$]+:\d+\))", line)
     if exception:
         print("exception " + exception.group(1))
     missing = re.search(r"(?:ClassNotFoundException:\s*|Failed resolution of:\s*L)([A-Za-z_$][A-Za-z0-9_.$/]*)", line)
@@ -156,7 +156,7 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     if frame:
         print("at " + frame.group(1))
 PYCODE
-    head -n 15 "$out/instrumentation-sanitized.txt" | while IFS= read -r line; do
+    head -n 35 "$out/instrumentation-sanitized.txt" | while IFS= read -r line; do
       printf '::notice::%s\n' "$line"
     done
     echo '::error::Player instrumentation tests failed or produced no success result'
