@@ -154,12 +154,14 @@ class DesktopPlayerPlaybackTest {
             rule.waitUntil(10_000) { validRequested.get() }
         } catch (failure: Throwable) {
             // Only fixed-format booleans and numbers; no provider data or URLs.
-            var details = "valid=${validRequested.get()} position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false"
+            var details = "valid=${validRequested.get()} position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false errorCode=NONE cause=NONE"
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 findPlayer(rule.activity.window.decorView)?.let { player ->
                     details = "valid=${validRequested.get()} position=${player.currentPosition} " +
                         "duration=${player.duration} state=${player.playbackState} playing=${player.isPlaying} " +
-                        "playWhenReady=${player.playWhenReady} error=${player.playerError != null}"
+                        "playWhenReady=${player.playWhenReady} error=${player.playerError != null} " +
+                        "errorCode=${player.playerError?.errorCodeName ?: "NONE"} " +
+                        "cause=${player.playerError?.cause?.javaClass?.simpleName ?: "NONE"}"
                 }
             }
             throw AssertionError("TEST_DIAG $details", failure)
