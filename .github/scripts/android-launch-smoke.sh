@@ -22,6 +22,18 @@ for line in sys.stdin:
         if m:
             print("at " + m.group(1))
 ' > "$out/logcat-sanitized.txt" || true
+    # Only fixed text and allowlisted stack-frame locations are exposed as annotations.
+    if adb shell pidof "$app" >/dev/null 2>&1; then
+      echo '::notice::Cinelab process is present at diagnostic capture'
+    else
+      echo '::warning::Cinelab process is absent at diagnostic capture'
+    fi
+    if grep -q '^FATAL EXCEPTION' "$out/logcat-sanitized.txt"; then
+      echo '::warning::A fatal exception was recorded (process attribution unconfirmed)'
+    fi
+    head -n 12 "$out/logcat-sanitized.txt" | while IFS= read -r line; do
+      printf '::notice::%s\n' "$line"
+    done
   fi
   exit "$rc"
 }
@@ -35,14 +47,22 @@ if ! grep -q 'Status: ok' <<< "$launch"; then
 fi
 # Poll an observable UI condition; uiautomator's device call controls the pace.
 export app
-if ! timeout 90 bash -c 'while :; do
-  adb shell pidof "$app" >/dev/null || exit 1
+set +e
+timeout 90 bash -c 'while :; do
+  if ! adb shell pidof "$app" >/dev/null; then exit 42; fi
   adb shell uiautomator dump /sdcard/cinelab-window.xml >/dev/null 2>&1 || continue
   if adb shell cat /sdcard/cinelab-window.xml | grep -Eq "(text|content-desc)=\"Home\""; then
     exit 0
   fi
-done'; then
-  echo '::error::Home navigation did not appear while the process was alive'
+done'
+result=$?
+set -e
+if [ "$result" -ne 0 ]; then
+  case "$result" in
+    42) echo '::error::App process exited before the Home UI check completed' ;;
+    124) echo '::error::Timed out waiting for Home navigation' ;;
+    *) echo '::error::Home UI check failed unexpectedly' ;;
+  esac
   exit 1
 fi
 adb shell pidof "$app" >/dev/null
