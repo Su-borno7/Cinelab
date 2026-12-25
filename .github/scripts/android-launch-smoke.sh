@@ -23,6 +23,11 @@ for line in sys.stdin:
             print("at " + m.group(1))
 ' > "$out/logcat-sanitized.txt" || true
     # Only fixed text and allowlisted stack-frame locations are exposed as annotations.
+    if [ -f "$out/hierarchy-seen" ]; then
+      echo '::notice::UI Automator returned a nonempty hierarchy'
+    else
+      echo '::warning::UI Automator did not return a nonempty hierarchy'
+    fi
     if adb shell pidof "$app" >/dev/null 2>&1; then
       echo '::notice::Cinelab process is present at diagnostic capture'
     else
@@ -46,12 +51,14 @@ if ! grep -q 'Status: ok' <<< "$launch"; then
   exit 1
 fi
 # Poll an observable UI condition; uiautomator's device call controls the pace.
-export app
+export app out
 set +e
 timeout 90 bash -c 'while :; do
   if ! adb shell pidof "$app" >/dev/null; then exit 42; fi
   adb shell uiautomator dump /sdcard/cinelab-window.xml >/dev/null 2>&1 || continue
-  if adb shell cat /sdcard/cinelab-window.xml | grep -Eq "(text|content-desc)=\"Home\""; then
+  xml=$(adb shell cat /sdcard/cinelab-window.xml 2>/dev/null) || continue
+  if [[ "$xml" == *"<hierarchy"* ]]; then touch "$out/hierarchy-seen"; fi
+  if grep -Fqi "Cinelab home screen" <<< "$xml"; then
     exit 0
   fi
 done'
@@ -60,10 +67,10 @@ set -e
 if [ "$result" -ne 0 ]; then
   case "$result" in
     42) echo '::error::App process exited before the Home UI check completed' ;;
-    124) echo '::error::Timed out waiting for Home navigation' ;;
+    124) echo '::error::Timed out waiting for the Home-screen accessibility marker' ;;
     *) echo '::error::Home UI check failed unexpectedly' ;;
   esac
   exit 1
 fi
 adb shell pidof "$app" >/dev/null
-printf '%s\n' 'CinelabActivity launched and Home navigation appeared.'
+printf '%s\n' 'CinelabActivity launched and the Home-screen accessibility marker appeared.'
