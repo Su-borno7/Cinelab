@@ -811,9 +811,11 @@ object CinelabBridge {
                     providerUrl = fav.url,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Library load failed: ${e.message}")
-            emptyList()
+            android.util.Log.w("CinelabBridge", "Library load failed: ${sanitizeExceptionMessage(e.message)}")
+            throw IllegalStateException("Unable to load bookmarks", e)
         }
     }
 
@@ -911,9 +913,11 @@ object CinelabBridge {
                     },
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Continue watching load failed: ${e.message}")
-            emptyList()
+            android.util.Log.w("CinelabBridge", "Continue watching load failed: ${sanitizeExceptionMessage(e.message)}")
+            throw IllegalStateException("Unable to load progress", e)
         }
     }
 
@@ -953,8 +957,8 @@ object CinelabBridge {
                 )
             }
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Load downloads failed: ${e.message}")
-            emptyList()
+            android.util.Log.w("CinelabBridge", "Load downloads failed: ${sanitizeExceptionMessage(e.message)}")
+            throw IllegalStateException("Unable to load downloads", e)
         }
     }
 

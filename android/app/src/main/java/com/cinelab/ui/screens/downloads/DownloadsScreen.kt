@@ -36,9 +36,13 @@ fun DownloadsScreen(navController: NavHostController) {
     val context = LocalContext.current
     val downloads = remember { mutableStateListOf<DownloadItem>() }
     var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf(false) }
+    var retryKey by remember { mutableIntStateOf(0) }
 
     // Load downloads from the download store
-    LaunchedEffect(Unit) {
+    LaunchedEffect(retryKey) {
+        isLoading = true
+        loadError = false
         try {
             val stored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CinelabBridge.loadDownloads(context) }
             downloads.clear()
@@ -61,6 +65,7 @@ fun DownloadsScreen(navController: NavHostController) {
             throw e
         } catch (e: Exception) {
             android.util.Log.w("DownloadsScreen", "Load failed: ${e.javaClass.simpleName}")
+            loadError = true
         } finally {
             isLoading = false
         }
@@ -108,6 +113,11 @@ fun DownloadsScreen(navController: NavHostController) {
         // Empty state
         if (isLoading) {
             item(key = "loading") { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        } else if (loadError) {
+            item(key = "error") {
+                EmptyState(title = "Unable to load downloads", description = "Please try again.",
+                    ctaText = "Retry", onCta = { retryKey++ })
+            }
         } else if (downloads.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
