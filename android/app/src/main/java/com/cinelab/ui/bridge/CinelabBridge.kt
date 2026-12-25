@@ -1048,23 +1048,9 @@ object CinelabBridge {
      */
     suspend fun togglePlugin(filePath: String, currentlyEnabled: Boolean): Boolean? {
         return try {
-            if (currentlyEnabled) {
-                // Disable: unload the plugin
-                PluginManager.unloadPlugin(filePath)
-                false
-            } else {
-                // Enable: reload the plugin from file
-                val file = java.io.File(filePath)
-                if (!file.exists()) return null
-                val pluginData = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal()).firstOrNull { p -> p.filePath == filePath }
-                    ?: return null
-                val loaded = PluginManager.loadPlugin(
-                    com.lagradost.cloudstream3.CloudStreamApp.context ?: return null,
-                    file,
-                    pluginData
-                )
-                if (loaded) true else null
-            }
+            val context = com.lagradost.cloudstream3.CloudStreamApp.context ?: return null
+            val enabled = !currentlyEnabled
+            if (PluginManager.setPluginEnabled(context, filePath, enabled)) enabled else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

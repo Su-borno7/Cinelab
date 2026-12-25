@@ -619,7 +619,36 @@ object PluginManager {
     /**
      * @return True if successful, false if not
      * */
-    internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean {
+    private val pluginStateLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private fun pluginStateLock(path: String): Mutex = pluginStateLocks.getOrPut(path) { Mutex() }
+
+    internal suspend fun setPluginEnabled(context: Context, filePath: String, enabled: Boolean): Boolean =
+        pluginStateLock(filePath).withLock {
+            val settings = PluginEnablement(context)
+            if (!enabled) {
+                if (!settings.setEnabled(filePath, false)) return@withLock false
+                unloadPlugin(filePath)
+                true
+            } else {
+                val data = (getPluginsOnline() + getPluginsLocal()).firstOrNull { it.filePath == filePath }
+                    ?: return@withLock false
+                val file = File(filePath)
+                if (!file.exists() || !settings.setEnabled(filePath, true)) return@withLock false
+                val loaded = loadPluginLocked(context, file, data)
+                if (!loaded) settings.setEnabled(filePath, false)
+                loaded
+            }
+        }
+
+    internal suspend fun loadPlugin(context: Context, file: File, data: PluginData): Boolean =
+        pluginStateLock(file.absolutePath).withLock { loadPluginLocked(context, file, data) }
+
+    private suspend fun loadPluginLocked(context: Context, file: File, data: PluginData): Boolean {
+        if (!PluginEnablement(context).isEnabled(file.absolutePath)) {
+            // Keep disabled local plugins visible after the local registry is rebuilt.
+            setPluginData(data)
+            return true
+        }
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
         currentlyLoading = fileName

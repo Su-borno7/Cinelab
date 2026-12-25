@@ -223,7 +223,7 @@ private fun InstalledTab(refreshKey: Int = 0) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${extensions.size} installed · switches apply for this session",
+                text = "${extensions.size} installed",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textFaint,
