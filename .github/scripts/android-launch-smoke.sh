@@ -115,18 +115,21 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
   # Raw instrumentation output is not uploaded: failure diagnostics are filtered
   # through the logcat allowlist above to avoid publishing arbitrary test data.
   raw="$RUNNER_TEMP/cinelab-instrumentation-raw.txt"
-  if ! adb shell am instrument -w \
+  set +e
+  adb shell am instrument -w \
       -e class com.cinelab.ui.player.DesktopPlayerPlaybackTest \
-      "$app.test/androidx.test.runner.AndroidJUnitRunner" > "$raw" 2>&1; then
-    echo '::error::Android instrumentation could not run'
-    exit 1
-  fi
-  if ! grep -q '^OK (' "$raw" || grep -q 'FAILURES!!!' "$raw"; then
+      "$app.test/androidx.test.runner.AndroidJUnitRunner" > "$raw" 2>&1
+  instrument_status=$?
+  set -e
+  if [ "$instrument_status" -ne 0 ] || ! grep -q '^OK (' "$raw" || grep -q 'FAILURES!!!' "$raw"; then
     # Retain exception class names and our own source locations only, never
     # assertion messages, URLs, request headers, or arbitrary test output.
     python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
 import re, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    for marker in ("INSTRUMENTATION_FAILED", "INSTRUMENTATION_ABORTED", "Process crashed"):
+        if marker in line:
+            print("marker " + marker)
     exception = re.search(r"\b((?:java|kotlin|androidx)\.[\w.$]*(?:Exception|Error))\b", line)
     frame = re.search(r"\bat (com\.cinelab\.[\w.$]+\([\w.$]+:\d+\))", line)
     if exception:
