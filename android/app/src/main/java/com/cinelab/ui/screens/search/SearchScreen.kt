@@ -41,6 +41,7 @@ fun SearchScreen(navController: NavHostController) {
     var searchStatusMessage by remember { mutableStateOf<String?>(null) }
     var completedProviders by remember { mutableIntStateOf(0) }
     var totalProviders by remember { mutableIntStateOf(0) }
+    var retryKey by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -48,7 +49,7 @@ fun SearchScreen(navController: NavHostController) {
 
     // The effect owns the search: a query change cancels both the debounce and
     // all provider children immediately, before the next debounce starts.
-    LaunchedEffect(query) {
+    LaunchedEffect(query, retryKey) {
         searchResults = emptyList()
         searchStatusMessage = null
         completedProviders = 0
@@ -207,9 +208,11 @@ fun SearchScreen(navController: NavHostController) {
             EmptyState(
                 title = if (isProviderError) "Search failed" else "No results found",
                 description = if (isProviderError)
-                    "All providers timed out or returned errors. Check your connection and extensions."
+                    "No results are available; one or more providers timed out or failed."
                 else
                     "Try a different search term or check your extensions.",
+                ctaText = if (isProviderError) "Retry" else null,
+                onCta = if (isProviderError) ({ retryKey++ }) else null,
             )
         } else if (!hasSearched) {
             EmptyState(
@@ -231,14 +234,16 @@ fun SearchScreen(navController: NavHostController) {
                     "Anime" to setOf("anime"),
                 )
                 val matchTypes = filterTypeMap[currentFilter]
+                val keyedResults = stableOccurrenceKeys(searchResults) { it.id }
                 val filtered = if (matchTypes != null) {
-                    searchResults.filter { item ->
-                        val label = item.typeLabel?.lowercase() ?: ""
+                    keyedResults.filter { keyed ->
+                        val label = keyed.value.typeLabel?.lowercase() ?: ""
                         matchTypes.any { label.contains(it) }
                     }
-                } else searchResults
+                } else keyedResults
 
-                items(filtered) { item ->
+                items(filtered, key = { it.key }) { keyed ->
+                    val item = keyed.value
                     PosterCard(
                         title = item.title,
                         posterUrl = item.posterUrl,

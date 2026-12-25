@@ -175,20 +175,24 @@ fun HomeScreen(navController: NavHostController) {
         val typeLabels = typeFilterMap.keys.toList()
         val selectedLabel = typeLabels.getOrNull(selectedTypeIndex) ?: "All"
         val matchTypes = typeFilterMap[selectedLabel]
+        val keyedRows = stableOccurrenceKeys(homeRows) { row ->
+            "${row.providerName.orEmpty().length}:${row.providerName.orEmpty()}:${row.title}"
+        }
         val filteredRows = if (matchTypes == null) {
-            homeRows
+            keyedRows
         } else {
-            homeRows.mapNotNull { row ->
+            keyedRows.mapNotNull { keyed ->
+                val row = keyed.value
                 val filtered = row.items.filter { item ->
                     val label = item.typeLabel?.lowercase() ?: ""
                     matchTypes.any { label.contains(it) }
                 }
-                if (filtered.isNotEmpty()) row.copy(items = filtered) else null
+                if (filtered.isNotEmpty()) keyed.copy(value = row.copy(items = filtered)) else null
             }
         }
-        items(filteredRows) { row ->
+        items(filteredRows, key = { "home-row:${it.key}" }) { keyed ->
             HomeRowSection(
-                row = row,
+                row = keyed.value,
                 onItemClick = { item ->
                     navController.navigate(
                         CinelabDestination.Detail.createRoute(
@@ -504,7 +508,8 @@ private fun HomeRowSection(
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(row.items) { item ->
+            items(stableOccurrenceKeys(row.items) { it.id }, key = { it.key }) { keyed ->
+                val item = keyed.value
                 PosterCard(
                     title = item.title,
                     posterUrl = item.posterUrl,
