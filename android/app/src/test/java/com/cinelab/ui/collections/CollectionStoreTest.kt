@@ -57,4 +57,15 @@ class CollectionStoreTest {
         assertEquals("not json", prefs.getString("lists", null))
     }
 
+    @Test fun clearingMembershipsPreservesLists() {
+        val store = CollectionStore(context)
+        val a = store.create("One")
+        val b = store.create("Two")
+        val title = CollectionTitle("provider", "url")
+        store.setMembership(a.id, title, true)
+        store.setMembership(b.id, title, true)
+        store.clearMemberships()
+        assertEquals(listOf(a, b), CollectionStore(context).all())
+    }
+
 }
