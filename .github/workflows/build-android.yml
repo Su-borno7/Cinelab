@@ -13,9 +13,19 @@ on:
       - '.github/workflows/build-android.yml'
       - '.github/scripts/android-launch-smoke.sh'
   workflow_dispatch:
+    inputs:
+      debug_apk_run_id:
+        description: "Optional run ID with a debug APK; run emulator diagnostics only"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   build:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.debug_apk_run_id == '' }}
     name: Build Cinelab APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -241,6 +251,7 @@ jobs:
   emulator-smoke:
     name: Emulator launch smoke
     needs: build
+    if: ${{ always() && (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.debug_apk_run_id != '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -249,6 +260,8 @@ jobs:
         with:
           name: cinelab-android-debug-apk
           path: ${{ runner.temp }}/cinelab-apk
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.debug_apk_run_id || github.run_id }}
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

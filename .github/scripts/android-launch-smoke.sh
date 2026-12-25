@@ -25,8 +25,16 @@ for line in sys.stdin:
     # Only fixed text and allowlisted stack-frame locations are exposed as annotations.
     if [ -f "$out/hierarchy-seen" ]; then
       echo '::notice::UI Automator returned a nonempty hierarchy'
+      if [ -f "$out/hierarchy-details.txt" ]; then
+        while IFS= read -r line; do printf '::notice::%s\n' "$line"; done < "$out/hierarchy-details.txt"
+      fi
     else
       echo '::warning::UI Automator did not return a nonempty hierarchy'
+    fi
+    if adb shell dumpsys window windows | grep -E 'mCurrentFocus|mFocusedApp' | grep -q 'com.cinelab.app.debug'; then
+      echo '::notice::Cinelab has window focus'
+    else
+      echo '::warning::Cinelab does not appear to have window focus'
     fi
     if adb shell pidof "$app" >/dev/null 2>&1; then
       echo '::notice::Cinelab process is present at diagnostic capture'
@@ -57,7 +65,26 @@ timeout 90 bash -c 'while :; do
   if ! adb shell pidof "$app" >/dev/null; then exit 42; fi
   adb shell uiautomator dump /sdcard/cinelab-window.xml >/dev/null 2>&1 || continue
   xml=$(adb shell cat /sdcard/cinelab-window.xml 2>/dev/null) || continue
-  if [[ "$xml" == *"<hierarchy"* ]]; then touch "$out/hierarchy-seen"; fi
+  if [[ "$xml" == *"<hierarchy"* ]]; then
+    touch "$out/hierarchy-seen"
+    # Persist only booleans for a fixed allowlist, never raw hierarchy text.
+    {
+      for package in com.cinelab.app.debug com.android.systemui com.android.permissioncontroller com.google.android.permissioncontroller; do
+        if grep -Fq "package=\"$package\"" <<< "$xml"; then
+          printf "package %s present: yes\n" "$package"
+        else
+          printf "package %s present: no\n" "$package"
+        fi
+      done
+      for label in Home Search Extensions Cinelab; do
+        if grep -Fqi "$label" <<< "$xml"; then
+          printf "known label %s present: yes\n" "$label"
+        else
+          printf "known label %s present: no\n" "$label"
+        fi
+      done
+    } > "$out/hierarchy-details.txt"
+  fi
   if grep -Fqi "Cinelab home screen" <<< "$xml"; then
     exit 0
   fi
