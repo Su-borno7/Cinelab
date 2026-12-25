@@ -66,6 +66,10 @@ jobs:
 
       - name: Generate deterministic playback fixture
         run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
           mkdir -p android/app/src/androidTest/assets
           ffmpeg -hide_banner -loglevel error -y \
             -f lavfi -i 'color=c=black:s=160x90:r=5:d=40' \
