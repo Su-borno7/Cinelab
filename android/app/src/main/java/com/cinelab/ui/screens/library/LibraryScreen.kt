@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
+import com.cinelab.ui.collections.CollectionStore
+import com.cinelab.ui.collections.TitleCollection
+import com.cinelab.ui.collections.filterBookmarks
 import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -50,6 +53,14 @@ fun LibraryScreen(navController: NavHostController) {
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf(false) }
     var showClearConfirmation by remember { mutableStateOf(false) }
+    val collectionStore = remember(context) { CollectionStore(context) }
+    var collections by remember { mutableStateOf<List<TitleCollection>>(emptyList()) }
+    var selectedCollectionId by remember { mutableStateOf<String?>(null) }
+    var editingCollection by remember { mutableStateOf<TitleCollection?>(null) }
+    var showNameDialog by remember { mutableStateOf(false) }
+    var deletingCollection by remember { mutableStateOf<TitleCollection?>(null) }
+    var listError by remember { mutableStateOf<String?>(null) }
+    var listBusy by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -61,9 +72,11 @@ fun LibraryScreen(navController: NavHostController) {
     LaunchedEffect(refreshKey) {
         isLoading = true
         try {
-            val (loadedBookmarks, loadedContinue) = withContext(Dispatchers.IO) {
-                CinelabBridge.loadLibrary(context) to CinelabBridge.loadContinueWatching(context)
+            val (loadedBookmarks, loadedContinue, loadedCollections) = withContext(Dispatchers.IO) {
+                Triple(CinelabBridge.loadLibrary(context), CinelabBridge.loadContinueWatching(context), collectionStore.all())
             }
+            collections = loadedCollections
+            if (selectedCollectionId != null && loadedCollections.none { it.id == selectedCollectionId }) selectedCollectionId = null
             bookmarks.clear()
             bookmarks.addAll(loadedBookmarks)
             continueWatching.clear()
@@ -92,6 +105,66 @@ fun LibraryScreen(navController: NavHostController) {
                 }) { Text("Clear") }
             },
             dismissButton = { TextButton(onClick = { showClearConfirmation = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (showNameDialog) {
+        var name by remember(editingCollection?.id) { mutableStateOf(editingCollection?.name ?: "") }
+        var nameError by remember(editingCollection?.id) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!listBusy) showNameDialog = false },
+            title = { Text(if (editingCollection == null) "New list" else "Rename list") },
+            text = {
+                Column {
+                    OutlinedTextField(value = name, onValueChange = { name = it; nameError = null },
+                        label = { Text("List name") }, singleLine = true, isError = nameError != null)
+                    nameError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !listBusy, onClick = {
+                    listBusy = true
+                    scope.launch {
+                        try {
+                            val updated = withContext(Dispatchers.IO) {
+                                val edit = editingCollection
+                                if (edit == null) collectionStore.create(name) else collectionStore.rename(edit.id, name)
+                                collectionStore.all()
+                            }
+                            collections = updated
+                            showNameDialog = false
+                        } catch (e: IllegalArgumentException) {
+                            nameError = e.message ?: "Invalid name"
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { nameError = "Could not save list. Try again." }
+                        finally { listBusy = false }
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(enabled = !listBusy, onClick = { showNameDialog = false }) { Text("Cancel") } },
+        )
+    }
+    deletingCollection?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!listBusy) deletingCollection = null },
+            title = { Text("Delete list?") },
+            text = { Text("Delete ${target.name}? Your bookmarks will remain in the library.") },
+            confirmButton = {
+                TextButton(enabled = !listBusy, onClick = {
+                    listBusy = true
+                    scope.launch {
+                        try {
+                            collections = withContext(Dispatchers.IO) { collectionStore.delete(target.id); collectionStore.all() }
+                            if (selectedCollectionId == target.id) selectedCollectionId = null
+                            deletingCollection = null
+                            listError = null
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { deletingCollection = null; listError = "Could not delete list. Try again." }
+                        finally { listBusy = false }
+                    }
+                }) { Text("Delete") }
+            },
+            dismissButton = { TextButton(enabled = !listBusy, onClick = { deletingCollection = null }) { Text("Cancel") } },
         )
     }
 
@@ -138,6 +211,29 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
 
+        item(key = "collections") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Lists", modifier = Modifier.weight(1f), color = colors.text, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { editingCollection = null; showNameDialog = true }) { Text("New list") }
+                }
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.cinelab.ui.components.FilterChip(label = "All", selected = selectedCollectionId == null, onClick = { selectedCollectionId = null })
+                    collections.forEach { list ->
+                        com.cinelab.ui.components.FilterChip(label = list.name, selected = selectedCollectionId == list.id,
+                            onClick = { selectedCollectionId = list.id })
+                    }
+                }
+                collections.firstOrNull { it.id == selectedCollectionId }?.let { selected ->
+                    Row {
+                        TextButton(onClick = { editingCollection = selected; showNameDialog = true }) { Text("Rename") }
+                        TextButton(onClick = { deletingCollection = selected }) { Text("Delete") }
+                    }
+                }
+                listError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        }
+
         // Continue watching
         if (continueWatching.isNotEmpty()) {
             item(key = "continue-header") {
@@ -167,8 +263,8 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
 
-        // Collections are not implemented; show actual bookmarks without fictitious filters.
-        val filteredBookmarks = bookmarks
+        val selectedList = collections.firstOrNull { it.id == selectedCollectionId }
+        val filteredBookmarks = filterBookmarks(bookmarks, selectedList)
         if (filteredBookmarks.isNotEmpty()) {
             item(key = "bookmarks-header") {
                 SectionHeader(title = "Bookmarks")
@@ -206,6 +302,11 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
 
+        if (!isLoading && !loadError && selectedList != null && filteredBookmarks.isEmpty()) {
+            item(key = "empty-list") {
+                EmptyState(title = "No titles in this list", description = "Add a title from its details page.")
+            }
+        }
         if (isLoading) {
             item(key = "loading") { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
@@ -216,7 +317,7 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
         // Empty state
-        if (!isLoading && !loadError && continueWatching.isEmpty() && bookmarks.isEmpty()) {
+        if (!isLoading && !loadError && selectedList == null && continueWatching.isEmpty() && bookmarks.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
                     title = "Your library is empty",
