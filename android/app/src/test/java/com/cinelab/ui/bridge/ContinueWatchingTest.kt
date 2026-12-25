@@ -75,6 +75,19 @@ class ContinueWatchingTest {
         val saved = with(DataStore) { context.getKey<DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE_BACKUP, id.toString()) }
         assertEquals(header, saved)
     }
+    @Test fun `deleting a collection preserves bookmarks`() = runTest {
+        val store = com.cinelab.ui.collections.CollectionStore(context)
+        val url = "https://example.test/bookmarked"
+        val provider = "Test"
+        val result = CinelabBridge.addToLibrary(url, provider, "Bookmarked", null, "Movie")
+        assertTrue(result is CinelabBridge.LibraryResult.Added)
+        val list = store.create("Collection ${System.nanoTime()}")
+        store.setMembership(list.id, com.cinelab.ui.collections.CollectionTitle(provider, url), true)
+        store.delete(list.id)
+        assertTrue(CinelabBridge.isInLibrary(url, provider))
+        assertEquals(listOf(url), CinelabBridge.loadLibrary(context).mapNotNull { it.providerUrl })
+    }
+
     @Test fun `clearing library removes resume without deleting download records`() = runTest {
         val url = "https://example.test/movie"
         val id = getLoadResponseIdFromUrl(url, "Test")

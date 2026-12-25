@@ -62,23 +62,25 @@ fun TitleListsDialog(
                                     onCheckedChange = { checked ->
                                         busy = true
                                         scope.launch {
+                                            var bookmarked = false
                                             try {
-                                                var bookmarked = false
                                                 val updated = withContext(Dispatchers.IO) {
                                                     if (checked && !CinelabBridge.isInLibrary(url, provider)) {
                                                         val result = CinelabBridge.addToLibrary(url, provider, title, posterUrl, typeLabel)
-                                                        if (result !is CinelabBridge.LibraryResult.Added) error("Could not bookmark title")
+                                                        if (result !is CinelabBridge.LibraryResult.Added) throw IllegalStateException("Could not bookmark title")
                                                         bookmarked = true
                                                     }
                                                     store.setMembership(list.id, key, checked)
                                                     store.all()
                                                 }
                                                 lists = updated
-                                                if (bookmarked) onBookmarked()
                                                 error = null
                                             } catch (e: CancellationException) { throw e }
                                             catch (_: Exception) { error = "Could not update list. The title may already be bookmarked." }
-                                            finally { busy = false }
+                                            finally {
+                                                if (bookmarked) onBookmarked()
+                                                busy = false
+                                            }
                                         }
                                     })
                             }
