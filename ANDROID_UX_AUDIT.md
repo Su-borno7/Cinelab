@@ -16,7 +16,7 @@ This is a code-review inventory, not a claim of phone/LDPlayer verification. Wor
 ## Missing features / remaining engineering
 
 - Real Explore discovery and pagination, including API integration, loading, failures and filters.
-- Real library collections/list creation, filtering and management; transactional clear with recovery/reporting for partial deletion.
+- Collections CRUD, membership and filtering are implemented; verify on devices. Transactional clear and recovery/reporting for partial deletion are still needed.
 - Real download creation, pause/resume/cancel/delete, accurate live progress and error recovery; persistent updates when returning to Downloads.
 - Verify persisted extension enabled state across app restarts and reloads; add reliable progress/error handling, duplicate-operation protection, and user confirmation for destructive repository/extension removal. Reload currently reloads/updates plugins, and disabled extensions should remain disabled. Verify Home invalidation after changes that mutate an existing provider in place.
 - Wire quality defaults, skip intro, autoplay, subtitle appearance, reduced motion and tracking to actual behavior before exposing them as controls. Remember-position now controls progress saving and restoration.
