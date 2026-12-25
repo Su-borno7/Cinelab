@@ -86,6 +86,13 @@ jobs:
           set -o pipefail
           ./gradlew :app:assembleStableDebugAndroidTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-instrumentation-build.log"
 
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinelab-android-instrumentation-apk
+          path: android/app/build/outputs/apk/androidTest/stable/debug/app-stable-debug-androidTest.apk
+          if-no-files-found: error
+
       - name: Annotate instrumentation build failures
         if: failure()
         run: |
@@ -278,13 +285,6 @@ jobs:
         with:
           name: cinelab-android-debug-apk
           path: ${{ steps.apk.outputs.apk }}
-          if-no-files-found: error
-
-      - name: Upload instrumentation APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: cinelab-android-instrumentation-apk
-          path: android/app/build/outputs/apk/androidTest/stable/debug/app-stable-debug-androidTest.apk
           if-no-files-found: error
 
   emulator-smoke:
