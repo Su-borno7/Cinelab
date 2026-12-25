@@ -169,6 +169,9 @@ class DesktopPlayerPlaybackTest {
             playerFailure?.let { failure.addSuppressed(it) }
             throw AssertionError("TEST_DIAG $details", failure)
         }
+        rule.waitUntil(10_000) { readPlayer { player ->
+            player.currentCues.cues.any { it.text?.toString()?.contains("Test caption") == true }
+        } }
         assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)
         openSubtitles()
         rule.onNodeWithText("Off").performClick()

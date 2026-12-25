@@ -185,7 +185,25 @@ fun DesktopPlayerScreen(
     // Create ExoPlayer with track selector for subtitle/audio selection
     val trackSelector = remember { DefaultTrackSelector(context) }
     val exoPlayer = remember {
-        ExoPlayer.Builder(context)
+        // SingleSampleMediaSource supplies raw subtitle samples. Media3 1.9
+        // disables render-time decoding by default, so explicitly enable the
+        // compatibility path until these sources can be migrated to parsed cues
+        // without losing per-subtitle headers and nonfatal load-error behavior.
+        val renderers = object : androidx.media3.exoplayer.DefaultRenderersFactory(context) {
+            override fun buildTextRenderers(
+                context: android.content.Context,
+                output: androidx.media3.exoplayer.text.TextOutput,
+                outputLooper: android.os.Looper,
+                extensionRendererMode: Int,
+                out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+            ) {
+                val renderer = androidx.media3.exoplayer.text.TextRenderer(output, outputLooper)
+                @Suppress("DEPRECATION")
+                renderer.experimentalSetLegacyDecodingEnabled(true)
+                out.add(renderer)
+            }
+        }
+        ExoPlayer.Builder(context, renderers)
             .setTrackSelector(trackSelector)
             .build()
     }
