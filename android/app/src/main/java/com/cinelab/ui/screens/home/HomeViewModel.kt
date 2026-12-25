@@ -6,14 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.cinelab.ui.bridge.CinelabBridge
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -61,6 +57,8 @@ class HomeViewModel(
      * - Uses bounded concurrency and emits completed providers as they arrive
      */
     fun loadHomeContent(context: Context, forceRefresh: Boolean = false) {
+        // Do not overwrite incremental results with stale cache on re-entry.
+        if (loadJob?.isActive == true) return
         // Check cache first
         val now = System.currentTimeMillis()
         val cacheAge = now - cacheTimestamp
@@ -75,12 +73,6 @@ class HomeViewModel(
             if (cacheAge > 2 * 60 * 1000) {
                 refreshInBackground(context)
             }
-            return
-        }
-        
-        // Prevent duplicate requests
-        if (loadJob?.isActive == true) {
-            android.util.Log.d("HomeViewModel", "Load already in progress, skipping")
             return
         }
         
@@ -169,68 +161,11 @@ class HomeViewModel(
     }
     
     private fun refreshInBackground(context: Context) {
-        if (loadJob?.isActive == true) return
-        
-        loadJob = viewModelScope.launch {
-            try {
-                val result = withContext(ioDispatcher) {
-                    loader.load(context, null)
-                }
-                
-                when (result) {
-                    is CinelabBridge.HomeLoadResult.Empty -> {
-                        cachedData = null
-                        cacheTimestamp = 0
-                        _homeState.value = HomeState.Empty(result.reason)
-                    }
-                    is CinelabBridge.HomeLoadResult.Success -> {
-                        android.util.Log.d("HomeViewModel", "Background refresh succeeded: ${result.rows.size} rows")
-                        // Update cache
-                        cachedData = Pair(result.rows, result.heroes)
-                        cacheTimestamp = System.currentTimeMillis()
-                        
-                        // Update state if still showing old data
-                        val currentState = _homeState.value
-                        if (currentState is HomeState.Success && !currentState.isRefreshing) {
-                            _homeState.value = HomeState.Success(result.rows, result.heroes, isRefreshing = false)
-                        }
-                    }
-                    is CinelabBridge.HomeLoadResult.Partial -> {
-                        android.util.Log.w("HomeViewModel", "Background refresh partial: ${result.completedProviders}/${result.totalProviders}")
-                        // Don't replace good cached data with worse partial results
-                        if (result.rows.isEmpty() && cachedData != null) {
-                            android.util.Log.w("HomeViewModel", "Partial refresh returned empty, keeping cache")
-                        } else {
-                            // Update cache with partial data
-                            cachedData = Pair(result.rows, result.heroes)
-                            cacheTimestamp = System.currentTimeMillis()
-                            
-                            val currentState = _homeState.value
-                            if (currentState is HomeState.Success && !currentState.isRefreshing) {
-                                _homeState.value = HomeState.Success(
-                                    result.rows,
-                                    result.heroes,
-                                    isRefreshing = false,
-                                    error = "Partial refresh: ${result.error}"
-                                )
-                            }
-                        }
-                    }
-                    is CinelabBridge.HomeLoadResult.Failure -> {
-                        android.util.Log.w("HomeViewModel", "Background refresh failed: ${result.error}")
-                        // Keep showing cached data, don't update cache
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e  // Propagate cancellation
-            } catch (e: Exception) {
-                val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
-                android.util.Log.w("HomeViewModel", "Background refresh failed: $sanitizedMessage")
-                // Keep showing cached data
-            }
-        }
+        // Use the same progressive path for stale cached data as for a manual
+        // refresh; the cache remains visible until the first new rows arrive.
+        loadHomeContent(context, forceRefresh = true)
     }
-    
+
     /**
      * Invalidate cache and force fresh load on next request.
      * Call this when extensions or provider settings change.
