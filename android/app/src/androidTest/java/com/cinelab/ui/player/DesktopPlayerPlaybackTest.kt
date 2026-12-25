@@ -152,16 +152,17 @@ class DesktopPlayerPlaybackTest {
         } } }
         try {
             rule.waitUntil(10_000) { validRequested.get() }
-        } finally {
-            // Fixed-format numeric/boolean diagnostics only; never log URLs or headers.
+        } catch (failure: Throwable) {
+            // Only fixed-format booleans and numbers; no provider data or URLs.
+            var details = "valid=${validRequested.get()} position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false"
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 findPlayer(rule.activity.window.decorView)?.let { player ->
-                    android.util.Log.i("CinelabPlaybackTest", "TEST_DIAG valid=${validRequested.get()} " +
-                        "position=${player.currentPosition} duration=${player.duration} " +
-                        "state=${player.playbackState} playing=${player.isPlaying} " +
-                        "playWhenReady=${player.playWhenReady} error=${player.playerError != null}")
+                    details = "valid=${validRequested.get()} position=${player.currentPosition} " +
+                        "duration=${player.duration} state=${player.playbackState} playing=${player.isPlaying} " +
+                        "playWhenReady=${player.playWhenReady} error=${player.playerError != null}"
                 }
             }
+            throw AssertionError("TEST_DIAG $details", failure)
         }
         assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)
         openSubtitles()

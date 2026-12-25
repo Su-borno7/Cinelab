@@ -130,6 +130,9 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
     python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
 import re, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    diagnostic = re.search(r"\bTEST_DIAG (valid=(?:true|false) position=-?\d+ duration=-?\d+ state=\d+ playing=(?:true|false) playWhenReady=(?:true|false) error=(?:true|false))", line)
+    if diagnostic:
+        print("TEST_DIAG " + diagnostic.group(1))
     for marker in ("INSTRUMENTATION_FAILED", "INSTRUMENTATION_ABORTED", "Process crashed"):
         if marker in line:
             print("marker " + marker)
