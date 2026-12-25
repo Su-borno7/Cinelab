@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -180,7 +181,7 @@ class DesktopPlayerPlaybackTest {
         } } }
 
         openSubtitles()
-        rule.onNodeWithText("FR").performClick()
+        rule.onNodeWithText("FR").performScrollTo().performClick()
         try {
             rule.waitUntil(10_000) { readPlayer { player -> player.currentTracks.groups.any { group ->
                 group.type == C.TRACK_TYPE_TEXT && group.length > 0 && group.isTrackSelected(0) &&
