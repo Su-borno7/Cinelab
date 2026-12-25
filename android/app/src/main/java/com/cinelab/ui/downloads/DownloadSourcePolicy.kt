@@ -24,12 +24,12 @@ internal object DownloadSourcePolicy {
     fun check(link: ExtractorLink): Result = check(
         url = link.url,
         type = link.type,
-        protected = link is DrmExtractorLink,
+        isProtected = link is DrmExtractorLink,
         separateAudio = link.audioTracks.isNotEmpty(),
     )
 
-    internal fun check(url: String, type: ExtractorLinkType, protected: Boolean, separateAudio: Boolean): Result {
-        if (protected) return Result.DRM_NOT_AVAILABLE
+    internal fun check(url: String, type: ExtractorLinkType, isProtected: Boolean, separateAudio: Boolean): Result {
+        if (isProtected) return Result.DRM_NOT_AVAILABLE
         if (separateAudio) return Result.SEPARATE_AUDIO_NOT_AVAILABLE
         when (type) {
             ExtractorLinkType.M3U8 -> return Result.HLS_NOT_AVAILABLE
