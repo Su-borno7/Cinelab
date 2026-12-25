@@ -35,25 +35,13 @@ fun SettingsScreen(
     val context = LocalContext.current
 
     // All settings backed by real storage
-    var autoplayEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "autoplay_next_key", true)) }
-    var rememberPos by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
     var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_plugins", true)) }
     var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getKeyBool(context, "jsdelivr_proxy_key", false)) }
     var nsfwEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "enable_nsfw_on_providers_key", false)) }
-    var tmdbKey by remember { mutableStateOf(CinelabBridge.getPrefString(context, "tmdb_key", "")) }
-    var reduceMotion by remember { mutableStateOf(CinelabBridge.getPref(context, "reduce_motion", false)) }
-    var skipIntro by remember { mutableStateOf(CinelabBridge.getPrefString(context, "skip_intro_seconds", "85")) }
 
     // Appearance settings
     var themeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "theme_mode", "0").toIntOrNull() ?: 0) }
     var accentIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "accent_index", "0").toIntOrNull() ?: 0) }
-
-    // Playback settings
-    var qualityIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "default_quality", "0").toIntOrNull() ?: 0) }
-
-    // Subtitle settings
-    var subtitleSizeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "subtitle_size", "1").toIntOrNull() ?: 1) }
-    var subtitleColorIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "subtitle_color", "0").toIntOrNull() ?: 0) }
 
     LazyColumn(
         modifier = Modifier
@@ -138,105 +126,23 @@ fun SettingsScreen(
                     }
                 }
 
-                SettingsRow(label = "Reduce motion", hint = "Minimise animations") {
-                    Switch(
-                        checked = reduceMotion,
-                        onCheckedChange = { reduceMotion = it; CinelabBridge.setPref(context, "reduce_motion", it) },
-                        colors = switchColors(),
-                    )
+                SettingsRow(label = "Reduce motion", hint = "Not available yet") {
+                    UnavailableSetting()
                 }
             }
         }
 
-        // ── Playback ──
+        // These preferences previously saved values but the Compose player did
+        // not consume them. Avoid presenting them as working controls.
         item(key = "playback") {
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
-
-                SettingsRow(label = "Default quality", hint = "Preferred stream quality") {
-                    SegmentedControl(
-                        options = listOf("Auto", "High", "Low"),
-                        selectedIndex = qualityIndex,
-                        onSelected = {
-                            qualityIndex = it
-                            CinelabBridge.setPrefString(context, "default_quality", it.toString())
-                        },
-                    )
-                }
-
-                SettingsRow(label = "Skip intro (seconds)", hint = "Auto-seek at episode start") {
-                    OutlinedTextField(
-                        value = skipIntro,
-                        onValueChange = {
-                            // Only allow numeric input
-                            val filtered = it.filter { c -> c.isDigit() }.take(3)
-                            skipIntro = filtered
-                            CinelabBridge.setPrefString(context, "skip_intro_seconds", filtered)
-                        },
-                        singleLine = true,
-                        modifier = Modifier.width(84.dp),
-                        colors = textFieldColors(),
-                    )
-                }
-
-                SettingsRow(label = "Autoplay next episode", hint = "Start next on ended") {
-                    Switch(
-                        checked = autoplayEnabled,
-                        onCheckedChange = { autoplayEnabled = it; CinelabBridge.setPref(context, "autoplay_next_key", it) },
-                        colors = switchColors(),
-                    )
-                }
-
-                SettingsRow(label = "Remember position", hint = "Resume where you left off") {
-                    Switch(
-                        checked = rememberPos,
-                        onCheckedChange = { rememberPos = it; CinelabBridge.setPref(context, "remember_pos", it) },
-                        colors = switchColors(),
-                    )
-                }
+                SettingsRow(label = "Quality, skip intro and autoplay", hint = "Not available yet") { UnavailableSetting() }
+                SettingsRow(label = "Remember position setting", hint = "Progress is currently saved automatically") { UnavailableSetting() }
             }
         }
-
-        // ── Subtitles ──
         item(key = "subtitles") {
             SettingsCard(title = "SUBTITLES", subtitle = "Subtitle appearance") {
-
-                SettingsRow(label = "Size", hint = "Subtitle text size") {
-                    SegmentedControl(
-                        options = listOf("S", "M", "L", "XL"),
-                        selectedIndex = subtitleSizeIndex,
-                        onSelected = {
-                            subtitleSizeIndex = it
-                            CinelabBridge.setPrefString(context, "subtitle_size", it.toString())
-                        },
-                    )
-                }
-
-                SettingsRow(label = "Colour", hint = "Subtitle text colour") {
-                    val subtitleColors = listOf(Color.White, Color(0xFFFBBF24), Color(0xFF34D399), Color(0xFF67E8F9))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        subtitleColors.forEachIndexed { index, color ->
-                            val isSelected = index == subtitleColorIndex
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .then(
-                                        if (isSelected) Modifier.border(3.dp, colors.background, CircleShape)
-                                        else Modifier
-                                    )
-                                    .then(
-                                        if (isSelected) Modifier.border(2.dp, colors.accent, CircleShape)
-                                        else Modifier.border(1.dp, colors.borderSoft, CircleShape)
-                                    )
-                                    .clickable {
-                                        subtitleColorIndex = index
-                                        CinelabBridge.setPrefString(context, "subtitle_color", index.toString())
-                                    },
-                            )
-                        }
-                    }
-                }
+                SettingsRow(label = "Size and colour", hint = "Not available yet") { UnavailableSetting() }
             }
         }
 
@@ -244,16 +150,7 @@ fun SettingsScreen(
         item(key = "explore") {
             SettingsCard(title = "EXPLORE & TRACKING", subtitle = "TMDB, Trakt, AnimeSkip") {
 
-                SettingsRow(label = "TMDB API key", hint = "For Explore and recommendations") {
-                    OutlinedTextField(
-                        value = tmdbKey,
-                        onValueChange = { tmdbKey = it; CinelabBridge.setPrefString(context, "tmdb_key", it) },
-                        placeholder = { Text("Paste key…", fontSize = 11.sp) },
-                        singleLine = true,
-                        modifier = Modifier.width(180.dp),
-                        colors = textFieldColors(),
-                    )
-                }
+                SettingsRow(label = "TMDB Explore", hint = "Not available yet") { UnavailableSetting() }
 
                 SettingsRow(label = "Trakt scrobbling", hint = "Track watched episodes") {
                     Text(
@@ -287,7 +184,7 @@ fun SettingsScreen(
                     )
                 }
 
-                SettingsRow(label = "Adult content (18+)", hint = "Show NSFW on supported extensions") {
+                SettingsRow(label = "Adult content (18+)", hint = "Applies after restarting the app") {
                     Switch(
                         checked = nsfwEnabled,
                         onCheckedChange = {
@@ -352,6 +249,11 @@ fun SettingsScreen(
 }
 
 // ── Shared styling helpers ──
+
+@Composable
+private fun UnavailableSetting() {
+    Text("Coming soon", fontSize = 10.sp, color = LocalCinelabColors.current.textFaint)
+}
 
 @Composable
 private fun switchColors() = SwitchDefaults.colors(
