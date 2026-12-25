@@ -9,9 +9,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -178,34 +181,40 @@ fun PosterCard(
     }
 }
 
-/**
- * Skeleton loading placeholder matching the desktop's shimmer animation.
- */
+/** One phase per loading region, shared by all its placeholders. */
 @Composable
-fun PosterSkeleton(modifier: Modifier = Modifier) {
-    val colors = LocalCinelabColors.current
-    val transition = rememberInfiniteTransition(label = "shimmer")
-    val translateAnim = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 200f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = LinearEasing),
-        ),
-        label = "shimmer",
-    )
+fun rememberShimmerPhase(): State<Float> = rememberInfiniteTransition(label = "shimmer").animateFloat(
+    initialValue = 0f,
+    targetValue = 1f,
+    animationSpec = infiniteRepeatable(animation = tween(1350, easing = LinearEasing)),
+    label = "shimmer-phase",
+)
 
+/** The brush is cached; only the draw translation reads the animated phase. */
+fun Modifier.shimmerPlaceholder(phase: State<Float>, base: Color, highlight: Color): Modifier =
+    drawWithCache {
+        val brush = Brush.linearGradient(
+            colors = listOf(base, highlight, base),
+            start = Offset.Zero,
+            end = Offset(size.width, size.height),
+        )
+        onDrawBehind {
+            drawRect(base)
+            translate(left = (phase.value * 2f - 1f) * size.width) {
+                drawRect(brush)
+            }
+        }
+    }
+
+@Composable
+fun PosterSkeleton(shimmerPhase: State<Float>, modifier: Modifier = Modifier) {
+    val colors = LocalCinelabColors.current
     Box(
         modifier = modifier
             .width(128.dp)
             .aspectRatio(2f / 3f)
             .clip(RoundedCornerShape(6.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(colors.surface2, colors.surface3, colors.surface2),
-                    start = Offset(translateAnim.value - 100f, 0f),
-                    end = Offset(translateAnim.value + 100f, 200f),
-                )
-            ),
+            .shimmerPlaceholder(shimmerPhase, colors.surface2, colors.surface3),
     )
 }
 

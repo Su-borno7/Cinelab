@@ -23,10 +23,19 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 fun interface HomeContentLoader {
     suspend fun load(context: Context, onProgress: ((Int, Int) -> Unit)?): CinelabBridge.HomeLoadResult
+
+    suspend fun loadProgressively(
+        context: Context,
+        onPartial: (List<HomeRow>, List<HeroItem>) -> Unit,
+    ): CinelabBridge.HomeLoadResult = load(context, null)
 }
 
-private val defaultHomeContentLoader = HomeContentLoader { context, progress ->
-    CinelabBridge.loadHomeContentOptimized(context, onProgress = progress)
+private val defaultHomeContentLoader = object : HomeContentLoader {
+    override suspend fun load(context: Context, onProgress: ((Int, Int) -> Unit)?) =
+        CinelabBridge.loadHomeContentOptimized(context, onProgress = onProgress)
+
+    override suspend fun loadProgressively(context: Context, onPartial: (List<HomeRow>, List<HeroItem>) -> Unit) =
+        CinelabBridge.loadHomeContentOptimized(context, onPartial = { rows, heroes, _, _ -> onPartial(rows, heroes) })
 }
 
 class HomeViewModel(
@@ -49,7 +58,7 @@ class HomeViewModel(
      * Load home content with caching and progressive updates.
      * - Returns cached content immediately if available
      * - Refreshes in background if cache is stale
-     * - Uses bounded concurrency (5 parallel requests)
+     * - Uses bounded concurrency and emits completed providers as they arrive
      */
     fun loadHomeContent(context: Context, forceRefresh: Boolean = false) {
         // Check cache first
@@ -88,9 +97,10 @@ class HomeViewModel(
                 android.util.Log.d("HomeViewModel", "Starting home content load...")
                 
                 val result = withContext(ioDispatcher) {
-                    loader.load(context) { completed, total ->
-                        // Update progress
-                        android.util.Log.d("HomeViewModel", "Progress: $completed/$total providers completed")
+                    loader.loadProgressively(context) { rows, heroes ->
+                        if (rows.isNotEmpty() || heroes.isNotEmpty()) {
+                            _homeState.value = HomeState.Success(rows, heroes, isRefreshing = true)
+                        }
                     }
                 }
                 

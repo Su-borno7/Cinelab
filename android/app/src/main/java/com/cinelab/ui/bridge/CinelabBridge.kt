@@ -26,6 +26,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -95,8 +100,8 @@ object CinelabBridge {
 
     /**
      * Optimized home content loading with parallel requests and bounded concurrency.
-     * Loads from all providers (not just 3) with max 5 concurrent requests.
-     * Each provider has a 10-second timeout.
+     * Loads from all providers with at most eight concurrent requests.
+     * Each provider has a six-second timeout.
      * Returns explicit result type distinguishing success, partial, and failure states.
      */
     @Suppress("DEPRECATION_ERROR")
@@ -106,7 +111,8 @@ object CinelabBridge {
         installedExtensionCount: () -> Int = {
             PluginManager.getPluginsOnline().size + PluginManager.getPluginsLocal().size
         },
-        onProgress: ((completed: Int, total: Int) -> Unit)? = null
+        onProgress: ((completed: Int, total: Int) -> Unit)? = null,
+        onPartial: ((rows: List<HomeRow>, heroes: List<HeroItem>, completed: Int, total: Int) -> Unit)? = null,
     ): HomeLoadResult = kotlinx.coroutines.coroutineScope {
         val allRows = mutableListOf<HomeRow>()
         val allHeroes = mutableListOf<HeroItem>()
@@ -133,18 +139,24 @@ object CinelabBridge {
             // Shared lock for progress counter synchronization
             val progressLock = Any()
             
-            // Use semaphore for bounded concurrency (max 5 parallel requests)
-            val semaphore = Semaphore(5)
+            // Bound active provider requests; the timeout starts after acquiring a permit.
+            val semaphore = Semaphore(8)
             
             // Load from all providers in parallel with bounded concurrency
             val deferredResults = providers.map { api ->
                 async {
                     semaphore.withPermit {
                         val outcome = loadProviderHome(api)
+                        currentCoroutineContext().ensureActive()
                         // Report progress as each provider completes
                         synchronized(progressLock) {
+                            if (outcome is ProviderOutcome.Success) {
+                                allRows.addAll(outcome.rows)
+                                allHeroes.addAll(outcome.heroes)
+                            }
                             completedCount++
                             onProgress?.invoke(completedCount, providers.size)
+                            onPartial?.invoke(allRows.toList(), allHeroes.take(10), completedCount, providers.size)
                         }
                         outcome
                     }
@@ -205,16 +217,6 @@ object CinelabBridge {
             val timeoutCount = outcomes.count { it is ProviderOutcome.Timeout }
             val failureCount = outcomes.count { it is ProviderOutcome.Failure }
             
-            outcomes.forEach { outcome ->
-                when (outcome) {
-                    is ProviderOutcome.Success -> {
-                        allRows.addAll(outcome.rows)
-                        allHeroes.addAll(outcome.heroes)
-                    }
-                    else -> { /* Empty, Timeout, Failure - don't add content */ }
-                }
-            }
-
             val completedProviders = successCount + emptyCount
             val allProvidersSucceeded = (successCount + emptyCount) == providers.size
             android.util.Log.d("CinelabBridge", "Optimized result: ${allRows.size} rows, ${allHeroes.size} heroes (success=$successCount, empty=$emptyCount, timeout=$timeoutCount, failure=$failureCount)")
@@ -288,7 +290,7 @@ object CinelabBridge {
         try {
             android.util.Log.d("CinelabBridge", "Fetching: ${api.name}")
             val repo = APIRepository(api)
-            val homeResp = withTimeoutOrNull(10_000L) {
+            val homeResp = withTimeoutOrNull(6_000L) {
                 repo.getMainPage(1)
             }
 
@@ -396,15 +398,30 @@ object CinelabBridge {
      * @param perProviderTimeoutMs deadline for each individual provider
      * @param maxConcurrent maximum providers searched in parallel
      */
+    data class SearchProgress(val items: List<PosterItem>, val completed: Int, val total: Int)
+
+    sealed class SearchEvent {
+        data class Progress(val value: SearchProgress) : SearchEvent()
+        data class Finished(val result: SearchResult) : SearchEvent()
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun searchProvidersProgressively(context: Context, query: String): Flow<SearchEvent> = channelFlow {
+        val result = searchAllProviders(context, query, onProgress = { trySend(SearchEvent.Progress(it)) })
+        send(SearchEvent.Finished(result))
+    }.flowOn(Dispatchers.IO)
+
     suspend fun searchAllProviders(
         context: Context,
         query: String,
-        perProviderTimeoutMs: Long = 12_000L,
-        maxConcurrent: Int = 5,
+        perProviderTimeoutMs: Long = 6_000L,
+        maxConcurrent: Int = 8,
+        providerLoader: () -> List<MainAPI> = { APIHolder.apis.toList() },
+        onProgress: ((SearchProgress) -> Unit)? = null,
     ): SearchResult {
         if (query.isBlank()) return SearchResult.Complete(emptyList())
 
-        val providers = APIHolder.apis
+        val providers = providerLoader()
         if (providers.isEmpty()) return SearchResult.Complete(emptyList())
 
         val semaphore = Semaphore(maxConcurrent)
@@ -417,9 +434,13 @@ object CinelabBridge {
                     val failed: Boolean,
                 )
 
+                val progressLock = Any()
+                val itemsSoFar = mutableListOf<PosterItem>()
+                var completed = 0
+                onProgress?.invoke(SearchProgress(emptyList(), 0, providers.size))
                 val deferredResults = providers.map { api ->
                     async(Dispatchers.IO) {
-                        semaphore.withPermit {
+                        val result = semaphore.withPermit {
                             try {
                                 val items = withTimeout(perProviderTimeoutMs) {
                                     val repo = APIRepository(api)
@@ -436,7 +457,7 @@ object CinelabBridge {
                                             )
                                         }
                                     } else {
-                                        emptyList()
+                                        throw IllegalStateException("Provider search returned an error")
                                     }
                                 }
                                 ProviderResult(items, timedOut = false, failed = false)
@@ -450,11 +471,18 @@ object CinelabBridge {
                                 ProviderResult(emptyList(), timedOut = false, failed = true)
                             }
                         }
+                        currentCoroutineContext().ensureActive()
+                        synchronized(progressLock) {
+                            itemsSoFar.addAll(result.items)
+                            completed++
+                            onProgress?.invoke(SearchProgress(itemsSoFar.toList(), completed, providers.size))
+                        }
+                        result
                     }
                 }
 
                 val results = deferredResults.awaitAll()
-                val allItems = results.flatMap { it.items }
+                val allItems = synchronized(progressLock) { itemsSoFar.toList() }
                 val failedCount = results.count { it.timedOut || it.failed }
 
                 when {

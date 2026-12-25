@@ -183,12 +183,13 @@ fun ExploreScreen(navController: NavHostController) {
 
         // Results grid
         if (isLoading) {
+            val shimmer = rememberShimmerPhase()
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 128.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                items(12) { PosterSkeleton() }
+                items(12) { PosterSkeleton(shimmerPhase = shimmer) }
             }
         } else if (results.isEmpty()) {
             EmptyState(

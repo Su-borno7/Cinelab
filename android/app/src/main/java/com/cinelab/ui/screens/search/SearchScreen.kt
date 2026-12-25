@@ -22,8 +22,6 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.navigation.CinelabDestination
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.rememberCoroutineScope
 import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -41,69 +39,55 @@ fun SearchScreen(navController: NavHostController) {
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var searchStatusMessage by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    var searchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var completedProviders by remember { mutableIntStateOf(0) }
+    var totalProviders by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
     }
 
-    // Debounced auto-search: waits 400ms after the user stops typing
+    // The effect owns the search: a query change cancels both the debounce and
+    // all provider children immediately, before the next debounce starts.
     LaunchedEffect(query) {
+        searchResults = emptyList()
+        searchStatusMessage = null
+        completedProviders = 0
+        totalProviders = 0
+        hasSearched = query.length >= 3
+        isSearching = query.length >= 3
         if (query.length >= 3) {
             kotlinx.coroutines.delay(400)
-            isSearching = true
-            hasSearched = true
-            searchStatusMessage = null
-            searchJob?.cancel()
-            searchJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                try {
-                    val result = CinelabBridge.searchAllProviders(context, query)
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        when (result) {
-                            is CinelabBridge.SearchResult.Complete -> {
-                                searchResults = result.items
-                                searchStatusMessage = null
-                            }
-                            is CinelabBridge.SearchResult.Partial -> {
-                                searchResults = result.items
-                                searchStatusMessage = "${result.failedProviderCount} provider(s) timed out or failed"
-                            }
-                            is CinelabBridge.SearchResult.DeadlineExceeded -> {
-                                searchResults = result.items
-                                searchStatusMessage = "Search timed out — showing partial results"
-                            }
-                            is CinelabBridge.SearchResult.Error -> {
-                                searchResults = emptyList()
-                                searchStatusMessage = result.message
-                            }
+            try {
+                CinelabBridge.searchProvidersProgressively(context, query).collect { event ->
+                    when (event) {
+                        is CinelabBridge.SearchEvent.Progress -> {
+                            searchResults = event.value.items
+                            completedProviders = event.value.completed
+                            totalProviders = event.value.total
                         }
-                        isSearching = false
-                    }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e // Propagate cancellation — don't swallow it
-                } catch (e: Exception) {
-                    android.util.Log.w("SearchScreen", "Search failed: ${e.message}")
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        searchResults = emptyList()
-                        searchStatusMessage = "Search failed"
-                        isSearching = false
+                        is CinelabBridge.SearchEvent.Finished -> {
+                            when (val result = event.result) {
+                                is CinelabBridge.SearchResult.Complete -> searchResults = result.items
+                                is CinelabBridge.SearchResult.Partial -> {
+                                    searchResults = result.items
+                                    searchStatusMessage = "${result.failedProviderCount} provider(s) timed out or failed"
+                                }
+                                is CinelabBridge.SearchResult.DeadlineExceeded -> {
+                                    searchResults = result.items
+                                    searchStatusMessage = "Search timed out — showing partial results"
+                                }
+                                is CinelabBridge.SearchResult.Error -> searchStatusMessage = result.message
+                            }
+                            isSearching = false
+                        }
                     }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                searchStatusMessage = "Search failed"
+                isSearching = false
             }
-        } else if (query.isEmpty()) {
-            searchJob?.cancel()
-            searchResults = emptyList()
-            hasSearched = false
-            isSearching = false
-            searchStatusMessage = null
-        }
-        // When query is shortened (1-2 chars), clear old results
-        else if (query.length in 1..2) {
-            searchJob?.cancel()
-            searchResults = emptyList()
-            isSearching = false
-            searchStatusMessage = null
         }
     }
 
@@ -124,7 +108,6 @@ fun SearchScreen(navController: NavHostController) {
                 // This prevents duplicate searches when user presses Enter.
             },
             onClear = {
-                searchJob?.cancel()  // Cancel in-flight search to prevent stale results
                 query = ""
                 searchResults = emptyList()
                 hasSearched = false
@@ -172,7 +155,14 @@ fun SearchScreen(navController: NavHostController) {
             Spacer(Modifier.height(8.dp))
         }
 
-        // Search status
+        // Search status stays visible while results arrive.
+        if (isSearching) {
+            Text(
+                text = if (totalProviders > 0) "Searching $completedProviders/$totalProviders providers…" else "Searching providers…",
+                fontSize = 11.sp, color = colors.textFaint,
+                modifier = Modifier.padding(vertical = 4.dp),
+            )
+        }
         if (hasSearched && !isSearching) {
             // Status message from provider failures/timeouts (if any)
             if (searchStatusMessage != null) {
@@ -199,15 +189,17 @@ fun SearchScreen(navController: NavHostController) {
             )
         }
 
-        // Results grid or loading skeletons
-        if (isSearching) {
+        // Fade the placeholders into the first batch without animating layout.
+        androidx.compose.animation.Crossfade(targetState = isSearching && searchResults.isEmpty(), label = "search-content") { loading ->
+        if (loading) {
+            val shimmer = rememberShimmerPhase()
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 128.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(8) { PosterSkeleton() }
+                items(8) { PosterSkeleton(shimmerPhase = shimmer) }
             }
         } else if (hasSearched && searchResults.isEmpty()) {
             // Distinguish between "no matches" and "all providers failed"
@@ -262,6 +254,7 @@ fun SearchScreen(navController: NavHostController) {
                     )
                 }
             }
+        }
         }
     }
 }

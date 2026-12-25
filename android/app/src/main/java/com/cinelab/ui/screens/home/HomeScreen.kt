@@ -95,8 +95,21 @@ fun HomeScreen(navController: NavHostController) {
             contentPadding = PaddingValues(bottom = 24.dp),
         ) {
         // Hero banner
-        if (heroItems.isNotEmpty()) {
+        if (heroItems.isNotEmpty() || isLoading) {
             item(key = "hero") {
+                androidx.compose.animation.Crossfade(targetState = isLoading, label = "home-hero") { loading ->
+                if (loading) {
+                    val shimmer = rememberShimmerPhase()
+                    Column {
+                        Box(Modifier.fillMaxWidth().height(264.dp).shimmerPlaceholder(shimmer, colors.surface2, colors.surface3))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(6) { PosterSkeleton(shimmerPhase = shimmer) }
+                        }
+                    }
+                } else if (heroItems.isNotEmpty()) {
                 HeroBanner(
                     items = heroItems,
                     onPlay = { item ->
@@ -117,6 +130,8 @@ fun HomeScreen(navController: NavHostController) {
                         )
                     },
                 )
+                }
+                }
             }
         }
 
@@ -166,27 +181,6 @@ fun HomeScreen(navController: NavHostController) {
                     )
                 },
             )
-        }
-
-        // Loading state
-        if (isLoading) {
-            item(key = "loading") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(32.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CinelabSpinner()
-                    Spacer(Modifier.width(12.dp))
-                    Text(
-                        text = "Loading content from extensions…",
-                        fontSize = 12.sp,
-                        color = colors.textMuted,
-                    )
-                }
-            }
         }
 
         // Empty state with retry

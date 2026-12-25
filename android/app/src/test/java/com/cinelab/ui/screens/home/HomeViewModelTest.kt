@@ -3,6 +3,8 @@ package com.cinelab.ui.screens.home
 import com.cinelab.ui.bridge.CinelabBridge
 import com.lagradost.cloudstream3.StubApplication
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -59,4 +61,28 @@ class HomeViewModelTest {
         assertEquals(listOf(row), result.rows)
         assertTrue(result.error.orEmpty().contains("one failed"))
     }
+    @Test fun `progressive home shows fast rows and invalidation cancels pending load`() = runTest(dispatcher) {
+        val gate = CompletableDeferred<Unit>()
+        var cancelled = false
+        val row = HomeRow("Fast", "provider", emptyList())
+        val loader = object : HomeContentLoader {
+            override suspend fun load(context: android.content.Context, onProgress: ((Int, Int) -> Unit)?) =
+                CinelabBridge.HomeLoadResult.Success(listOf(row), emptyList(), 1)
+            override suspend fun loadProgressively(context: android.content.Context, onPartial: (List<HomeRow>, List<HeroItem>) -> Unit): CinelabBridge.HomeLoadResult {
+                onPartial(listOf(row), emptyList())
+                try { gate.await() } finally { cancelled = !gate.isCompleted }
+                return CinelabBridge.HomeLoadResult.Success(listOf(row), emptyList(), 1)
+            }
+        }
+        val vm = HomeViewModel(loader, dispatcher)
+        vm.loadHomeContent(RuntimeEnvironment.getApplication())
+        runCurrent()
+        val partial = vm.homeState.value as HomeState.Success
+        assertEquals(listOf(row), partial.rows)
+        assertTrue(partial.isRefreshing)
+        vm.invalidateCache()
+        runCurrent()
+        assertTrue(cancelled)
+    }
+
 }
