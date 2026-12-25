@@ -46,6 +46,20 @@ class CollectionStore(context: Context) {
         })
     }
 
+    fun removeTitleFromAll(title: CollectionTitle) = synchronized(lock) {
+        val collections = read()
+        if (collections.any { title in it.titles }) {
+            write(collections.map { it.copy(titles = it.titles - title) })
+        }
+    }
+
+    fun clearMemberships() = synchronized(lock) {
+        val collections = read()
+        if (collections.any { it.titles.isNotEmpty() }) {
+            write(collections.map { it.copy(titles = emptySet()) })
+        }
+    }
+
     private fun validateName(name: String, existing: List<TitleCollection>): String {
         val value = name.trim()
         require(value.isNotEmpty() && value.length <= 80) { "Enter a name between 1 and 80 characters" }

@@ -39,10 +39,12 @@ class ContinueWatchingTest {
         contextField.set(null, WeakReference(context))
         setContext(context)
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("cinelab_collections", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After fun tearDown() {
         context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        context.getSharedPreferences("cinelab_collections", Context.MODE_PRIVATE).edit().clear().commit()
         contextField.set(null, oldContext)
         setContext(oldApiContext)
     }
@@ -86,6 +88,17 @@ class ContinueWatchingTest {
         store.delete(list.id)
         assertTrue(CinelabBridge.isInLibrary(url, provider))
         assertEquals(listOf(url), CinelabBridge.loadLibrary(context).mapNotNull { it.providerUrl })
+    }
+
+    @Test fun `removing bookmark clears memberships without deleting lists`() = runTest {
+        val store = com.cinelab.ui.collections.CollectionStore(context)
+        val list = store.create("List")
+        val title = com.cinelab.ui.collections.CollectionTitle("Provider", "episode")
+        CinelabBridge.addToLibrary(title.url, title.provider, "Title", null, "Movie")
+        store.setMembership(list.id, title, true)
+        assertTrue(CinelabBridge.removeFromLibrary(title.url, title.provider) is CinelabBridge.LibraryResult.Removed)
+        assertEquals(listOf(list), store.all())
+        assertTrue(!CinelabBridge.isInLibrary(title.url, title.provider))
     }
 
     @Test fun `clearing library removes resume without deleting download records`() = runTest {

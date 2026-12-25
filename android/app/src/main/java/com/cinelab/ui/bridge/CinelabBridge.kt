@@ -830,6 +830,9 @@ object CinelabBridge {
             favorites.forEach { fav ->
                 com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(fav.id)
             }
+            // Keep named lists, but remove memberships for the cleared bookmarks.
+            val appContext = com.lagradost.cloudstream3.CloudStreamApp.context ?: return false
+            com.cinelab.ui.collections.CollectionStore(appContext).clearMemberships()
             // Clear all resume watching state (position/duration + last watched)
             com.lagradost.cloudstream3.utils.DataStoreHelper.deleteAllResumeStateIds()
             // Clear the separate continue watching metadata cache
@@ -1327,6 +1330,15 @@ object CinelabBridge {
         return try {
             val id = generateTitleId(providerUrl, providerName)
             com.lagradost.cloudstream3.utils.DataStoreHelper.removeFavoritesData(id)
+            val context = com.lagradost.cloudstream3.CloudStreamApp.context
+                ?: return LibraryResult.Error("Bookmark removed, but list cleanup failed")
+            try {
+                com.cinelab.ui.collections.CollectionStore(context).removeTitleFromAll(
+                    com.cinelab.ui.collections.CollectionTitle(providerName, providerUrl)
+                )
+            } catch (_: Exception) {
+                return LibraryResult.Error("Bookmark removed, but list cleanup failed")
+            }
             LibraryResult.Removed
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Remove from library failed: ${sanitizeExceptionMessage(e.message)}")

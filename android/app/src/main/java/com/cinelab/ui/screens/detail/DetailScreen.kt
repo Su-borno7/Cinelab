@@ -154,7 +154,7 @@ fun DetailScreen(
 
         item(key = "title-lists") {
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                OutlinedButton(onClick = { showListsDialog = true }, enabled = detailState.value != null) {
+                OutlinedButton(onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
                     Text("Lists")
                 }
             }
@@ -387,6 +387,7 @@ fun DetailScreen(
                                             snackbarHostState.showSnackbar("Removed from library")
                                         }
                                         is CinelabBridge.LibraryResult.Error -> {
+                                            isInLibrary = withContext(Dispatchers.IO) { CinelabBridge.isInLibrary(providerUrl, providerName) }
                                             snackbarHostState.showSnackbar(result.reason)
                                         }
                                         else -> {}
@@ -469,6 +470,7 @@ fun DetailScreen(
                                     snackbarHostState.showSnackbar("Removed from library")
                                 }
                                 is CinelabBridge.LibraryResult.Error -> {
+                                    isInLibrary = withContext(Dispatchers.IO) { CinelabBridge.isInLibrary(providerUrl, providerName) }
                                     snackbarHostState.showSnackbar(result.reason)
                                 }
                                 else -> {}
