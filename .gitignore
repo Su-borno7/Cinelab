@@ -42,3 +42,6 @@ website/download/
 
 # Never commit the baked TMDB key (CI writes it before packaging)
 desktop/resources/tmdb.key
+
+# Generated deterministic emulator playback fixture
+android/app/src/androidTest/assets/cinelab-fixture.mp4

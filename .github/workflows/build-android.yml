@@ -64,6 +64,18 @@ jobs:
           set -o pipefail
           ./gradlew :app:testStableDebugUnitTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process 2>&1 | tee "$RUNNER_TEMP/android-test.log"
 
+      - name: Generate deterministic playback fixture
+        run: |
+          mkdir -p android/app/src/androidTest/assets
+          ffmpeg -hide_banner -loglevel error -y \
+            -f lavfi -i 'color=c=black:s=160x90:r=5:d=40' \
+            -c:v libx264 -pix_fmt yuv420p -movflags +faststart -an \
+            android/app/src/androidTest/assets/cinelab-fixture.mp4
+
+      - name: Assemble instrumentation test APK
+        working-directory: android
+        run: ./gradlew :app:assembleStableDebugAndroidTest --stacktrace -Pkotlin.compiler.execution.strategy=in-process
+
       - name: Assemble debug APK and run lint
         working-directory: android
         run: |
@@ -248,6 +260,13 @@ jobs:
           path: ${{ steps.apk.outputs.apk }}
           if-no-files-found: error
 
+      - name: Upload instrumentation APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cinelab-android-instrumentation-apk
+          path: android/app/build/outputs/apk/androidTest/stable/debug/app-stable-debug-androidTest.apk
+          if-no-files-found: error
+
   emulator-smoke:
     name: Emulator launch smoke
     needs: build
@@ -262,13 +281,22 @@ jobs:
           path: ${{ runner.temp }}/cinelab-apk
           github-token: ${{ github.token }}
           run-id: ${{ inputs.debug_apk_run_id || github.run_id }}
+      - name: Download instrumentation APK
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.debug_apk_run_id == '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: cinelab-android-instrumentation-apk
+          path: ${{ runner.temp }}/cinelab-test-apk
+
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Launch app on emulator
+      - name: Launch app and run playback tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          RUN_PLAYER_TESTS: ${{ inputs.debug_apk_run_id == '' && '1' || '0' }}
         with:
           api-level: 34
           target: google_apis

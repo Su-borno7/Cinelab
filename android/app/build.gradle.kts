@@ -271,6 +271,8 @@ dependencies {
     androidTestImplementation(libs.instancio.core)
     androidTestImplementation(libs.junit.ktx)
     androidTestImplementation(libs.kotlin.test)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.10.0")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     // Android Core & Lifecycle
     implementation(libs.core.ktx)

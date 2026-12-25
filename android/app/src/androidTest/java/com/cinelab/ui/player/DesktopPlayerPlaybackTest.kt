@@ -1,0 +1,180 @@
+package com.cinelab.ui.player
+
+import android.view.View
+import android.view.ViewGroup
+import androidx.activity.compose.setContent
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.cinelab.ui.CinelabActivity
+import com.cinelab.ui.bridge.CinelabBridge
+import com.cinelab.ui.theme.CinelabTheme
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** Runs against a local server in the emulator; no third-party provider is contacted. */
+@UnstableApi
+@RunWith(AndroidJUnit4::class)
+class DesktopPlayerPlaybackTest {
+    @get:Rule val rule = createAndroidComposeRule<CinelabActivity>()
+    private lateinit var server: MockWebServer
+    private val videoRequest = AtomicReference<RecordedRequest>()
+    private val brokenRequested = AtomicBoolean(false)
+    private val validRequested = AtomicBoolean(false)
+
+    @Before fun setUp() {
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("cinelab-fixture.mp4").use { it.readBytes() }
+        server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path?.substringBefore('?')) {
+                    "/video.mp4" -> {
+                        videoRequest.set(request)
+                        val start = request.getHeader("Range")?.substringAfter("bytes=")
+                            ?.substringBefore('-')?.toIntOrNull() ?: 0
+                        if (start >= bytes.size) MockResponse().setResponseCode(416)
+                        else MockResponse().setResponseCode(if (start == 0) 200 else 206)
+                            .addHeader("Content-Type", "video/mp4")
+                            .addHeader("Accept-Ranges", "bytes")
+                            .apply { if (start > 0) addHeader("Content-Range", "bytes $start-${bytes.size - 1}/${bytes.size}") }
+                            .setBody(Buffer().write(bytes, start, bytes.size - start))
+                    }
+                    "/valid.vtt" -> {
+                        validRequested.set(true)
+                        MockResponse().addHeader("Content-Type", "text/vtt")
+                            .setBody("WEBVTT\n\n00:00:00.000 --> 00:00:30.000\nTest caption\n")
+                    }
+                    "/missing.vtt" -> { brokenRequested.set(true); MockResponse().setResponseCode(404) }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+    }
+
+    @After fun tearDown() { server.shutdown() }
+
+    private fun findPlayer(view: View): Player? {
+        if (view is PlayerView) return view.player
+        if (view is ViewGroup) for (index in 0 until view.childCount) {
+            findPlayer(view.getChildAt(index))?.let { return it }
+        }
+        return null
+    }
+
+    private fun readPlayer(predicate: (Player) -> Boolean): Boolean {
+        var result = false
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            findPlayer(rule.activity.window.decorView)?.let { result = predicate(it) }
+        }
+        return result
+    }
+
+    private fun currentPosition(): Long {
+        var position = -1L
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            position = findPlayer(rule.activity.window.decorView)?.currentPosition ?: -1L
+        }
+        return position
+    }
+
+    private fun openSubtitles() {
+        // The player hides controls while playing; tapping the video restores them.
+        if (rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("desktop-player-video").performClick()
+        }
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Subtitles:", substring = true).performClick()
+        rule.onNodeWithText("Off").assertExists()
+    }
+
+    @Test fun playback_headers_subtitles_and_back_navigation() {
+        val url = server.url("/video.mp4").toString()
+        val referer = "https://example.test/ref"
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = url, name = "Test", referer = referer, quality = 720,
+            headers = mapOf("X-Cinelab-Test" to "fixture"), type = "mp4",
+            subtitles = listOf(
+                CinelabBridge.SubtitleTrack(server.url("/valid.vtt").toString(), "en", null),
+                CinelabBridge.SubtitleTrack(server.url("/missing.vtt").toString(), "fr", null),
+            ),
+        )) }
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                var visible by remember { mutableStateOf(true) }
+                CinelabTheme {
+                    if (visible) DesktopPlayerScreen("test", "test", "Test", linkExtractor = extractor,
+                        onBack = { visible = false }) else Text("Player closed")
+                }
+            }
+        }
+        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+        val request = videoRequest.get()
+        assertNotNull(request)
+        assertEquals(referer, request!!.getHeader("Referer"))
+        assertEquals("fixture", request.getHeader("X-Cinelab-Test"))
+
+        val beforeSubtitleSelection = currentPosition()
+        openSubtitles()
+        rule.onNodeWithText("EN").performClick()
+        rule.waitUntil(10_000) { readPlayer { player -> player.currentTracks.groups.any { group ->
+            group.type == C.TRACK_TYPE_TEXT && group.length > 0 && group.isTrackSelected(0) &&
+                group.getTrackFormat(0).language == "en"
+        } } }
+        rule.waitUntil(10_000) { validRequested.get() }
+        assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)
+        openSubtitles()
+        rule.onNodeWithText("Off").performClick()
+        rule.waitUntil(10_000) { readPlayer { player -> player.currentTracks.groups.none { group ->
+            group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { group.isTrackSelected(it) }
+        } } }
+
+        openSubtitles()
+        rule.onNodeWithText("FR").performClick()
+        rule.waitUntil(15_000) { brokenRequested.get() }
+        val after404 = currentPosition()
+        rule.waitUntil(10_000) { readPlayer {
+            it.playbackState == Player.STATE_READY && it.isPlaying && it.currentPosition > after404 + 300
+        } }
+        assertTrue("video still plays after subtitle 404", readPlayer { it.playerError == null })
+
+        openSubtitles()
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Off").fetchSemanticsNodes().isEmpty() }
+        rule.onAllNodesWithText("Player closed").fetchSemanticsNodes().also { assertTrue(it.isEmpty()) }
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.onAllNodesWithText("Player closed").fetchSemanticsNodes().also { assertTrue(it.isEmpty()) }
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.onNodeWithText("Player closed").assertExists()
+    }
+}

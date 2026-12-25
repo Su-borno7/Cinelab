@@ -104,3 +104,26 @@ if [ "$result" -ne 0 ]; then
 fi
 adb shell pidof "$app" >/dev/null
 printf '%s\n' 'CinelabActivity launched and the Home-screen accessibility marker appeared.'
+
+if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
+  test_apk="$RUNNER_TEMP/cinelab-test-apk/app-stable-debug-androidTest.apk"
+  if [ ! -f "$test_apk" ]; then
+    echo '::error::Instrumentation APK is missing'
+    exit 1
+  fi
+  adb install -r "$test_apk" >/dev/null
+  # Raw instrumentation output is not uploaded: failure diagnostics are filtered
+  # through the logcat allowlist above to avoid publishing arbitrary test data.
+  raw="$RUNNER_TEMP/cinelab-instrumentation-raw.txt"
+  if ! adb shell am instrument -w \
+      -e class com.cinelab.ui.player.DesktopPlayerPlaybackTest \
+      "$app.test/androidx.test.runner.AndroidJUnitRunner" > "$raw" 2>&1; then
+    echo '::error::Android instrumentation could not run'
+    exit 1
+  fi
+  if ! grep -q '^OK (' "$raw" || grep -q 'FAILURES!!!' "$raw"; then
+    echo '::error::Player instrumentation tests failed or produced no success result'
+    exit 1
+  fi
+  echo '::notice::Player instrumentation tests passed'
+fi
