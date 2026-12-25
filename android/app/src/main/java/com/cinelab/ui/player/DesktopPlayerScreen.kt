@@ -1207,25 +1207,14 @@ fun DesktopPlayerScreen(
                                     val isSelected = track.isSelected
                                     Surface(
                                         onClick = {
-                                            // Track groups may be recreated after disabling text. Prefer
-                                            // identity, then resolve only an unambiguous stable format ID.
+                                            // Find the group by reference (not by index) and validate
                                             val tracks = exoPlayer.currentTracks
-                                            val textGroups = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT }
-                                            val byIdentity = textGroups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
-                                            val byId = track.formatId?.let { id ->
-                                                textGroups.flatMap { candidate ->
-                                                    (0 until candidate.length).mapNotNull { i ->
-                                                        if (candidate.getTrackFormat(i).id == id) candidate to i else null
-                                                    }
-                                                }.singleOrNull()
-                                            }
-                                            val selection = byIdentity?.let { it to track.trackIndex } ?: byId
-                                            val group = selection?.first
-                                            val selectedIndex = selection?.second
-                                            if (group != null && selectedIndex != null && selectedIndex in 0 until group.length) {
+                                            val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
+                                            if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex < group.length) {
+                                                // Apply the override
                                                 val override = TrackSelectionOverride(
-                                                    group.mediaTrackGroup,
-                                                    listOf(selectedIndex)
+                                                    track.mediaTrackGroup,
+                                                    listOf(track.trackIndex)
                                                 )
                                                 trackSelector.parameters = trackSelector.buildUponParameters()
                                                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
