@@ -274,6 +274,12 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.10.0")
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
+    // Keep the app and instrumentation runtime on the same futures version;
+    // Compose UI testing depends on 1.2.0 and AGP constrains test APK versions
+    // to those already packaged in the app.
+    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+
     // Android Core & Lifecycle
     implementation(libs.core.ktx)
     implementation(libs.activity.ktx)
