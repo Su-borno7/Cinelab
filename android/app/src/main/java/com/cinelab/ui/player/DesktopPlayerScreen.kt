@@ -60,6 +60,14 @@ import kotlinx.coroutines.withContext
  * Not a data class — equals/hashCode use identity for the group reference
  * so Compose recomposes when groups are recreated even if structurally equal.
  */
+private data class SubtitleClickDiagnostic(
+    val group: androidx.media3.common.TrackGroup?,
+    val index: Int,
+    val matched: Boolean,
+    val supported: String,
+    val safeId: String,
+)
+
 class TrackInfo(
     val mediaTrackGroup: androidx.media3.common.TrackGroup, // Store actual group reference
     val trackIndex: Int,
@@ -151,6 +159,8 @@ fun DesktopPlayerScreen(
     // Actual Media3 subtitle tracks (from player after preparation)
     var media3SubtitleTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var selectedTrackFormatId by remember { mutableStateOf<String?>(null) } // null = off, otherwise formatId
+    // Shared with the player listener without retaining provider-supplied metadata in logs.
+    val pendingSubtitleDiagnostic = remember { arrayOfNulls<SubtitleClickDiagnostic>(1) }
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
@@ -468,7 +478,14 @@ fun DesktopPlayerScreen(
             }
             
             override fun onTracksChanged(tracks: Tracks) {
-                // Update subtitle tracks when they change
+                pendingSubtitleDiagnostic[0]?.let { diagnostic ->
+                    val current = tracks.groups.firstOrNull { it.mediaTrackGroup === diagnostic.group }
+                    val selected = if (current != null && diagnostic.index in 0 until current.length) {
+                        current.isTrackSelected(diagnostic.index).toString()
+                    } else "unavailable"
+                    android.util.Log.d("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
+                    pendingSubtitleDiagnostic[0] = null
+                }
                 updateMedia3SubtitleTracks()
             }
         }
@@ -1210,7 +1227,12 @@ fun DesktopPlayerScreen(
                                             // Find the group by reference (not by index) and validate
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
-                                            if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex < group.length) {
+                                            val valid = group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex in 0 until group.length
+                                            val safeId = track.formatId?.takeIf { it.matches(Regex("ext_subtitle_[0-9]{1,6}")) } ?: "redacted"
+                                            val diagnostic = SubtitleClickDiagnostic(group?.mediaTrackGroup, track.trackIndex, group != null,
+                                                if (valid) group!!.isTrackSupported(track.trackIndex).toString() else "unavailable", safeId)
+                                            if (valid) {
+                                                pendingSubtitleDiagnostic[0] = diagnostic
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
@@ -1224,6 +1246,7 @@ fun DesktopPlayerScreen(
                                                 // Update UI state - will be verified by isTrackSelected()
                                                 selectedTrackFormatId = track.formatId
                                             } else {
+                                                android.util.Log.d("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
                                                 // Log only track index, not displayLabel (provider-derived)
                                                 android.util.Log.w("DesktopPlayer", "Track group not found or index invalid for track $index, refreshing track list")
                                                 // Refresh the track list since it's stale
