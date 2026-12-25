@@ -43,6 +43,7 @@ fun ExtensionsScreen(navController: NavHostController) {
     val scope = rememberCoroutineScope()
     var selectedTab by remember { mutableIntStateOf(0) }
     var repoRefreshKey by remember { mutableIntStateOf(0) }
+    var pluginRefreshKey by remember { mutableIntStateOf(0) }
     val tabs = listOf("Installed", "Discover", "Repositories")
 
     LazyColumn(
@@ -83,8 +84,9 @@ fun ExtensionsScreen(navController: NavHostController) {
                             try {
                                 val activity = context as? android.app.Activity
                                 if (activity != null) {
-                                    CinelabBridge.reloadPlugins(activity)
-                                    android.widget.Toast.makeText(context, "Extensions reloaded", android.widget.Toast.LENGTH_SHORT).show()
+                                    val success = CinelabBridge.reloadPlugins(activity)
+                                    if (success) pluginRefreshKey++
+                                    android.widget.Toast.makeText(context, if (success) "Extensions reloaded" else "Reload failed", android.widget.Toast.LENGTH_SHORT).show()
                                 } else {
                                     android.widget.Toast.makeText(context, "Reload failed: no activity", android.widget.Toast.LENGTH_SHORT).show()
                                 }
@@ -150,7 +152,7 @@ fun ExtensionsScreen(navController: NavHostController) {
 
         // Tab content
         when (selectedTab) {
-            0 -> item(key = "installed") { InstalledTab() }
+            0 -> item(key = "installed") { InstalledTab(refreshKey = pluginRefreshKey) }
             1 -> item(key = "discover") { DiscoverTab(onRepoAdded = { repoRefreshKey++ }) }
             2 -> item(key = "repos") { RepositoriesTab(refreshKey = repoRefreshKey) }
         }
@@ -187,13 +189,13 @@ private fun BridgeStatusBar(isOnline: Boolean) {
 }
 
 @Composable
-private fun InstalledTab() {
+private fun InstalledTab(refreshKey: Int = 0) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val extensions = remember { mutableStateListOf<ExtensionItem>() }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshKey) {
         try {
             val plugins = CinelabBridge.getInstalledPlugins()
             extensions.clear()
@@ -220,7 +222,7 @@ private fun InstalledTab() {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${extensions.size} installed",
+                text = "${extensions.size} installed · switches apply for this session",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = colors.textFaint,
@@ -232,7 +234,13 @@ private fun InstalledTab() {
                     scope.launch {
                         try {
                             val activity = context as? android.app.Activity
-                            activity?.let { CinelabBridge.updateAllPlugins(it) }
+                            val success = activity?.let { CinelabBridge.updateAllPlugins(it) } == true
+                            android.widget.Toast.makeText(context, if (success) "Extensions updated" else "Update failed", android.widget.Toast.LENGTH_SHORT).show()
+                            if (success) {
+                                val plugins = CinelabBridge.getInstalledPlugins()
+                                extensions.clear()
+                                extensions.addAll(plugins.map { p -> ExtensionItem(p.filePath, p.name, p.version, p.iconUrl, p.description, p.repoName, p.isEnabled) })
+                            }
                         } catch (e: Exception) {
                             android.util.Log.w("ExtensionsScreen", "Update failed: ${e.message}")
                         }
@@ -273,7 +281,10 @@ private fun InstalledTab() {
                                 try {
                                     val newState = CinelabBridge.togglePlugin(ext.id, ext.isEnabled)
                                     if (newState != null) {
-                                        ext.isEnabled = newState
+                                        val index = extensions.indexOfFirst { it.id == ext.id }
+                                        if (index >= 0) extensions[index] = extensions[index].copy(isEnabled = newState)
+                                    } else {
+                                        android.widget.Toast.makeText(context, "Could not change extension state", android.widget.Toast.LENGTH_SHORT).show()
                                     }
                                 } catch (e: Exception) {
                                     android.util.Log.w("ExtensionsScreen", "Toggle failed: ${e.message}")
@@ -727,7 +738,7 @@ data class ExtensionItem(
     val iconUrl: String?,
     val description: String?,
     val repoName: String,
-    var isEnabled: Boolean,
+    val isEnabled: Boolean,
     val hasUpdate: Boolean = false,
 )
 

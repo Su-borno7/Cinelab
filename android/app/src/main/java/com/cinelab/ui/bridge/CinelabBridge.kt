@@ -960,7 +960,8 @@ object CinelabBridge {
 
     suspend fun getInstalledPlugins(): List<PluginInfo> {
         return try {
-            val online = PluginManager.getPluginsOnline()
+            val online = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal()).distinctBy { it.filePath }
+            val loadedPaths = synchronized(PluginManager.plugins) { PluginManager.plugins.keys.toSet() }
             
             // Build a map of internalName -> iconUrl from repository data
             val iconMap = mutableMapOf<String, String?>()
@@ -990,7 +991,7 @@ object CinelabBridge {
                     description = null,
                     iconUrl = iconMap[data.internalName],
                     repoName = repoNameMap[data.internalName] ?: "Repository",
-                    isEnabled = data.isOnline,
+                    isEnabled = data.filePath in loadedPaths,
                     filePath = data.filePath,
                 )
             }
@@ -1023,27 +1024,17 @@ object CinelabBridge {
     /**
      * Reload all plugins (hot reload).
      */
-    suspend fun reloadPlugins(activity: android.app.Activity) {
-        try {
-            // Use manuallyReloadAndUpdatePlugins which accepts any Activity,
-            // not hotReloadAllLocalPlugins which requires FragmentActivity
-            // (CinelabActivity is ComponentActivity, not FragmentActivity).
-            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Plugin reload failed: ${e.message}")
-        }
+    suspend fun reloadPlugins(activity: android.app.Activity): Boolean = try {
+        PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        android.util.Log.w("CinelabBridge", "Plugin reload failed: ${sanitizeExceptionMessage(e.message)}")
+        false
     }
 
-    /**
-     * Update all plugins from repositories.
-     */
-    suspend fun updateAllPlugins(activity: android.app.Activity) {
-        try {
-            PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_manuallyReloadAndUpdatePlugins(activity)
-        } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Plugin update failed: ${e.message}")
-        }
-    }
+    suspend fun updateAllPlugins(activity: android.app.Activity): Boolean = reloadPlugins(activity)
 
     /**
      * Toggle a plugin enabled/disabled.
@@ -1059,17 +1050,19 @@ object CinelabBridge {
                 // Enable: reload the plugin from file
                 val file = java.io.File(filePath)
                 if (!file.exists()) return null
-                val pluginData = PluginManager.getPluginsOnline().firstOrNull { p -> p.filePath == filePath }
+                val pluginData = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal()).firstOrNull { p -> p.filePath == filePath }
                     ?: return null
-                PluginManager.loadPlugin(
+                val loaded = PluginManager.loadPlugin(
                     com.lagradost.cloudstream3.CloudStreamApp.context ?: return null,
                     file,
                     pluginData
                 )
-                true
+                if (loaded) true else null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Toggle plugin failed: ${e.message}")
+            android.util.Log.w("CinelabBridge", "Toggle plugin failed: ${sanitizeExceptionMessage(e.message)}")
             null
         }
     }
