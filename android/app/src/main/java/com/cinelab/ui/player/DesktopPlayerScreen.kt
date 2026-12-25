@@ -111,6 +111,8 @@ fun DesktopPlayerScreen(
     title: String = "",
     subtitle: String = "",
     isEpisode: Boolean = false,
+    parentUrl: String = "",
+    onNextEpisode: (String, String) -> Unit = { _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     onBack: () -> Unit
 ) {
@@ -161,6 +163,16 @@ fun DesktopPlayerScreen(
     // SingleSampleMediaSource may report TRACK_TYPE_UNKNOWN in onLoadError,
     // so we match by URI instead of trackType.
     var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<Pair<String, String>?>(null) }
+    LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode) {
+        next = null
+        if (isEpisode && parentUrl.isNotEmpty()) {
+            val detail = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, parentUrl) }
+            val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
+            if (episode?.url != null) next = episode.url to "${detail.title} - ${episode.title ?: "Episode ${episode.number}"}"
+        }
+    }
 
     // Extract links on mount
     LaunchedEffect(providerName, providerUrl, isEpisode, linkExtractor) {
@@ -634,7 +646,8 @@ fun DesktopPlayerScreen(
             exoPlayer.playWhenReady = true
 
             // Restore saved watch position (continue watching)
-            val savedProgress = CinelabBridge.getWatchProgress(providerUrl, providerName)
+            val savedProgress = if (CinelabBridge.getPref(context, "remember_pos", true))
+                CinelabBridge.getWatchProgress(providerUrl, providerName) else null
             if (savedProgress != null) {
                 val (savedPos, savedDur) = savedProgress
                 // Only restore if position is meaningful and not near the end (> 95% watched = start over)
@@ -664,7 +677,7 @@ fun DesktopPlayerScreen(
 
             // Save continue watching progress every 10 seconds (not more often to avoid I/O pressure)
             val now = SystemClock.elapsedRealtime()
-            if (duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+            if (CinelabBridge.getPref(context, "remember_pos", true) && duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
                 lastSaveTimeMs = now
                 // Capture values before entering IO dispatcher
                 val savePos = currentPosition
@@ -832,7 +845,7 @@ fun DesktopPlayerScreen(
             try {
                 val finalPos = exoPlayer.currentPosition
                 val finalDur = exoPlayer.duration.coerceAtLeast(0)
-                if (finalDur > 30_000L && finalPos > 0L) {
+                if (CinelabBridge.getPref(context, "remember_pos", true) && finalDur > 30_000L && finalPos > 0L) {
                     CinelabBridge.saveWatchProgress(
                         providerUrl = providerUrl,
                         providerName = providerName,
@@ -1085,6 +1098,12 @@ fun DesktopPlayerScreen(
                         }
                         if (subtitle.isNotEmpty()) {
                             Text(text = subtitle, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
+                        }
+                    }
+
+                    next?.let { (url, nextTitle) ->
+                        TextButton(onClick = { onNextEpisode(url, nextTitle) }) {
+                            Text("Next episode", color = Color.White, fontSize = 11.sp)
                         }
                     }
 

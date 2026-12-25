@@ -66,6 +66,14 @@ fun DetailScreen(
     val isLoading = remember { mutableStateOf(true) }
     val hasError = remember { mutableStateOf(false) }
     var retryKey by remember { mutableIntStateOf(0) }
+    var progressRefresh by remember { mutableIntStateOf(0) }
+    var watchedUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(detailState.value, progressRefresh, providerName) {
+        val urls = detailState.value?.seasons?.flatMap { it.episodes }?.mapNotNull { it.url } ?: emptyList()
+        watchedUrls = withContext(Dispatchers.IO) {
+            urls.filter { isEpisodeWatched(CinelabBridge.getWatchProgress(it, providerName)) }.toSet()
+        }
+    }
 
     // Load detail data from bridge
     LaunchedEffect(providerName, providerUrl, retryKey) {
@@ -89,6 +97,7 @@ fun DetailScreen(
     DisposableEffect(lifecycleOwner, providerUrl, providerName) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                progressRefresh++
                 scope.launch {
                     isInLibrary = withContext(Dispatchers.IO) { CinelabBridge.isInLibrary(providerUrl, providerName) }
                 }
@@ -211,7 +220,7 @@ fun DetailScreen(
                     items(episodes) { ep ->
                         EpisodeButton(
                             number = ep.number,
-                            isWatched = ep.isWatched,
+                            isWatched = ep.url != null && ep.url in watchedUrls,
                             onClick = episodeClick@{
                                 val episodeData = ep.url ?: return@episodeClick
                                 navController.navigate(
@@ -219,7 +228,8 @@ fun DetailScreen(
                                         providerName = providerName,
                                         providerUrl = episodeData,
                                         title = "${detailState.value?.title ?: ""} - ${ep.title ?: "Episode ${ep.number}"}",
-                                        isEpisode = true
+                                        isEpisode = true,
+                                        parentUrl = providerUrl
                                     )
                                 )
                             },

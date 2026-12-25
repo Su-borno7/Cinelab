@@ -104,13 +104,13 @@ sealed class CinelabDestination(
     }
 
     data object Player : CinelabDestination(
-        route = "player/{providerName}/{providerUrl}/{title}/{isEpisode}",
+        route = "player/{providerName}/{providerUrl}/{title}/{isEpisode}?parentUrl={parentUrl}",
         label = "Player",
         filledIcon = CinelabIcons.Home,
         outlinedIcon = CinelabIcons.HomeOutlined,
         showInBottomNav = false,
     ) {
-        fun createRoute(providerName: String, providerUrl: String, title: String = "", isEpisode: Boolean = false): String {
+        fun createRoute(providerName: String, providerUrl: String, title: String = "", isEpisode: Boolean = false, parentUrl: String = ""): String {
             val nameEncoded = Base64.encodeToString(
                 providerName.toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
@@ -127,7 +127,9 @@ sealed class CinelabDestination(
                 isEpisode.toString().toByteArray(Charsets.UTF_8),
                 Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
             )
-            return "player/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}/${titleEncoded.ifEmpty { "~" }}/$episodeEncoded"
+            val parentEncoded = Base64.encodeToString(parentUrl.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val parentQuery = if (parentEncoded.isEmpty()) "" else "?parentUrl=$parentEncoded"
+            return "player/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}/${titleEncoded.ifEmpty { "~" }}/$episodeEncoded$parentQuery"
         }
 
         fun decodeName(encoded: String): String =

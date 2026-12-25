@@ -197,7 +197,9 @@ fun CinelabNavShell(
                     providerUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
                 )
             }
-            composable(CinelabDestination.Player.route) { backStack ->
+            composable(CinelabDestination.Player.route, arguments = listOf(
+                androidx.navigation.navArgument("parentUrl") { defaultValue = "~" }
+            )) { backStack ->
                 val nameArg = backStack.arguments?.getString("providerName") ?: ""
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
                 val titleArg = backStack.arguments?.getString("title") ?: ""
@@ -206,11 +208,19 @@ fun CinelabNavShell(
                 val providerUrl = try { CinelabDestination.Player.decodeUrl(urlArg) } catch (_: Exception) { urlArg }
                 val title = try { CinelabDestination.Player.decodeTitle(titleArg) } catch (_: Exception) { titleArg }
                 val isEpisode = try { CinelabDestination.Player.decodeIsEpisode(episodeArg) } catch (_: Exception) { false }
+                val parentArg = backStack.arguments?.getString("parentUrl") ?: "~"
+                val parentUrl = try { CinelabDestination.Player.decodeUrl(parentArg) } catch (_: Exception) { "" }
                 DesktopPlayerScreen(
                     providerName = providerName,
                     providerUrl = providerUrl,
                     title = title,
                     isEpisode = isEpisode,
+                    parentUrl = parentUrl,
+                    onNextEpisode = { url, nextTitle ->
+                        navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl)) {
+                            popUpTo(CinelabDestination.Player.route) { inclusive = true }
+                        }
+                    },
                     onBack = { navController.popBackStack() }
                 )
             }

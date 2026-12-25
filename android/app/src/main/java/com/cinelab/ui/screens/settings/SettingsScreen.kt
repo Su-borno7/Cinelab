@@ -35,6 +35,7 @@ fun SettingsScreen(
     val context = LocalContext.current
 
     // All settings backed by real storage
+    var rememberPosition by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
     var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_plugins", true)) }
     var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getKeyBool(context, "jsdelivr_proxy_key", false)) }
     var nsfwEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "enable_nsfw_on_providers_key", false)) }
@@ -137,7 +138,12 @@ fun SettingsScreen(
         item(key = "playback") {
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
                 SettingsRow(label = "Quality, skip intro and autoplay", hint = "Not available yet") { UnavailableSetting() }
-                SettingsRow(label = "Remember position setting", hint = "Progress is currently saved automatically") { UnavailableSetting() }
+                SettingsRow(label = "Remember playback position", hint = "Save and resume progress; existing progress is kept when off") {
+                    Switch(checked = rememberPosition, onCheckedChange = {
+                        rememberPosition = it
+                        CinelabBridge.setPref(context, "remember_pos", it)
+                    }, colors = switchColors())
+                }
             }
         }
         item(key = "subtitles") {
