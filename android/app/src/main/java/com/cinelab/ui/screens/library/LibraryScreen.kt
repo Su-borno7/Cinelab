@@ -171,38 +171,36 @@ fun LibraryScreen(navController: NavHostController) {
             item(key = "bookmarks-header") {
                 SectionHeader(title = "Bookmarks")
             }
-            item(key = "bookmarks") {
-                // Calculate grid height with proper ceiling division to avoid clipping
-                val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-                val usableWidth = screenWidthDp - 32.dp // 16dp padding on each side
-                val colWidth = 128.dp + 12.dp // minSize + spacing
-                val estimatedCols = (usableWidth / colWidth).toInt().coerceAtLeast(2)
-                val rowCount = (filteredBookmarks.size + estimatedCols - 1) / estimatedCols
-                val rowHeight = 210.dp // poster height + spacing
-                val gridHeight = (rowCount * rowHeight.value).dp.coerceAtLeast(200.dp)
-
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 128.dp),
+            // Keep one vertical scroll container; nested fixed-height grids clipped
+            // large collections and magnified text.
+            val columns = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 32 + 12) / 140)
+                .coerceAtLeast(1)
+            val rows = filteredBookmarks.chunked(columns)
+            items(rows, key = { row -> "bookmark-row:${row.first().id}" }) { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.height(gridHeight.coerceAtMost(600.dp)),
                 ) {
-                    items(filteredBookmarks, key = { it.id }) { item ->
-                        PosterCard(
-                            title = item.title,
-                            posterUrl = item.posterUrl,
-                            onClick = {
-                                navController.navigate(
-                                    CinelabDestination.Detail.createRoute(
-                                        item.providerName ?: "",
-                                        item.providerUrl ?: ""
-                                    )
+                    row.forEach { item ->
+                        androidx.compose.runtime.key(item.id) {
+                            Box(modifier = Modifier.weight(1f)) {
+                                PosterCard(
+                                    title = item.title,
+                                    posterUrl = item.posterUrl,
+                                    onClick = {
+                                        navController.navigate(
+                                            CinelabDestination.Detail.createRoute(
+                                                item.providerName ?: "", item.providerUrl ?: ""
+                                            )
+                                        )
+                                    },
+                                    typeLabel = item.typeLabel,
+                                    subtitle = item.subtitle,
                                 )
-                            },
-                            typeLabel = item.typeLabel,
-                            subtitle = item.subtitle,
-                        )
+                            }
+                        }
                     }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
         }
