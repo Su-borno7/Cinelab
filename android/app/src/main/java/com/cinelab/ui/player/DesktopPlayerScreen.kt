@@ -700,8 +700,8 @@ fun DesktopPlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel) {
-        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel) {
+    LaunchedEffect(showControls, isPlaying, showAudioPanel) {
+        if (showControls && isPlaying && !showAudioPanel) {
             delay(4000)
             showControls = false
         }
