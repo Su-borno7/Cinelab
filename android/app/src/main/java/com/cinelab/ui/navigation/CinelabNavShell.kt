@@ -176,7 +176,10 @@ fun CinelabNavShell(
         NavHost(
             navController = navController,
             startDestination = CinelabDestination.Home.route,
-            modifier = Modifier.padding(paddingValues),
+            modifier = Modifier
+                .padding(paddingValues)
+                .consumeWindowInsets(paddingValues)
+                .then(if (currentDestination?.route == CinelabDestination.Player.route) Modifier else Modifier.imePadding()),
         ) {
             composable(CinelabDestination.Home.route) { HomeScreen(navController) }
             composable(CinelabDestination.Explore.route) { ExploreScreen(navController) }
@@ -329,7 +332,7 @@ private fun TopBarIconButton(
 
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(48.dp)
             .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,

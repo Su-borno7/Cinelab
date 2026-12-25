@@ -317,6 +317,7 @@ fun AccentButton(
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm))
             .background(if (enabled) colors.accent else colors.surface3)
             .clickable(enabled = enabled, onClick = onClick)
@@ -348,6 +349,7 @@ fun GhostButton(
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .background(colors.surface2)
             .border(1.dp, colors.border, shape)
