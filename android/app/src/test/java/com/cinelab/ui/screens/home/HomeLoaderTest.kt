@@ -8,7 +8,7 @@ import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.newHomePageResponse
 import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.StubApplication
-import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,7 +22,7 @@ import org.robolectric.annotation.Config
 class HomeLoaderTest {
     private val context get() = RuntimeEnvironment.getApplication()
 
-    @Test fun `no installed extensions has explicit empty reason`() = runTest {
+    @Test fun `no installed extensions has explicit empty reason`() = runBlocking {
         val result = CinelabBridge.loadHomeContentOptimized(
             context, providerLoader = { emptyList() }, installedExtensionCount = { 0 }
         )
@@ -30,7 +30,7 @@ class HomeLoaderTest {
             CinelabBridge.HomeLoadResult.EmptyReason.NoExtensions), result)
     }
 
-    @Test fun `registered providers without home have different empty reason`() = runTest {
+    @Test fun `registered providers without home have different empty reason`() = runBlocking {
         val result = CinelabBridge.loadHomeContentOptimized(
             context, providerLoader = { listOf(object : MainAPI() {}) }, installedExtensionCount = { 1 }
         )
@@ -38,14 +38,14 @@ class HomeLoaderTest {
             CinelabBridge.HomeLoadResult.EmptyReason.NoHomeProviders), result)
     }
 
-    @Test fun `installed extension without registered providers reports failure`() = runTest {
+    @Test fun `installed extension without registered providers reports failure`() = runBlocking {
         val result = CinelabBridge.loadHomeContentOptimized(
             context, providerLoader = { emptyList() }, installedExtensionCount = { 1 }
         )
         assertTrue(result is CinelabBridge.HomeLoadResult.Failure)
     }
 
-    @Test fun `one failing provider does not discard another provider row`() = runTest {
+    @Test fun `one failing provider does not discard another provider row`() = runBlocking {
         val good = object : MainAPI() {
             override var name = "Good"
             override val hasMainPage = true
@@ -64,7 +64,7 @@ class HomeLoaderTest {
         val result = CinelabBridge.loadHomeContentOptimized(
             context, providerLoader = { listOf(good, bad) }, installedExtensionCount = { 2 }
         )
-        assertTrue(result is CinelabBridge.HomeLoadResult.Partial)
+        assertTrue("Expected partial result; got $result", result is CinelabBridge.HomeLoadResult.Partial)
         result as CinelabBridge.HomeLoadResult.Partial
         assertEquals("Results", result.rows.single().title)
         assertEquals(1, result.completedProviders)
