@@ -130,6 +130,8 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     for marker in ("INSTRUMENTATION_FAILED", "INSTRUMENTATION_ABORTED", "Process crashed"):
         if marker in line:
             print("marker " + marker)
+    if "signature" in line.lower() and ("match" in line.lower() or "sign" in line.lower()):
+        print("instrumentation error mentions signing or signature matching")
     exception = re.search(r"\b((?:java|kotlin|androidx)\.[\w.$]*(?:Exception|Error))\b", line)
     frame = re.search(r"\bat (com\.cinelab\.[\w.$]+\([\w.$]+:\d+\))", line)
     if exception:
