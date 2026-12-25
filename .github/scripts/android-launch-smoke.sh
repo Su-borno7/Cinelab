@@ -52,6 +52,9 @@ for line in sys.stdin:
 }
 trap capture_failure EXIT
 adb install -r "$RUNNER_TEMP/cinelab-apk/app-stable-debug.apk" >/dev/null
+# API 34 otherwise opens the notification runtime-permission dialog over Home.
+# This grant is limited to the disposable CI emulator and the declared permission.
+adb shell pm grant "$app" android.permission.POST_NOTIFICATIONS
 adb logcat -c
 launch=$(adb shell am start -W -n "$app/com.cinelab.ui.CinelabActivity")
 if ! grep -q 'Status: ok' <<< "$launch"; then
