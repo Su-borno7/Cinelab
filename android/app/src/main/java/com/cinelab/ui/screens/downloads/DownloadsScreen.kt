@@ -35,11 +35,12 @@ fun DownloadsScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
     val downloads = remember { mutableStateListOf<DownloadItem>() }
+    var isLoading by remember { mutableStateOf(true) }
 
     // Load downloads from the download store
     LaunchedEffect(Unit) {
         try {
-            val stored = CinelabBridge.loadDownloads(context)
+            val stored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CinelabBridge.loadDownloads(context) }
             downloads.clear()
             downloads.addAll(stored.map { info ->
                 DownloadItem(
@@ -52,12 +53,16 @@ fun DownloadsScreen(navController: NavHostController) {
                         "paused" -> DownloadStatus.INTERRUPTED
                         "failed" -> DownloadStatus.ERROR
                         "stopped" -> DownloadStatus.CANCELLED
-                        else -> DownloadStatus.DONE
+                        else -> DownloadStatus.UNKNOWN
                     },
                 )
             })
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
-            android.util.Log.w("DownloadsScreen", "Load failed: ${e.message}")
+            android.util.Log.w("DownloadsScreen", "Load failed: ${e.javaClass.simpleName}")
+        } finally {
+            isLoading = false
         }
     }
 
@@ -85,45 +90,29 @@ fun DownloadsScreen(navController: NavHostController) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Direct files as-is · HLS/DASH remuxed to MP4",
+                        text = "Saved download records · management is not yet available here",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textFaint,
                         letterSpacing = 1.6.sp,
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (downloads.any { it.status == DownloadStatus.DONE }) {
-                        GhostButton(
-                            text = "Clear finished",
-                            onClick = {
-                                downloads.removeAll { it.status == DownloadStatus.DONE }
-                            },
-                            small = true,
-                        )
-                    }
-                }
             }
         }
 
         // Download items
         if (downloads.isNotEmpty()) {
-            items(downloads) { item ->
-                DownloadRow(
-                    item = item,
-                    onCancel = { item.status = DownloadStatus.CANCELLED },
-                    onRemove = { downloads.remove(item) },
-                    onRetry = { item.status = DownloadStatus.QUEUED },
-                )
-            }
+            items(downloads, key = { it.id }) { item -> DownloadRow(item = item) }
         }
 
         // Empty state
-        if (downloads.isEmpty()) {
+        if (isLoading) {
+            item(key = "loading") { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        } else if (downloads.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
                     title = "No downloads yet",
-                    description = "Pick a stream on any title page and press the download button.",
+                    description = "No saved download records were found. Download management is not yet available on this screen.",
                 )
             }
         }
@@ -133,9 +122,6 @@ fun DownloadsScreen(navController: NavHostController) {
 @Composable
 private fun DownloadRow(
     item: DownloadItem,
-    onCancel: () -> Unit,
-    onRemove: () -> Unit,
-    onRetry: () -> Unit,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
@@ -208,29 +194,13 @@ private fun DownloadRow(
             }
         }
 
-        Spacer(Modifier.width(8.dp))
-
-        // Actions
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            when (item.status) {
-                DownloadStatus.DOWNLOADING -> IconButton(onClick = onCancel, modifier = Modifier.size(32.dp)) {
-                    Icon(CinelabIcons.Close, contentDescription = "Cancel", tint = colors.textMuted, modifier = Modifier.size(16.dp))
-                }
-                DownloadStatus.ERROR, DownloadStatus.CANCELLED, DownloadStatus.INTERRUPTED -> IconButton(onClick = onRetry, modifier = Modifier.size(32.dp)) {
-                    Icon(CinelabIcons.Refresh, contentDescription = "Retry", tint = colors.accent, modifier = Modifier.size(16.dp))
-                }
-                DownloadStatus.DONE -> IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
-                    Icon(CinelabIcons.Delete, contentDescription = "Remove", tint = colors.textMuted, modifier = Modifier.size(16.dp))
-                }
-                else -> {}
-            }
-        }
     }
 }
 
 @Composable
 private fun StatusPill(status: DownloadStatus) {
     val (bgColor, textColor) = when (status) {
+        DownloadStatus.UNKNOWN -> Color(0xFF3A3A3A) to Color(0xFFB3B3B3)
         DownloadStatus.QUEUED -> Color(0xFF3A3A3A) to Color(0xFFB3B3B3)
         DownloadStatus.DOWNLOADING -> Color(0x29E50914) to Color(0xFFE50914)
         DownloadStatus.DONE -> Color(0x2646C783) to Color(0xFF46C783)
@@ -271,4 +241,5 @@ enum class DownloadStatus(val label: String) {
     ERROR("ERROR"),
     CANCELLED("CANCELLED"),
     INTERRUPTED("INTERRUPTED"),
+    UNKNOWN("UNKNOWN"),
 }

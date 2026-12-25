@@ -21,6 +21,12 @@ import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -35,32 +41,58 @@ import com.cinelab.ui.theme.LocalCinelabColors
 @Composable
 fun LibraryScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
-    var selectedCollection by remember { mutableStateOf<String?>(null) }
-    val collections = remember { mutableStateListOf("All", "Favorites", "Watch Later") }
-
     val context = LocalContext.current
-
-    // Placeholder data — in production, loaded from local library store
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
     val continueWatching = remember { mutableStateListOf<PosterItem>() }
     val bookmarks = remember { mutableStateListOf<PosterItem>() }
-
-    // Load from bridge — re-runs each time the screen becomes visible
-    // (LaunchedEffect with a timestamp key ensures reload on navigation back)
     var refreshKey by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        // Increment refresh key whenever this composable is active, triggering a reload.
-        // This handles the case where the user plays something and navigates back.
-        refreshKey++
+    var isLoading by remember { mutableStateOf(true) }
+    var loadError by remember { mutableStateOf(false) }
+    var showClearConfirmation by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshKey++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(refreshKey) {
+        isLoading = true
         try {
+            val (loadedBookmarks, loadedContinue) = withContext(Dispatchers.IO) {
+                CinelabBridge.loadLibrary(context) to CinelabBridge.loadContinueWatching(context)
+            }
             bookmarks.clear()
-            bookmarks.addAll(CinelabBridge.loadLibrary(context))
+            bookmarks.addAll(loadedBookmarks)
             continueWatching.clear()
-            continueWatching.addAll(CinelabBridge.loadContinueWatching(context))
-        } catch (e: Exception) {
-            android.util.Log.w("LibraryScreen", "Load failed: ${e.message}")
+            continueWatching.addAll(loadedContinue)
+            loadError = false
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            loadError = true
+        } finally {
+            isLoading = false
         }
+    }
+    if (showClearConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmation = false },
+            title = { Text("Clear library?") },
+            text = { Text("This removes all bookmarks and continue-watching progress. Downloaded files are not affected.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearConfirmation = false
+                    scope.launch {
+                        val cleared = withContext(Dispatchers.IO) { CinelabBridge.clearLibrary() }
+                        if (cleared) refreshKey++ else loadError = true
+                    }
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { showClearConfirmation = false }) { Text("Cancel") } },
+        )
     }
 
     LazyColumn(
@@ -97,12 +129,7 @@ fun LibraryScreen(navController: NavHostController) {
                 if (bookmarks.isNotEmpty() || continueWatching.isNotEmpty()) {
                     GhostButton(
                         text = "Clear",
-                        onClick = {
-                            // Clear both local state AND persisted storage
-                            CinelabBridge.clearLibrary()
-                            continueWatching.clear()
-                            bookmarks.clear()
-                        },
+                        onClick = { showClearConfirmation = true },
                         small = true,
                     )
                 }
@@ -118,7 +145,7 @@ fun LibraryScreen(navController: NavHostController) {
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(continueWatching) { item ->
+                    items(continueWatching, key = { it.id }) { item ->
                         PosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl,
@@ -138,44 +165,11 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
 
-        // Collections chips
-        if (collections.size > 1) {
-            item(key = "collections") {
-                Column {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(collections) { collection ->
-                            CollectionChip(
-                                name = collection,
-                                isSelected = selectedCollection == collection || (selectedCollection == null && collection == "All"),
-                                onClick = {
-                                    selectedCollection = if (collection == "All") null else collection
-                                },
-                            )
-                        }
-                        item {
-                            CollectionChip(
-                                name = "+ New list",
-                                isSelected = false,
-                                isNew = true,
-                                onClick = { /* Create new collection */ },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Bookmarks grid (filtered by selected collection)
-        val filteredBookmarks = when (selectedCollection) {
-            "Favorites" -> bookmarks.filter { it.typeLabel?.lowercase()?.contains("movie") == true || it.typeLabel?.lowercase()?.contains("series") == true }
-            "Watch Later" -> bookmarks.filter { it.progressFraction != null && it.progressFraction > 0f }
-            else -> bookmarks // "All" or null
-        }
+        // Collections are not implemented; show actual bookmarks without fictitious filters.
+        val filteredBookmarks = bookmarks
         if (filteredBookmarks.isNotEmpty()) {
             item(key = "bookmarks-header") {
-                SectionHeader(title = if (selectedCollection == null) "Bookmarks" else selectedCollection!!)
+                SectionHeader(title = "Bookmarks")
             }
             item(key = "bookmarks") {
                 // Calculate grid height with proper ceiling division to avoid clipping
@@ -193,7 +187,7 @@ fun LibraryScreen(navController: NavHostController) {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.height(gridHeight.coerceAtMost(600.dp)),
                 ) {
-                    items(filteredBookmarks) { item ->
+                    items(filteredBookmarks, key = { it.id }) { item ->
                         PosterCard(
                             title = item.title,
                             posterUrl = item.posterUrl,
@@ -213,8 +207,17 @@ fun LibraryScreen(navController: NavHostController) {
             }
         }
 
+        if (isLoading) {
+            item(key = "loading") { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        }
+        if (loadError) {
+            item(key = "load-error") {
+                EmptyState(title = "Unable to update library", description = "Please try again.",
+                    ctaText = "Retry", onCta = { refreshKey++ })
+            }
+        }
         // Empty state
-        if (continueWatching.isEmpty() && bookmarks.isEmpty()) {
+        if (!isLoading && !loadError && continueWatching.isEmpty() && bookmarks.isEmpty()) {
             item(key = "empty") {
                 EmptyState(
                     title = "Your library is empty",
@@ -222,46 +225,5 @@ fun LibraryScreen(navController: NavHostController) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun CollectionChip(
-    name: String,
-    isSelected: Boolean,
-    isNew: Boolean = false,
-    onClick: () -> Unit,
-) {
-    val colors = LocalCinelabColors.current
-    val shape = RoundedCornerShape(CinelabThemeDefaults.pillRadius)
-
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .then(
-                when {
-                    isSelected -> Modifier
-                        .background(colors.accentSoft, shape)
-                        .border(1.dp, colors.accent, shape)
-                    isNew -> Modifier
-                        .background(androidx.compose.ui.graphics.Color.Transparent, shape)
-                        .border(1.dp, colors.border, shape)
-                    else -> Modifier
-                        .background(colors.surface2, shape)
-                        .border(1.dp, colors.border, shape)
-                }
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 13.dp, vertical = 6.dp),
-    ) {
-        Text(
-            text = name,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = when {
-                isSelected -> colors.accent
-                else -> colors.textMuted
-            },
-        )
     }
 }

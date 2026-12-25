@@ -819,8 +819,8 @@ object CinelabBridge {
      * Clear all library data: bookmarks (favorites) and continue watching (resume state).
      * This persists — data won't return on next screen load.
      */
-    fun clearLibrary() {
-        try {
+    fun clearLibrary(): Boolean {
+        return try {
             // Clear all favorites
             val favorites = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
             favorites.forEach { fav ->
@@ -834,9 +834,11 @@ object CinelabBridge {
                 cwKeys?.forEach { key ->
                     com.lagradost.cloudstream3.CloudStreamApp.removeKey(CONTINUE_WATCHING_CACHE, key)
                 }
-            } catch (_: Exception) { /* best effort */ }
+            } catch (_: Exception) { return false }
+            true
         } catch (e: Exception) {
-            android.util.Log.w("CinelabBridge", "Clear library failed: ${e.message}")
+            android.util.Log.w("CinelabBridge", "Clear library failed: ${sanitizeExceptionMessage(e.message)}")
+            false
         }
     }
 
@@ -937,7 +939,7 @@ object CinelabBridge {
                     "IsPaused" -> "Paused"
                     "IsFailed" -> "Failed"
                     "IsStopped" -> "Stopped"
-                    else -> "Downloaded"
+                    else -> "Unknown"
                 }
                 DownloadInfo(
                     id = header.id.toString(),

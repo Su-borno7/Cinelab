@@ -75,4 +75,15 @@ class ContinueWatchingTest {
         val saved = with(DataStore) { context.getKey<DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE_BACKUP, id.toString()) }
         assertEquals(header, saved)
     }
+    @Test fun `clearing library removes resume without deleting download records`() = runTest {
+        val url = "https://example.test/movie"
+        val id = getLoadResponseIdFromUrl(url, "Test")
+        val header = DownloadHeaderCached("Test", url, TvType.Movie, "Movie", "poster", 1L, id)
+        CloudStreamApp.setKey(DOWNLOAD_HEADER_CACHE, id.toString(), header)
+        CinelabBridge.saveWatchProgress(url, "Test", "Movie", null, "Movie", 12000, 60000)
+        assertTrue(CinelabBridge.clearLibrary())
+        assertTrue(CinelabBridge.loadContinueWatching(context).isEmpty())
+        assertEquals(1, CinelabBridge.loadDownloads(context).size)
+    }
+
 }
