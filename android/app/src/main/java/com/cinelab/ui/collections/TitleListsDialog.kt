@@ -6,6 +6,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.cinelab.ui.bridge.CinelabBridge
 import kotlinx.coroutines.CancellationException
@@ -59,6 +61,7 @@ fun TitleListsDialog(
                             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Text(list.name, modifier = Modifier.weight(1f))
                                 Checkbox(checked = key in list.titles, enabled = !busy,
+                                    modifier = Modifier.semantics { contentDescription = "${list.name} list" },
                                     onCheckedChange = { checked ->
                                         busy = true
                                         scope.launch {

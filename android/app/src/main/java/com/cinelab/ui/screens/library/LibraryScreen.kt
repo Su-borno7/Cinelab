@@ -72,11 +72,19 @@ fun LibraryScreen(navController: NavHostController) {
     LaunchedEffect(refreshKey) {
         isLoading = true
         try {
-            val (loadedBookmarks, loadedContinue, loadedCollections) = withContext(Dispatchers.IO) {
-                Triple(CinelabBridge.loadLibrary(context), CinelabBridge.loadContinueWatching(context), collectionStore.all())
+            val (loadedBookmarks, loadedContinue, collectionsResult) = withContext(Dispatchers.IO) {
+                Triple(CinelabBridge.loadLibrary(context), CinelabBridge.loadContinueWatching(context), runCatching { collectionStore.all() })
             }
-            collections = loadedCollections
-            if (selectedCollectionId != null && loadedCollections.none { it.id == selectedCollectionId }) selectedCollectionId = null
+            val loadedCollections = collectionsResult.getOrNull()
+            if (loadedCollections == null) {
+                collections = emptyList()
+                selectedCollectionId = null
+                listError = "Could not load lists. Your bookmarks are still available."
+            } else {
+                collections = loadedCollections
+                listError = null
+                if (selectedCollectionId != null && loadedCollections.none { it.id == selectedCollectionId }) selectedCollectionId = null
+            }
             bookmarks.clear()
             bookmarks.addAll(loadedBookmarks)
             continueWatching.clear()
@@ -215,7 +223,7 @@ fun LibraryScreen(navController: NavHostController) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Lists", modifier = Modifier.weight(1f), color = colors.text, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = { editingCollection = null; showNameDialog = true }) { Text("New list") }
+                    TextButton(enabled = !isLoading && listError == null, onClick = { editingCollection = null; showNameDialog = true }) { Text("New list") }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.cinelab.ui.components.FilterChip(label = "All", selected = selectedCollectionId == null, onClick = { selectedCollectionId = null })
@@ -230,12 +238,15 @@ fun LibraryScreen(navController: NavHostController) {
                         TextButton(onClick = { deletingCollection = selected }) { Text("Delete") }
                     }
                 }
-                listError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                listError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                    TextButton(onClick = { refreshKey++ }) { Text("Retry") }
+                }
             }
         }
 
         // Continue watching
-        if (continueWatching.isNotEmpty()) {
+        if (continueWatching.isNotEmpty() && selectedCollectionId == null) {
             item(key = "continue-header") {
                 SectionHeader(title = "Continue Watching")
             }

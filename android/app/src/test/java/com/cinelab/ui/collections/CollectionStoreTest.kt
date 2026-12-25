@@ -49,4 +49,12 @@ class CollectionStoreTest {
         assertEquals(listOf(a, c), filterBookmarks(bookmarks, list))
         assertTrue(filterBookmarks(bookmarks, list.copy(titles = emptySet())).isEmpty())
     }
+    @Test fun malformedSavedDataIsNotOverwritten() {
+        val prefs = context.getSharedPreferences("cinelab_collections", Context.MODE_PRIVATE)
+        prefs.edit().putString("lists", "not json").commit()
+        try { CollectionStore(context).create("New"); fail("Should not overwrite malformed data") }
+        catch (_: org.json.JSONException) { }
+        assertEquals("not json", prefs.getString("lists", null))
+    }
+
 }
