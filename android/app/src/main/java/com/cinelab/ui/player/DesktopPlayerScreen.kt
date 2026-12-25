@@ -170,7 +170,7 @@ fun DesktopPlayerScreen(
         if (isEpisode && parentUrl.isNotEmpty()) {
             val detail = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, parentUrl) }
             val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
-            if (episode?.url != null) next = episode.url to "${detail.title} - ${episode.title ?: "Episode ${episode.number}"}"
+            if (episode?.url != null) next = episode.url to "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}"
         }
     }
 
