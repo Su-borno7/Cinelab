@@ -23,6 +23,7 @@ import com.cinelab.ui.theme.CinelabIcons
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,22 +61,6 @@ import kotlinx.coroutines.withContext
  * Not a data class — equals/hashCode use identity for the group reference
  * so Compose recomposes when groups are recreated even if structurally equal.
  */
-internal object SubtitleDiagnosticSnapshot {
-    @Volatile var latest: String = "matched=unavailable supported=unavailable id=redacted selected=unavailable"
-    fun record(message: String) {
-        latest = message
-        android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG $message")
-    }
-}
-
-private data class SubtitleClickDiagnostic(
-    val group: androidx.media3.common.TrackGroup?,
-    val index: Int,
-    val matched: Boolean,
-    val supported: String,
-    val safeId: String,
-)
-
 class TrackInfo(
     val mediaTrackGroup: androidx.media3.common.TrackGroup, // Store actual group reference
     val trackIndex: Int,
@@ -167,8 +152,6 @@ fun DesktopPlayerScreen(
     // Actual Media3 subtitle tracks (from player after preparation)
     var media3SubtitleTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var selectedTrackFormatId by remember { mutableStateOf<String?>(null) } // null = off, otherwise formatId
-    // Shared with the player listener without retaining provider-supplied metadata in logs.
-    val pendingSubtitleDiagnostic = remember { arrayOfNulls<SubtitleClickDiagnostic>(1) }
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
@@ -486,14 +469,6 @@ fun DesktopPlayerScreen(
             }
             
             override fun onTracksChanged(tracks: Tracks) {
-                pendingSubtitleDiagnostic[0]?.let { diagnostic ->
-                    val current = tracks.groups.firstOrNull { it.mediaTrackGroup === diagnostic.group }
-                    val selected = if (current != null && diagnostic.index in 0 until current.length) {
-                        current.isTrackSelected(diagnostic.index).toString()
-                    } else "unavailable"
-                    SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
-                    pendingSubtitleDiagnostic[0] = null
-                }
                 updateMedia3SubtitleTracks()
             }
         }
@@ -1182,6 +1157,9 @@ fun DesktopPlayerScreen(
                 AnimatedVisibility(
                     visible = showSubtitlesPanel,
                     modifier = Modifier
+                        // Bottom controls are composed later; keep subtitle rows
+                        // above them for both drawing and pointer hit testing.
+                        .zIndex(1f)
                         .align(Alignment.TopEnd)
                         .padding(top = 70.dp, end = 18.dp),
                     enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
@@ -1235,21 +1213,7 @@ fun DesktopPlayerScreen(
                                             // Find the group by reference (not by index) and validate
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
-                                            val valid = group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex in 0 until group.length
-                                            val safeId = track.formatId?.takeIf { it.matches(Regex("(?:[0-9]{1,6}:)?ext_subtitle_[0-9]{1,6}")) } ?: "redacted"
-                                            val diagnostic = SubtitleClickDiagnostic(group?.mediaTrackGroup, track.trackIndex, group != null,
-                                                if (valid) group!!.isTrackSupported(track.trackIndex).toString() else "unavailable", safeId)
-                                            if (valid) {
-                                                SubtitleDiagnosticSnapshot.latest = "matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable"
-                                                pendingSubtitleDiagnostic[0] = diagnostic
-                                                // If the selection produces no tracks callback, emit one
-                                                // bounded diagnostic rather than silently losing the click.
-                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                                                    if (pendingSubtitleDiagnostic[0] === diagnostic) {
-                                                        SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
-                                                        pendingSubtitleDiagnostic[0] = null
-                                                    }
-                                                }, 2000L)
+                                            if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex in 0 until group.length) {
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
@@ -1263,7 +1227,6 @@ fun DesktopPlayerScreen(
                                                 // Update UI state - will be verified by isTrackSelected()
                                                 selectedTrackFormatId = track.formatId
                                             } else {
-                                                SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
                                                 // Log only track index, not displayLabel (provider-derived)
                                                 android.util.Log.w("DesktopPlayer", "Track group not found or index invalid for track $index, refreshing track list")
                                                 // Refresh the track list since it's stale
