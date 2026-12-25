@@ -591,6 +591,8 @@ object CinelabBridge {
                     recommendations = recommendations,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Detail load failed: ${sanitizeExceptionMessage(e.message)}")
         }

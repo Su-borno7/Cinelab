@@ -31,6 +31,9 @@ import coil3.compose.AsyncImage
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.components.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import com.cinelab.ui.theme.LocalSnackbarHost
@@ -55,6 +58,7 @@ fun DetailScreen(
     providerUrl: String,
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val colors = LocalCinelabColors.current
     val scope = rememberCoroutineScope()
 
@@ -68,7 +72,7 @@ fun DetailScreen(
         try {
             hasError.value = false
             isLoading.value = true
-            val data = CinelabBridge.loadDetail(context, providerName, providerUrl)
+            val data = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, providerUrl) }
             detailState.value = data
             if (data == null) hasError.value = true
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -81,7 +85,18 @@ fun DetailScreen(
         }
     }
     var selectedSeason by remember { mutableIntStateOf(0) }
-    var isInLibrary by remember { mutableStateOf(CinelabBridge.isInLibrary(providerUrl, providerName)) }
+    var isInLibrary by remember(providerUrl, providerName) { mutableStateOf(false) }
+    DisposableEffect(lifecycleOwner, providerUrl, providerName) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                scope.launch {
+                    isInLibrary = withContext(Dispatchers.IO) { CinelabBridge.isInLibrary(providerUrl, providerName) }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var showLibraryDialog by remember { mutableStateOf(false) }
     val snackbarHostState = LocalSnackbarHost.current
 
@@ -93,7 +108,7 @@ fun DetailScreen(
         // Hero section with backdrop
         item(key = "hero") {
             DetailHero(
-                title = detailState.value?.title ?: "Loading…",
+                title = detailState.value?.title ?: if (hasError.value) "Details unavailable" else "Loading…",
                 backdropUrl = detailState.value?.backdropUrl,
                 posterUrl = detailState.value?.posterUrl,
                 year = detailState.value?.year,
