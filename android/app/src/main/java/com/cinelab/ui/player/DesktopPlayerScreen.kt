@@ -91,6 +91,16 @@ class TrackInfo(
  * Handles extraction internally using CinelabBridge.extractVideoLinks()
  * to preserve full metadata (headers, referer, subtitles).
  */
+/** Injectable extraction boundary; the default keeps the production provider flow. */
+fun interface PlayerLinkExtractor {
+    suspend fun extract(providerName: String, providerUrl: String, isEpisode: Boolean): List<CinelabBridge.ExtractedLink>?
+}
+
+private val defaultPlayerLinkExtractor = PlayerLinkExtractor { name, url, episode ->
+    if (episode) CinelabBridge.extractEpisodeLinks(name, url)
+    else CinelabBridge.extractVideoLinks(name, url)
+}
+
 @OptIn(UnstableApi::class)
 @Composable
 fun DesktopPlayerScreen(
@@ -99,6 +109,7 @@ fun DesktopPlayerScreen(
     title: String = "",
     subtitle: String = "",
     isEpisode: Boolean = false,
+    linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -148,18 +159,14 @@ fun DesktopPlayerScreen(
     var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     // Extract links on mount
-    LaunchedEffect(providerName, providerUrl, isEpisode) {
+    LaunchedEffect(providerName, providerUrl, isEpisode, linkExtractor) {
         // Log only extraction type, not provider name (unvalidated data)
         android.util.Log.d("DesktopPlayer", "Extracting links (isEpisode=$isEpisode)")
         isExtracting = true
         extractionError = null
         
         val extractedLinks = withContext(Dispatchers.IO) {
-            if (isEpisode) {
-                CinelabBridge.extractEpisodeLinks(providerName, providerUrl)
-            } else {
-                CinelabBridge.extractVideoLinks(providerName, providerUrl)
-            }
+            linkExtractor.extract(providerName, providerUrl, isEpisode)
         }
         
         if (extractedLinks.isNullOrEmpty()) {
@@ -901,7 +908,9 @@ fun DesktopPlayerScreen(
     }
 
     BackHandler {
-        if (showSourcesPanel) {
+        if (showSubtitlesPanel) {
+            showSubtitlesPanel = false
+        } else if (showSourcesPanel) {
             showSourcesPanel = false
         } else if (isFullscreen) {
             isFullscreen = false

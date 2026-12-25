@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cinelab.ui.bridge.CinelabBridge
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -20,7 +21,18 @@ import kotlin.coroutines.cancellation.CancellationException
  * ViewModel for HomeScreen that persists state across navigation
  * and provides intelligent caching with background refresh.
  */
-class HomeViewModel : ViewModel() {
+fun interface HomeContentLoader {
+    suspend fun load(context: Context, onProgress: ((Int, Int) -> Unit)?): CinelabBridge.HomeLoadResult
+}
+
+private val defaultHomeContentLoader = HomeContentLoader { context, progress ->
+    CinelabBridge.loadHomeContentOptimized(context, onProgress = progress)
+}
+
+class HomeViewModel(
+    private val loader: HomeContentLoader = defaultHomeContentLoader,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
     
     private val _homeState = MutableStateFlow<HomeState>(HomeState.Loading)
     val homeState: StateFlow<HomeState> = _homeState.asStateFlow()
@@ -75,14 +87,19 @@ class HomeViewModel : ViewModel() {
             try {
                 android.util.Log.d("HomeViewModel", "Starting home content load...")
                 
-                val result = withContext(Dispatchers.IO) {
-                    CinelabBridge.loadHomeContentOptimized(context) { completed, total ->
+                val result = withContext(ioDispatcher) {
+                    loader.load(context) { completed, total ->
                         // Update progress
                         android.util.Log.d("HomeViewModel", "Progress: $completed/$total providers completed")
                     }
                 }
                 
                 when (result) {
+                    is CinelabBridge.HomeLoadResult.Empty -> {
+                        cachedData = null
+                        cacheTimestamp = 0
+                        _homeState.value = HomeState.Empty(result.reason)
+                    }
                     is CinelabBridge.HomeLoadResult.Success -> {
                         android.util.Log.d("HomeViewModel", "Loaded ${result.rows.size} rows, ${result.heroes.size} heroes from ${result.providerCount} providers")
                         // Update cache with new data
@@ -146,11 +163,16 @@ class HomeViewModel : ViewModel() {
         
         loadJob = viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) {
-                    CinelabBridge.loadHomeContentOptimized(context)
+                val result = withContext(ioDispatcher) {
+                    loader.load(context, null)
                 }
                 
                 when (result) {
+                    is CinelabBridge.HomeLoadResult.Empty -> {
+                        cachedData = null
+                        cacheTimestamp = 0
+                        _homeState.value = HomeState.Empty(result.reason)
+                    }
                     is CinelabBridge.HomeLoadResult.Success -> {
                         android.util.Log.d("HomeViewModel", "Background refresh succeeded: ${result.rows.size} rows")
                         // Update cache
@@ -217,6 +239,7 @@ class HomeViewModel : ViewModel() {
 
 sealed class HomeState {
     object Loading : HomeState()
+    data class Empty(val reason: CinelabBridge.HomeLoadResult.EmptyReason) : HomeState()
     data class Success(
         val rows: List<HomeRow>,
         val heroes: List<HeroItem>,

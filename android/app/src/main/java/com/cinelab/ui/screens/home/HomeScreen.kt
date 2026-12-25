@@ -189,14 +189,24 @@ fun HomeScreen(navController: NavHostController) {
         // Empty state with retry
         if (!isLoading && homeRows.isEmpty() && heroItems.isEmpty()) {
             item(key = "empty") {
+                val emptyReason = (homeState as? HomeState.Empty)?.reason
+                val noExtensions = emptyReason == CinelabBridge.HomeLoadResult.EmptyReason.NoExtensions
+                val noHomeProviders = emptyReason == CinelabBridge.HomeLoadResult.EmptyReason.NoHomeProviders
                 EmptyState(
-                    title = "No extensions loaded yet",
-                    description = if (homeState is HomeState.Error)
-                        "Failed to load content. Please try again."
-                    else
-                        "Install a community extension to start watching, then it will appear here.",
-                    ctaText = if (CinelabBridge.getPluginCount() == 0) "Browse extensions" else "Retry",
-                    onCta = if (CinelabBridge.getPluginCount() == 0) {
+                    title = when {
+                        noExtensions -> "No extensions installed"
+                        noHomeProviders -> "No Home providers available"
+                        homeState is HomeState.Error -> "Unable to load Home"
+                        else -> "No Home content available"
+                    },
+                    description = when {
+                        noExtensions -> "Install a community extension to start watching."
+                        noHomeProviders -> "The available providers do not offer a Home page."
+                        homeState is HomeState.Error -> "Failed to load content. Please try again."
+                        else -> "No content was returned. Please try again."
+                    },
+                    ctaText = if (noExtensions) "Browse extensions" else "Retry",
+                    onCta = if (noExtensions) {
                         { navController.navigate(CinelabDestination.Extensions.route) }
                     } else {
                         { viewModel.loadHomeContent(context, forceRefresh = true) }

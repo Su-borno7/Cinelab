@@ -1,0 +1,78 @@
+package com.cinelab.ui.bridge
+
+import android.content.Context
+import com.lagradost.api.getContext
+import com.lagradost.api.setContext
+import com.lagradost.cloudstream3.CloudStreamApp
+import com.lagradost.cloudstream3.StubApplication
+import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.ui.result.getLoadResponseIdFromUrl
+import com.lagradost.cloudstream3.utils.DataStore
+import com.lagradost.cloudstream3.utils.DataStoreHelper
+import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
+import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
+import com.lagradost.cloudstream3.utils.PREFERENCES_NAME
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.lang.ref.WeakReference
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], application = StubApplication::class)
+class ContinueWatchingTest {
+    private val context: Context get() = RuntimeEnvironment.getApplication()
+    private val contextField = CloudStreamApp::class.java.getDeclaredField("_context").apply { isAccessible = true }
+    private var oldContext: Any? = null
+    private var oldApiContext: Any? = null
+
+    @Before fun setUp() {
+        oldContext = contextField.get(null)
+        oldApiContext = getContext()
+        contextField.set(null, WeakReference(context))
+        setContext(context)
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @After fun tearDown() {
+        context.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
+        contextField.set(null, oldContext)
+        setContext(oldApiContext)
+    }
+
+    @Test fun `saving resume does not create a download or overwrite its poster`() = runTest {
+        val url = "https://example.test/movie"
+        val provider = "Test"
+        val id = getLoadResponseIdFromUrl(url, provider)
+        val header = DownloadHeaderCached(provider, url, TvType.Movie, "Existing", "poster", 1L, id)
+        CloudStreamApp.setKey(DOWNLOAD_HEADER_CACHE, id.toString(), header)
+        CinelabBridge.saveWatchProgress(url, provider, "Movie", null, "Movie", 12000, 60000)
+        assertEquals(Pair(12000L, 60000L), CinelabBridge.getWatchProgress(url, provider))
+        val downloads = CinelabBridge.loadDownloads(context)
+        assertEquals(1, downloads.size)
+        assertEquals("poster", downloads.single().posterUrl)
+        CinelabBridge.saveWatchProgress("https://example.test/other", provider, "Other", null, "Movie", 13000, 60000)
+        assertEquals(1, CinelabBridge.loadDownloads(context).size)
+    }
+
+    @Test fun `legacy backup resume metadata remains visible without touching downloads`() = runTest {
+        val id = 947281
+        val header = DownloadHeaderCached("Test", "https://example.test/legacy", TvType.Movie, "Legacy", "poster", 1L, id)
+        CloudStreamApp.setKey(DOWNLOAD_HEADER_CACHE_BACKUP, id.toString(), header)
+        DataStoreHelper.setLastWatched(id, id, null, null)
+        DataStoreHelper.setViewPos(id, 15000, 60000)
+        val items = CinelabBridge.loadContinueWatching(context)
+        assertEquals("Legacy", items.single().title)
+        assertEquals("poster", items.single().posterUrl)
+        assertTrue(CinelabBridge.loadDownloads(context).isEmpty())
+        val saved = with(DataStore) { context.getKey<DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE_BACKUP, id.toString()) }
+        assertEquals(header, saved)
+    }
+}

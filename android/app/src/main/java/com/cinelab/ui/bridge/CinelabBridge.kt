@@ -54,6 +54,9 @@ object CinelabBridge {
      * Result of home content loading with explicit success/failure states.
      */
     sealed class HomeLoadResult {
+        enum class EmptyReason { NoExtensions, NoHomeProviders }
+        data class Empty(val reason: EmptyReason) : HomeLoadResult()
+
         /**
          * All providers loaded successfully.
          */
@@ -99,6 +102,10 @@ object CinelabBridge {
     @Suppress("DEPRECATION_ERROR")
     suspend fun loadHomeContentOptimized(
         context: Context,
+        providerLoader: () -> List<MainAPI> = { APIHolder.apis.toList() },
+        installedExtensionCount: () -> Int = {
+            PluginManager.getPluginsOnline().size + PluginManager.getPluginsLocal().size
+        },
         onProgress: ((completed: Int, total: Int) -> Unit)? = null
     ): HomeLoadResult = kotlinx.coroutines.coroutineScope {
         val allRows = mutableListOf<HomeRow>()
@@ -107,12 +114,20 @@ object CinelabBridge {
         var error: String? = null
 
         try {
-            val providers = APIHolder.apis.filter { it.hasMainPage }
+            val registeredProviders = providerLoader()
+            val providers = registeredProviders.filter { it.hasMainPage }
             android.util.Log.d("CinelabBridge", "loadHomeContentOptimized: ${providers.size} providers available")
 
             if (providers.isEmpty()) {
-                android.util.Log.w("CinelabBridge", "No providers with hasMainPage!")
-                return@coroutineScope HomeLoadResult.Failure("No providers available")
+                val extensionCount = installedExtensionCount()
+                val reason = when {
+                    registeredProviders.isNotEmpty() -> HomeLoadResult.EmptyReason.NoHomeProviders
+                    extensionCount == 0 -> HomeLoadResult.EmptyReason.NoExtensions
+                    // Installed extensions without any registered providers can also mean
+                    // initialization failed. Do not mislabel it as a Home capability issue.
+                    else -> return@coroutineScope HomeLoadResult.Failure("No providers registered; check extension initialization")
+                }
+                return@coroutineScope HomeLoadResult.Empty(reason)
             }
 
             // Shared lock for progress counter synchronization
@@ -830,7 +845,25 @@ object CinelabBridge {
                         CONTINUE_WATCHING_CACHE,
                         resume.parentId.toString(),
                     )
-                } ?: return@mapNotNull null // Skip if no metadata (wasn't saved by our player)
+                } ?: run {
+                    // Older versions used download headers for resume metadata. Read them
+                    // without writing to (or deleting from) either download cache.
+                    val legacy = with(com.lagradost.cloudstream3.utils.DataStore) {
+                        context.getKey<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached>(
+                            com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE, resume.parentId.toString()
+                        ) ?: context.getKey<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached>(
+                            com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP, resume.parentId.toString()
+                        )
+                    } ?: return@mapNotNull null
+                    ContinueWatchingEntry(
+                        title = legacy.name,
+                        posterUrl = legacy.poster,
+                        typeLabel = legacy.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                        providerName = legacy.apiName,
+                        providerUrl = legacy.url,
+                        timestamp = resume.updateTime,
+                    )
+                }
 
                 val watchPos = com.lagradost.cloudstream3.utils.DataStoreHelper.getViewPos(resume.episodeId)
 
