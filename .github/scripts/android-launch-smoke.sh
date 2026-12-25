@@ -131,6 +131,11 @@ for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
     frame = re.search(r"\bat (com\.cinelab\.[\w.$]+\([\w.$]+:\d+\))", line)
     if exception:
         print("exception " + exception.group(1))
+    missing = re.search(r"(?:ClassNotFoundException:\s*|Failed resolution of:\s*L)([A-Za-z_$][A-Za-z0-9_.$/]*)", line)
+    if missing:
+        name = missing.group(1).replace("/", ".")
+        if name.startswith(("okhttp3.", "okio.", "org.junit.", "kotlin.", "java.", "javax.")):
+            print("missing class " + name)
     if frame:
         print("at " + frame.group(1))
 PYCODE
