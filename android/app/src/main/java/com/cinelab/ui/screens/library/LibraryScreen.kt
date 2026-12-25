@@ -95,6 +95,8 @@ fun LibraryScreen(navController: NavHostController) {
         )
     }
 
+    val bookmarkColumns = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 32 + 12) / 140)
+        .coerceAtLeast(1)
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -173,8 +175,7 @@ fun LibraryScreen(navController: NavHostController) {
             }
             // Keep one vertical scroll container; nested fixed-height grids clipped
             // large collections and magnified text.
-            val columns = ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 32 + 12) / 140)
-                .coerceAtLeast(1)
+            val columns = bookmarkColumns
             val rows = filteredBookmarks.chunked(columns)
             items(rows, key = { row -> "bookmark-row:${row.first().id}" }) { row ->
                 Row(
