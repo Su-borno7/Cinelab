@@ -60,6 +60,14 @@ import kotlinx.coroutines.withContext
  * Not a data class — equals/hashCode use identity for the group reference
  * so Compose recomposes when groups are recreated even if structurally equal.
  */
+internal object SubtitleDiagnosticSnapshot {
+    @Volatile var latest: String = "matched=unavailable supported=unavailable id=redacted selected=unavailable"
+    fun record(message: String) {
+        latest = message
+        android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG $message")
+    }
+}
+
 private data class SubtitleClickDiagnostic(
     val group: androidx.media3.common.TrackGroup?,
     val index: Int,
@@ -483,7 +491,7 @@ fun DesktopPlayerScreen(
                     val selected = if (current != null && diagnostic.index in 0 until current.length) {
                         current.isTrackSelected(diagnostic.index).toString()
                     } else "unavailable"
-                    android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
+                    SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
                     pendingSubtitleDiagnostic[0] = null
                 }
                 updateMedia3SubtitleTracks()
@@ -1237,7 +1245,7 @@ fun DesktopPlayerScreen(
                                                 // bounded diagnostic rather than silently losing the click.
                                                 android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
                                                     if (pendingSubtitleDiagnostic[0] === diagnostic) {
-                                                        android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
+                                                        SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
                                                         pendingSubtitleDiagnostic[0] = null
                                                     }
                                                 }, 2000L)
@@ -1254,7 +1262,7 @@ fun DesktopPlayerScreen(
                                                 // Update UI state - will be verified by isTrackSelected()
                                                 selectedTrackFormatId = track.formatId
                                             } else {
-                                                android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
+                                                SubtitleDiagnosticSnapshot.record("matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
                                                 // Log only track index, not displayLabel (provider-derived)
                                                 android.util.Log.w("DesktopPlayer", "Track group not found or index invalid for track $index, refreshing track list")
                                                 // Refresh the track list since it's stale

@@ -139,6 +139,9 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
     python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
 import re, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    subtitle = re.search(r"\bSUBTITLE_DIAG (matched=(?:true|false|unavailable) supported=(?:true|false|unavailable) id=(?:ext_subtitle_[0-9]{1,6}|redacted) selected=(?:true|false|unavailable))", line)
+    if subtitle:
+        print("SUBTITLE_DIAG " + subtitle.group(1))
     diagnostic = re.search(r"\bTEST_DIAG (valid=(?:true|false) position=-?\d+ duration=-?\d+ state=\d+ playing=(?:true|false) playWhenReady=(?:true|false) error=(?:true|false) errorCode=[A-Z0-9_]+ cause=[A-Za-z0-9_$]+)", line)
     if diagnostic:
         print("TEST_DIAG " + diagnostic.group(1))
