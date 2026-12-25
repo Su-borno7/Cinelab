@@ -483,7 +483,7 @@ fun DesktopPlayerScreen(
                     val selected = if (current != null && diagnostic.index in 0 until current.length) {
                         current.isTrackSelected(diagnostic.index).toString()
                     } else "unavailable"
-                    android.util.Log.d("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
+                    android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=$selected")
                     pendingSubtitleDiagnostic[0] = null
                 }
                 updateMedia3SubtitleTracks()
@@ -1233,6 +1233,14 @@ fun DesktopPlayerScreen(
                                                 if (valid) group!!.isTrackSupported(track.trackIndex).toString() else "unavailable", safeId)
                                             if (valid) {
                                                 pendingSubtitleDiagnostic[0] = diagnostic
+                                                // If the selection produces no tracks callback, emit one
+                                                // bounded diagnostic rather than silently losing the click.
+                                                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                                    if (pendingSubtitleDiagnostic[0] === diagnostic) {
+                                                        android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
+                                                        pendingSubtitleDiagnostic[0] = null
+                                                    }
+                                                }, 2000L)
                                                 // Apply the override
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
@@ -1246,7 +1254,7 @@ fun DesktopPlayerScreen(
                                                 // Update UI state - will be verified by isTrackSelected()
                                                 selectedTrackFormatId = track.formatId
                                             } else {
-                                                android.util.Log.d("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
+                                                android.util.Log.i("DesktopPlayer", "SUBTITLE_DIAG matched=${diagnostic.matched} supported=${diagnostic.supported} id=${diagnostic.safeId} selected=unavailable")
                                                 // Log only track index, not displayLabel (provider-derived)
                                                 android.util.Log.w("DesktopPlayer", "Track group not found or index invalid for track $index, refreshing track list")
                                                 // Refresh the track list since it's stale
