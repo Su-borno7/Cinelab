@@ -176,6 +176,9 @@ class DesktopPlayerPlaybackTest {
         assertTrue("subtitle selection must not restart playback", currentPosition() >= beforeSubtitleSelection - 500)
         openSubtitles()
         rule.onNodeWithText("Off").performClick()
+        // The outgoing AnimatedVisibility still exposes its old semantics while
+        // it exits. Wait for disposal before reopening and selecting a new row.
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Off").fetchSemanticsNodes().isEmpty() }
         rule.waitUntil(10_000) { readPlayer { player -> player.currentTracks.groups.none { group ->
             group.type == C.TRACK_TYPE_TEXT && (0 until group.length).any { group.isTrackSelected(it) }
         } } }
