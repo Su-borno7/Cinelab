@@ -60,7 +60,7 @@ fun ExtensionsScreen(navController: NavHostController) {
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Extensions",
                         fontSize = 26.sp,
@@ -77,8 +77,9 @@ fun ExtensionsScreen(navController: NavHostController) {
                         letterSpacing = 1.6.sp,
                     )
                 }
+                Spacer(Modifier.width(8.dp))
                 GhostButton(
-                    text = "Reload bridge",
+                    text = "Reload",
                     onClick = {
                         scope.launch {
                             try {
@@ -639,7 +640,7 @@ private fun ExtensionCard(
                 fontSize = 10.sp,
                 color = colors.textFaint,
             )
-            IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
                     CinelabIcons.Delete,
                     contentDescription = "Remove",
@@ -692,7 +693,7 @@ private fun RepositoryCard(
                 )
                 Spacer(Modifier.width(8.dp))
             } else {
-                IconButton(onClick = onDownloadAll, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onDownloadAll, modifier = Modifier.size(48.dp)) {
                     Icon(
                         CinelabIcons.Download,
                         contentDescription = "Download all extensions",
@@ -702,7 +703,7 @@ private fun RepositoryCard(
                 }
             }
             // Remove button
-            IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
                     CinelabIcons.Delete,
                     contentDescription = "Remove",

@@ -428,6 +428,7 @@ fun FilterChip(
 
     Box(
         modifier = modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
             .then(
                 if (selected) Modifier
