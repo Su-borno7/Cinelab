@@ -269,7 +269,12 @@ class ContinueWatchingTest {
         val series = "https://example.test/series-roundtrip"
         val first = "episode-data-first"
         val second = "episode-data-second"
+        val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val hadRemember = prefs.contains("remember_pos")
+        val oldRemember = prefs.getBoolean("remember_pos", true)
+        prefs.edit().remove("remember_pos").commit()
         assertTrue(CinelabBridge.getPref(context, "remember_pos", true))
+        if (hadRemember) prefs.edit().putBoolean("remember_pos", oldRemember).commit()
         CinelabBridge.saveWatchProgress(movie, provider, "Movie", "https://example.test/movie.jpg", "Movie", 12000, 60000)
         CinelabBridge.saveWatchProgress(first, provider, "Series - Pilot", "https://example.test/series.jpg", "Series", 5000, 0,
             parentUrl = series, isEpisode = true)

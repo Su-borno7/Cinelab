@@ -346,8 +346,8 @@ private fun HeroBanner(
             Box(Modifier.fillMaxSize()) {
                 // Most providers expose portrait posters as backdrops. Fit rather than stretch
                 // or crop them, against a dark gradient that fills the remaining space.
-                if (item.backdropUrl != null) {
-                    AsyncImage(model = item.backdropUrl, contentDescription = null,
+                if (item.backdropUrl != null || item.posterUrl != null) {
+                    AsyncImage(model = item.backdropUrl ?: item.posterUrl, contentDescription = null,
                         contentScale = ContentScale.Fit, alignment = Alignment.CenterEnd,
                         modifier = Modifier.fillMaxHeight().fillMaxWidth(0.78f).align(Alignment.CenterEnd))
                 }

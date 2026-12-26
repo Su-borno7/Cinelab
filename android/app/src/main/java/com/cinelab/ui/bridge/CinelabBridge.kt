@@ -1409,10 +1409,9 @@ object CinelabBridge {
     /**
      * Save watch progress for a title so it appears in Continue Watching.
      *
-     * Stores both the position/duration (via [DataStoreHelper.setViewPos]) and
-     * the resume metadata (via [DataStoreHelper.setLastWatched] + download
-     * header cache) so that the library screen can display the title, poster,
-     * and progress bar.
+     * Stores position/duration and resume state in account-scoped storage,
+     * with title and poster metadata in a separate continue-watching cache.
+     * Download headers are never written here.
      *
      * @param providerUrl   The URL that identifies this title (movie URL or episode URL)
      * @param providerName  The provider name
@@ -1425,6 +1424,7 @@ object CinelabBridge {
      * @param episodeNumber Optional episode number (for series)
      * @param seasonNumber  Optional season number (for series)
      */
+    @Synchronized
     fun saveWatchProgress(
         providerUrl: String,
         providerName: String,
