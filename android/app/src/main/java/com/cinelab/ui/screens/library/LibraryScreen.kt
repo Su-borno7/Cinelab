@@ -260,6 +260,12 @@ fun LibraryScreen(navController: NavHostController) {
                             posterUrl = item.posterUrl,
                             onClick = {
                                 if (item.canResumeDirectly) {
+                                    // Put a valid title detail beneath the player so Back returns
+                                    // to the same place as playback launched from Detail.
+                                    val detailUrl = if (item.resumeIsEpisode) item.resumeParentUrl else item.providerUrl
+                                    if (!detailUrl.isNullOrBlank()) {
+                                        navController.navigate(CinelabDestination.Detail.createRoute(item.providerName.orEmpty(), detailUrl))
+                                    }
                                     navController.navigate(CinelabDestination.Player.createRoute(
                                         providerName = item.providerName.orEmpty(), providerUrl = item.providerUrl.orEmpty(),
                                         title = item.title, isEpisode = item.resumeIsEpisode,
