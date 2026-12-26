@@ -301,6 +301,9 @@ data class PosterItem(
     val providerName: String? = null,
     val providerUrl: String? = null,
     val year: String? = null,
+    val resumeIsEpisode: Boolean = false,
+    val resumeParentUrl: String? = null,
+    val canResumeDirectly: Boolean = true,
 )
 
 /**

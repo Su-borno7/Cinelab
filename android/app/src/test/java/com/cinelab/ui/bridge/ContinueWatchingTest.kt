@@ -263,4 +263,29 @@ class ContinueWatchingTest {
         assertEquals("https://example.test/second.jpg", posters["Second"])
     }
 
+    @Test fun `movie and episode save load and resume metadata round trip without creating downloads`() = runTest {
+        val provider = "Provider"
+        val movie = "https://example.test/movie-roundtrip"
+        val series = "https://example.test/series-roundtrip"
+        val first = "episode-data-first"
+        val second = "episode-data-second"
+        assertTrue(CinelabBridge.getPref(context, "remember_pos", true))
+        CinelabBridge.saveWatchProgress(movie, provider, "Movie", "https://example.test/movie.jpg", "Movie", 12000, 60000)
+        CinelabBridge.saveWatchProgress(first, provider, "Series - Pilot", "https://example.test/series.jpg", "Series", 5000, 0,
+            parentUrl = series, isEpisode = true)
+        CinelabBridge.saveWatchProgress(second, provider, "Series - Two", "https://example.test/series.jpg", "Series", 2000, 10000,
+            parentUrl = series, isEpisode = true)
+        val entries = CinelabBridge.loadContinueWatching(context).associateBy { it.providerUrl }
+        assertEquals(2, entries.size)
+        assertEquals("https://example.test/movie.jpg", entries[movie]?.posterUrl)
+        assertEquals(0.2f, entries[movie]!!.progressFraction!!, 0.001f)
+        assertEquals("https://example.test/series.jpg", entries[second]?.posterUrl)
+        assertEquals(series, entries[second]?.resumeParentUrl)
+        assertTrue(entries[second]!!.resumeIsEpisode && entries[second]!!.canResumeDirectly)
+        assertEquals(0.2f, entries[second]!!.progressFraction!!, 0.001f)
+        assertEquals(Pair(5000L, 0L), CinelabBridge.getWatchProgress(first, provider))
+        assertEquals(Pair(2000L, 10000L), CinelabBridge.getWatchProgress(second, provider))
+        assertTrue(CinelabBridge.loadDownloads(context).isEmpty())
+    }
+
 }

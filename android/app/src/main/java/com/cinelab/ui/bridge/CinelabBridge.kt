@@ -861,6 +861,8 @@ object CinelabBridge {
         val providerName: String,
         val providerUrl: String,
         val timestamp: Long,
+        val parentUrl: String? = null,
+        val isEpisode: Boolean? = null,
     )
 
     private const val CONTINUE_WATCHING_CACHE = "cinelab_continue_watching_cache"
@@ -878,12 +880,13 @@ object CinelabBridge {
             val bookmarks = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
             resumeWatching.mapNotNull { resume ->
                 // Read title/poster from our SEPARATE cache (not DOWNLOAD_HEADER_CACHE)
-                val entry = with(com.lagradost.cloudstream3.utils.DataStore) {
+                val cached = with(com.lagradost.cloudstream3.utils.DataStore) {
                     context.getKey<ContinueWatchingEntry>(
                         CONTINUE_WATCHING_CACHE,
                         resume.parentId.toString(),
                     )
-                } ?: run {
+                }
+                val entry = cached ?: run {
                     // Older versions used download headers for resume metadata. Read them
                     // without writing to (or deleting from) either download cache.
                     val legacy = with(com.lagradost.cloudstream3.utils.DataStore) {
@@ -909,12 +912,15 @@ object CinelabBridge {
                     id = "resume_${resume.parentId}",
                     title = entry.title,
                     posterUrl = entry.posterUrl?.takeIf { it.isNotBlank() } ?: bookmarks.firstOrNull {
-                        it.apiName == entry.providerName && it.url == entry.providerUrl
+                        it.apiName == entry.providerName && it.url == (entry.parentUrl ?: entry.providerUrl)
                     }?.posterUrl,
                     typeLabel = entry.typeLabel,
                     providerName = entry.providerName,
                     providerUrl = entry.providerUrl,
-                    progressFraction = if (watchPos?.duration == 0L) null else watchPos?.let {
+                    resumeIsEpisode = entry.isEpisode ?: (entry.typeLabel.equals("Series", ignoreCase = true) && cached != null),
+                    resumeParentUrl = entry.parentUrl,
+                    canResumeDirectly = cached != null || resume.episodeId == resume.parentId,
+                    progressFraction = watchPos?.takeIf { it.duration > 0L }?.let {
                         (it.position.toFloat() / it.duration.toFloat()).coerceIn(0f, 1f)
                     },
                 )
@@ -1430,13 +1436,19 @@ object CinelabBridge {
         parentId: Int? = null,
         episodeNumber: Int? = null,
         seasonNumber: Int? = null,
+        parentUrl: String? = null,
+        isEpisode: Boolean = false,
     ) {
         try {
+            if (providerUrl.isBlank() || providerName.isBlank() || positionMs <= 0L) return
             val contentId = generateTitleId(providerUrl, providerName)
-            val seriesId = parentId ?: contentId // Use content ID as parent for movies
+            val seriesId = parentId ?: parentUrl?.takeIf { isEpisode && it.isNotBlank() }?.let { generateTitleId(it, providerName) } ?: contentId
 
-            // Store position/duration (used by getViewPos for progress bar)
-            com.lagradost.cloudstream3.utils.DataStoreHelper.setViewPos(contentId, positionMs, durationMs)
+            // Preserve positions even for short or unknown-duration streams without changing legacy player policy.
+            com.lagradost.cloudstream3.CloudStreamApp.setKey(
+                "${com.lagradost.cloudstream3.utils.DataStoreHelper.currentAccount}/${com.lagradost.cloudstream3.utils.VIDEO_POS_DUR}",
+                contentId.toString(), com.lagradost.cloudstream3.utils.DataStoreHelper.PosDur(positionMs, durationMs.coerceAtLeast(0L))
+            )
 
             // Store resume metadata (used by getResumeWatching for the list)
             com.lagradost.cloudstream3.utils.DataStoreHelper.setLastWatched(
@@ -1458,6 +1470,8 @@ object CinelabBridge {
                 providerName = providerName,
                 providerUrl = providerUrl,
                 timestamp = System.currentTimeMillis(),
+                parentUrl = parentUrl?.takeIf { it.isNotBlank() } ?: existing?.parentUrl,
+                isEpisode = isEpisode,
             )
             com.lagradost.cloudstream3.CloudStreamApp.setKey(
                 CONTINUE_WATCHING_CACHE,

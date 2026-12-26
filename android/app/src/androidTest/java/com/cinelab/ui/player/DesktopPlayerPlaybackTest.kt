@@ -201,8 +201,6 @@ class DesktopPlayerPlaybackTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Off").fetchSemanticsNodes().isEmpty() }
         rule.onAllNodesWithText("Player closed").fetchSemanticsNodes().also { assertTrue(it.isEmpty()) }
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        rule.onAllNodesWithText("Player closed").fetchSemanticsNodes().also { assertTrue(it.isEmpty()) }
-        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithText("Player closed").assertExists()
     }
     @Test fun chunkedUnknownLengthDownloadClosesAndIsConfirmed() {

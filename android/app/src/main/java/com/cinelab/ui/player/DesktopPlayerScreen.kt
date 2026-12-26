@@ -639,7 +639,7 @@ fun DesktopPlayerScreen(
             if (savedProgress != null) {
                 val (savedPos, savedDur) = savedProgress
                 // Only restore if position is meaningful and not near the end (> 95% watched = start over)
-                if (savedPos > 5_000L && savedDur > 0L && savedPos * 100L / savedDur < 95L) {
+                if (savedPos > 0L && (savedDur <= 0L || savedPos.toDouble() / savedDur < 0.95)) {
                     exoPlayer.seekTo(savedPos)
                     android.util.Log.d("DesktopPlayer", "Restored watch position: ${savedPos / 1000}s / ${savedDur / 1000}s")
                 }
@@ -665,7 +665,7 @@ fun DesktopPlayerScreen(
 
             // Save continue watching progress every 10 seconds (not more often to avoid I/O pressure)
             val now = SystemClock.elapsedRealtime()
-            if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+            if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
                 lastSaveTimeMs = now
                 // Capture values before entering IO dispatcher
                 val savePos = currentPosition
@@ -679,6 +679,8 @@ fun DesktopPlayerScreen(
                         typeLabel = if (isEpisode) "Series" else "Movie",
                         positionMs = savePos,
                         durationMs = saveDur,
+                        parentUrl = parentUrl,
+                        isEpisode = isEpisode,
                     )
                 }
             }
@@ -833,7 +835,7 @@ fun DesktopPlayerScreen(
             try {
                 val finalPos = exoPlayer.currentPosition
                 val finalDur = exoPlayer.duration.coerceAtLeast(0)
-                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && finalDur > 30_000L && finalPos > 0L) {
+                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && finalPos > 0L) {
                     CinelabBridge.saveWatchProgress(
                         providerUrl = providerUrl,
                         providerName = providerName,
@@ -842,6 +844,8 @@ fun DesktopPlayerScreen(
                         typeLabel = if (isEpisode) "Series" else "Movie",
                         positionMs = finalPos,
                         durationMs = finalDur,
+                        parentUrl = parentUrl,
+                        isEpisode = isEpisode,
                     )
                 }
             } catch (_: Exception) {
@@ -953,8 +957,6 @@ fun DesktopPlayerScreen(
             showSubtitlesPanel = false
         } else if (showSourcesPanel) {
             showSourcesPanel = false
-        } else if (isFullscreen) {
-            isFullscreen = false
         } else {
             // Don't release the player here — the DisposableEffect.onDispose
             // handles saving progress and releasing in the correct order.

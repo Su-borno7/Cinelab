@@ -259,12 +259,14 @@ fun LibraryScreen(navController: NavHostController) {
                             title = item.title,
                             posterUrl = item.posterUrl,
                             onClick = {
-                                navController.navigate(
-                                    CinelabDestination.Detail.createRoute(
-                                        item.providerName ?: "",
-                                        item.providerUrl ?: ""
-                                    )
-                                )
+                                if (item.canResumeDirectly) {
+                                    navController.navigate(CinelabDestination.Player.createRoute(
+                                        providerName = item.providerName.orEmpty(), providerUrl = item.providerUrl.orEmpty(),
+                                        title = item.title, isEpisode = item.resumeIsEpisode,
+                                        parentUrl = item.resumeParentUrl.orEmpty(), posterUrl = item.posterUrl.orEmpty()))
+                                } else {
+                                    navController.navigate(CinelabDestination.Detail.createRoute(item.providerName.orEmpty(), item.providerUrl.orEmpty()))
+                                }
                             },
                             progressFraction = item.progressFraction,
                             width = 128.dp,
