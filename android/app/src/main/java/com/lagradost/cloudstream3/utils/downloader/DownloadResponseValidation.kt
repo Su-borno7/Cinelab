@@ -1,15 +1,21 @@
 package com.lagradost.cloudstream3.utils.downloader
 
 /** Reject error bodies and range responses that would corrupt a resumed file. */
-internal fun validDownloadResponse(code: Int, start: Long, contentRange: String?, contentType: String?): Boolean {
+internal fun validDownloadResponse(code: Int, start: Long, contentRange: String?, contentType: String?,
+                                   expectedTotal: Long? = null, contentEncoding: String? = null): Boolean {
     val type = contentType?.substringBefore(';')?.trim()?.lowercase()
     if (type == "text/html" || type == "application/json") return false
+    if (!contentEncoding.isNullOrBlank() && !contentEncoding.equals("identity", ignoreCase = true)) return false
     return when (code) {
         200 -> start == 0L
         206 -> {
-            val range = contentRange?.trim()?.substringBefore('/')
-            val startText = range?.substringAfter(' ', "")?.substringBefore('-')
-            range?.startsWith("bytes ", ignoreCase = true) == true && startText?.toLongOrNull() == start
+            val match = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", RegexOption.IGNORE_CASE)
+                .matchEntire(contentRange?.trim().orEmpty())
+            val from = match?.groupValues?.get(1)?.toLongOrNull()
+            val to = match?.groupValues?.get(2)?.toLongOrNull()
+            val total = match?.groupValues?.get(3)?.toLongOrNull()
+            from == start && to != null && to >= start &&
+                (total == null || to < total) && (expectedTotal == null || total == expectedTotal)
         }
         else -> false
     }

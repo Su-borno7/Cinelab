@@ -14,6 +14,10 @@ class DownloadResponseValidationTest {
         assertFalse(validDownloadResponse(200, 10, null, "video/mp4"))
         assertFalse(validDownloadResponse(206, 10, "bytes 0-99/100", "video/mp4"))
         assertFalse(validDownloadResponse(206, 10, null, "video/mp4"))
+        assertFalse(validDownloadResponse(206, 10, "bytes 10-99/101", "video/mp4", expectedTotal = 100))
+        assertFalse(validDownloadResponse(206, 10, "bytes 10-100/100", "video/mp4"))
+        assertFalse(validDownloadResponse(200, 0, null, "video/mp4", contentEncoding = "gzip"))
+        assertTrue(validDownloadResponse(206, 10, "bytes 10-99/100", "video/mp4", expectedTotal = 100))
     }
 
     @Test fun `unknown length succeeds after clean EOF with no missing chunks`() {

@@ -853,7 +853,7 @@ object VideoDownloadManager {
                 referer = referer,
                 verify = false
             )
-            if (!validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"])) {
+            if (!validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"], totalLength, request.headers["Content-Encoding"])) {
                 request.body.closeQuietly()
                 throw IOException("Unexpected download response: HTTP ${request.code}, range start $startByte")
             }
