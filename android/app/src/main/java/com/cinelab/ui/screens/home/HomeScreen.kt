@@ -134,7 +134,8 @@ fun HomeScreen(navController: NavHostController) {
                             CinelabDestination.Player.createRoute(
                                 providerName = item.providerName ?: "",
                                 providerUrl = item.providerUrl ?: "",
-                                title = item.title ?: ""
+                                title = item.title ?: "",
+                                posterUrl = item.posterUrl.orEmpty()
                             )
                         )
                     },

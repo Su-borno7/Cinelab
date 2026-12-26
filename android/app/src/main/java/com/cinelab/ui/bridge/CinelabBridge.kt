@@ -875,6 +875,7 @@ object CinelabBridge {
                         ?.sortedBy { -it.updateTime }
                 } ?: return emptyList()
 
+            val bookmarks = com.lagradost.cloudstream3.utils.DataStoreHelper.getAllFavorites()
             resumeWatching.mapNotNull { resume ->
                 // Read title/poster from our SEPARATE cache (not DOWNLOAD_HEADER_CACHE)
                 val entry = with(com.lagradost.cloudstream3.utils.DataStore) {
@@ -907,7 +908,9 @@ object CinelabBridge {
                 PosterItem(
                     id = "resume_${resume.parentId}",
                     title = entry.title,
-                    posterUrl = entry.posterUrl,
+                    posterUrl = entry.posterUrl?.takeIf { it.isNotBlank() } ?: bookmarks.firstOrNull {
+                        it.apiName == entry.providerName && it.url == entry.providerUrl
+                    }?.posterUrl,
                     typeLabel = entry.typeLabel,
                     providerName = entry.providerName,
                     providerUrl = entry.providerUrl,
@@ -1447,9 +1450,10 @@ object CinelabBridge {
             // We do NOT write to DOWNLOAD_HEADER_CACHE to avoid making played
             // items appear in the Downloads screen or overwriting real download
             // metadata.
+            val existing = com.lagradost.cloudstream3.CloudStreamApp.getKey<ContinueWatchingEntry>(CONTINUE_WATCHING_CACHE, seriesId.toString())
             val cwEntry = ContinueWatchingEntry(
                 title = title,
-                posterUrl = posterUrl,
+                posterUrl = posterUrl?.takeIf { it.isNotBlank() } ?: existing?.posterUrl,
                 typeLabel = typeLabel,
                 providerName = providerName,
                 providerUrl = providerUrl,

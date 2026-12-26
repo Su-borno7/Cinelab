@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DownloadPickerDialog(provider: String, url: String, onDismiss: () -> Unit) {
+internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeUrl: String? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf<DownloadPickerBackend.Title?>(null) }
@@ -37,7 +37,8 @@ internal fun DownloadPickerDialog(provider: String, url: String, onDismiss: () -
             when (val result = withContext(Dispatchers.IO) { DownloadPickerBackend.load(provider, url) }) {
                 is DownloadPickerBackend.LoadResult.Ready -> {
                     title = result.title
-                    if (result.title.targets.size == 1) target = result.title.targets.single()
+                    target = result.title.targets.firstOrNull { initialEpisodeUrl != null && it.item.episode.data == initialEpisodeUrl }
+                        ?: result.title.targets.singleOrNull()
                 }
                 DownloadPickerBackend.LoadResult.MissingProvider -> error = "Provider is not available. Enable its extension and try again."
                 DownloadPickerBackend.LoadResult.Failed -> error = "Could not load download information. Try again."

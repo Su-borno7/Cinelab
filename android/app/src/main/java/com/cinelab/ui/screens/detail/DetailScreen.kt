@@ -112,6 +112,7 @@ fun DetailScreen(
     var showLibraryDialog by remember { mutableStateOf(false) }
     var showListsDialog by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var downloadEpisodeUrl by remember { mutableStateOf<String?>(null) }
     val collectionStore = remember(context) { CollectionStore(context) }
     val snackbarHostState = LocalSnackbarHost.current
 
@@ -134,34 +135,27 @@ fun DetailScreen(
                 plot = detailState.value?.plot,
                 tags = detailState.value?.tags ?: emptyList(),
                 onBack = { navController.popBackStack() },
-                onPlay = {
-                    navController.navigate(
-                        CinelabDestination.Player.createRoute(
-                            providerName = providerName,
-                            providerUrl = providerUrl,
-                            title = detailState.value?.title ?: ""
-                        )
-                    )
-                },
-                isInLibrary = isInLibrary,
-                onToggleLibrary = {
-                    // Show selection dialog for both add and remove actions
-                    if (detailState.value != null) {
-                        showLibraryDialog = true
-                    }
-                },
-                isLoading = isLoading.value || detailState.value == null,
+
             )
         }
 
-        item(key = "title-lists") {
-            Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                OutlinedButton(onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
-                    Text("Lists")
+        item(key = "title-actions") {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
+                    navController.navigate(CinelabDestination.Player.createRoute(
+                        providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
+                })
+                IconButton(onClick = { showLibraryDialog = true }, enabled = detailState.value != null) {
+                    Icon(if (isInLibrary) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
+                        contentDescription = if (isInLibrary) "Bookmarked" else "Bookmark", tint = colors.text)
                 }
-                Spacer(Modifier.width(8.dp))
-                OutlinedButton(onClick = { showDownloadDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
-                    Text("Download")
+                TextButton(onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) { Text("Lists") }
+                IconButton(onClick = { downloadEpisodeUrl = null; showDownloadDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
+                    Icon(CinelabIcons.Download, contentDescription = "Download", tint = colors.text)
                 }
             }
         }
@@ -216,46 +210,22 @@ fun DetailScreen(
             }
         }
 
-        // Episode grid
-        item(key = "episodes") {
-            val episodes = detailState.value?.seasons?.getOrNull(selectedSeason)?.episodes ?: emptyList()
-            if (episodes.isNotEmpty()) {
-                // Use actual screen width to calculate column count dynamically
-                val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-                val usableWidth = screenWidthDp - 32.dp // 16dp padding on each side
-                val colWidth = 52.dp + 8.dp // minSize + spacing
-                val estimatedCols = (usableWidth / colWidth).toInt().coerceAtLeast(3)
-                val rowCount = (episodes.size + estimatedCols - 1) / estimatedCols
-                val gridHeight = (rowCount * 60 + (rowCount - 1) * 8).dp
-
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 52.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.height(gridHeight.coerceAtMost(500.dp)),
-                ) {
-                    items(episodes) { ep ->
-                        EpisodeButton(
-                            number = ep.number,
-                            isWatched = ep.url != null && ep.url in watchedUrls,
-                            onClick = episodeClick@{
-                                val episodeData = ep.url ?: return@episodeClick
-                                navController.navigate(
-                                    CinelabDestination.Player.createRoute(
-                                        providerName = providerName,
-                                        providerUrl = episodeData,
-                                        title = "${detailState.value?.title ?: ""} - ${ep.title ?: "Episode ${ep.number}"}",
-                                        isEpisode = true,
-                                        parentUrl = providerUrl
-                                    )
-                                )
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-            }
+        // Episode rows are part of the outer lazy list, so long seasons remain scrollable.
+        val episodes = detailState.value?.seasons?.getOrNull(selectedSeason)?.episodes.orEmpty()
+        items(episodes) { ep ->
+            EpisodeButton(
+                number = ep.number,
+                title = ep.title,
+                isWatched = ep.url != null && ep.url in watchedUrls,
+                onDownload = if (ep.url != null) ({ downloadEpisodeUrl = ep.url; showDownloadDialog = true }) else null,
+                onClick = episodeClick@{
+                    val episodeData = ep.url ?: return@episodeClick
+                    navController.navigate(CinelabDestination.Player.createRoute(
+                        providerName = providerName, providerUrl = episodeData,
+                        title = "${detailState.value?.title.orEmpty()} - ${ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.number}"}",
+                        isEpisode = true, parentUrl = providerUrl, posterUrl = detailState.value?.posterUrl.orEmpty()))
+                },
+            )
         }
 
         // Recommendations
@@ -342,7 +312,7 @@ fun DetailScreen(
     }
 
     if (showDownloadDialog) {
-        DownloadPickerDialog(provider = providerName, url = providerUrl, onDismiss = { showDownloadDialog = false })
+        DownloadPickerDialog(provider = providerName, url = providerUrl, initialEpisodeUrl = downloadEpisodeUrl, onDismiss = { showDownloadDialog = false })
     }
 
     if (showListsDialog) {
@@ -506,6 +476,7 @@ fun DetailScreen(
 /**
  * Detail hero section — backdrop + poster + info, matching desktop's .detail-hero
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DetailHero(
     title: String,
@@ -519,17 +490,13 @@ private fun DetailHero(
     plot: String?,
     tags: List<String>,
     onBack: () -> Unit,
-    onPlay: () -> Unit,
-    isInLibrary: Boolean,
-    onToggleLibrary: () -> Unit,
-    isLoading: Boolean = false,
 ) {
     val colors = LocalCinelabColors.current
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(360.dp),
+            .heightIn(min = 280.dp),
     ) {
         // Backdrop
         if (backdropUrl != null) {
@@ -537,22 +504,22 @@ private fun DetailHero(
                 model = backdropUrl,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.matchParentSize(),
             )
         } else {
-            Box(modifier = Modifier.fillMaxSize().background(colors.surface2))
+            Box(modifier = Modifier.matchParentSize().background(colors.surface2))
         }
 
         // Gradient overlays
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
                             colors.background,
-                            colors.background.copy(alpha = 0.58f),
-                            Color.Transparent,
+                            colors.background.copy(alpha = 0.88f),
+                            colors.background.copy(alpha = 0.50f),
                         ),
                         startX = 0f,
                         endX = 800f,
@@ -561,11 +528,10 @@ private fun DetailHero(
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, colors.background),
-                        startY = 300f,
+                        colors = listOf(colors.background.copy(alpha = 0.35f), colors.background.copy(alpha = 0.92f)),
                     )
                 )
         )
@@ -575,7 +541,9 @@ private fun DetailHero(
             onClick = onBack,
             modifier = Modifier
                 .statusBarsPadding()
-                .padding(12.dp),
+                .padding(12.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.65f)),
         ) {
             Icon(
                 imageVector = CinelabIcons.ArrowBack,
@@ -589,7 +557,7 @@ private fun DetailHero(
         Row(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = 16.dp, vertical = 24.dp)
+                .padding(start = 16.dp, end = 16.dp, top = 84.dp, bottom = 24.dp)
                 .fillMaxWidth(),
         ) {
             // Poster
@@ -677,8 +645,9 @@ private fun DetailHero(
                 // Tags
                 if (tags.isNotEmpty()) {
                     Spacer(Modifier.height(8.dp))
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         tags.take(4).forEach { tag ->
                             Box(
@@ -693,31 +662,16 @@ private fun DetailHero(
                                     fontWeight = FontWeight.Bold,
                                     color = colors.textMuted,
                                     letterSpacing = 0.6.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
                     }
                 }
 
-                // Actions
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AccentButton(text = "▶ Play", onClick = onPlay, enabled = !isLoading)
-                    IconButton(
-                        onClick = onToggleLibrary,
-                        enabled = !isLoading,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(if (isInLibrary) colors.accentSoft else colors.surface2),
-                    ) {
-                        Icon(
-                            imageVector = if (isInLibrary) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
-                            contentDescription = if (isInLibrary) "In library" else "Add to library",
-                            tint = if (isInLibrary) colors.accent else colors.textMuted,
-                        )
-                    }
-                }
+
             }
         }
     }
@@ -824,39 +778,27 @@ private fun SeasonSelector(
 @Composable
 private fun EpisodeButton(
     number: Int,
+    title: String?,
     isWatched: Boolean,
+    onDownload: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val colors = LocalCinelabColors.current
-
-    Box(
-        modifier = Modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(8.dp))
-            .background(colors.surface2)
-            .border(
-                1.dp,
-                if (isWatched) colors.ok.copy(alpha = 0.4f) else colors.border,
-                RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp)).background(colors.surface2)
+            .border(1.dp, if (isWatched) colors.ok.copy(alpha = 0.4f) else colors.border, RoundedCornerShape(8.dp)),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "$number",
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isWatched) colors.ok else colors.textMuted,
-        )
-        if (isWatched) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .size(6.dp)
-                    .clip(CircleShape)
-                    .background(colors.ok),
-            )
+        Row(Modifier.weight(1f).clickable(onClick = onClick).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("EP $number", color = colors.accent, fontWeight = FontWeight.Bold, fontSize = 11.sp)
+            Spacer(Modifier.width(12.dp))
+            Text(title?.takeIf { it.isNotBlank() } ?: "Episode $number", color = colors.text,
+                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (isWatched) Text(" ✓", color = colors.ok)
+        }
+        IconButton(onClick = { onDownload?.invoke() }, enabled = onDownload != null) {
+            Icon(CinelabIcons.Download, contentDescription = "Download episode $number", tint = colors.text)
         }
     }
 }

@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -128,6 +130,21 @@ fun CinelabNavShell(
         }
     }
 
+    // Keep bar appearance in sync with the app palette, without changing player window management.
+    SideEffect {
+        val activity = context as? android.app.Activity
+        val route = currentDestination?.route
+        if (activity != null && route != CinelabDestination.Player.route && route != CinelabDestination.OfflinePlayer.route) {
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = colors.isLight
+            controller.isAppearanceLightNavigationBars = colors.isLight
+            @Suppress("DEPRECATION")
+            window.navigationBarColor = colors.background.toArgb()
+            if (android.os.Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+        }
+    }
+
     // Determine if we should show the bottom bar (hide on detail/player screens)
     val showBottomBar = CinelabDestination.bottomNavItems.any { dest ->
         currentDestination?.hierarchy?.any { it.route == dest.route } == true
@@ -144,13 +161,7 @@ fun CinelabNavShell(
     CompositionLocalProvider(LocalSnackbarHost provides snackbarHostState) {
     Scaffold(
         topBar = {
-            AnimatedVisibility(
-                visible = showTopBar,
-                enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-            ) {
-                CinelabTopBar(navController, currentDestination?.route)
-            }
+            if (showTopBar) CinelabTopBar(navController, currentDestination?.route)
         },
         bottomBar = {
             AnimatedVisibility(
@@ -217,7 +228,8 @@ fun CinelabNavShell(
                     linkExtractor = extractor, rememberProgress = false, onBack = { navController.popBackStack() })
             }
             composable(CinelabDestination.Player.route, arguments = listOf(
-                androidx.navigation.navArgument("parentUrl") { defaultValue = "~" }
+                androidx.navigation.navArgument("parentUrl") { defaultValue = "~" },
+                androidx.navigation.navArgument("posterUrl") { defaultValue = "~" }
             )) { backStack ->
                 val nameArg = backStack.arguments?.getString("providerName") ?: ""
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
@@ -229,14 +241,17 @@ fun CinelabNavShell(
                 val isEpisode = try { CinelabDestination.Player.decodeIsEpisode(episodeArg) } catch (_: Exception) { false }
                 val parentArg = backStack.arguments?.getString("parentUrl") ?: "~"
                 val parentUrl = try { CinelabDestination.Player.decodeUrl(parentArg) } catch (_: Exception) { "" }
+                val posterArg = backStack.arguments?.getString("posterUrl") ?: "~"
+                val posterUrl = try { CinelabDestination.Player.decodeUrl(posterArg) } catch (_: Exception) { "" }
                 DesktopPlayerScreen(
                     providerName = providerName,
                     providerUrl = providerUrl,
                     title = title,
                     isEpisode = isEpisode,
                     parentUrl = parentUrl,
+                    posterUrl = posterUrl,
                     onNextEpisode = { url, nextTitle ->
-                        navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl)) {
+                        navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }
                         }
                     },

@@ -250,4 +250,17 @@ class ContinueWatchingTest {
         }
     }
 
+    @Test fun `continue watching preserves route poster and falls back to bookmark`() = runTest {
+        val provider = "Test"
+        val first = "https://example.test/poster-route"
+        val second = "https://example.test/poster-bookmark"
+        CinelabBridge.saveWatchProgress(first, provider, "First", "https://example.test/first.jpg", "Movie", 12000, 60000)
+        CinelabBridge.saveWatchProgress(first, provider, "First", null, "Movie", 13000, 60000)
+        assertTrue(CinelabBridge.addToLibrary(second, provider, "Second", "https://example.test/second.jpg", "Movie") is CinelabBridge.LibraryResult.Added)
+        CinelabBridge.saveWatchProgress(second, provider, "Second", null, "Movie", 12000, 60000)
+        val posters = CinelabBridge.loadContinueWatching(context).associate { it.title to it.posterUrl }
+        assertEquals("https://example.test/first.jpg", posters["First"])
+        assertEquals("https://example.test/second.jpg", posters["Second"])
+    }
+
 }

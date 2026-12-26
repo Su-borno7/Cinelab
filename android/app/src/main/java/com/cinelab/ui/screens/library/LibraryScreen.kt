@@ -267,7 +267,7 @@ fun LibraryScreen(navController: NavHostController) {
                                 )
                             },
                             progressFraction = item.progressFraction,
-                            width = 200.dp,
+                            width = 128.dp,
                         )
                     }
                 }
