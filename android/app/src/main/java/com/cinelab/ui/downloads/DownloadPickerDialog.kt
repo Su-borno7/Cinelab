@@ -85,11 +85,11 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                     if ((title?.targets?.size ?: 0) > 1) {
                         TextButton(onClick = { target = null; sources = emptyList(); error = null; selected = null }) { Text("Change episode") }
                     }
-                    Text("Direct MP4 only. HLS and DASH are not available for offline downloads. External subtitles are not included.")
+                    Text("Direct MP4 and experimental HLS. HLS uses the legacy downloader and is not yet available for offline playback in Cinelab. DASH and external subtitles are not supported.")
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         itemsIndexed(sources) { index, link ->
                             val policy = DownloadSourcePolicy.check(link)
-                            val enabled = policy == DownloadSourcePolicy.Result.DIRECT_MP4_CANDIDATE
+                            val enabled = DownloadSourcePolicy.isSelectable(policy)
                             Row(Modifier.fillMaxWidth().then(if (enabled) Modifier.clickable { selected = index } else Modifier).padding(vertical = 6.dp)) {
                                 RadioButton(selected = selected == index, onClick = if (enabled) ({ selected = index }) else null, enabled = enabled)
                                 Column(Modifier.padding(start = 8.dp)) {

@@ -85,3 +85,21 @@ Tests simulate worker shutdown and timeout and exercise file removal isolation;
 they do not establish real-provider behavior, crash recovery or phone storage
 permissions. Multi-episode removal, content-URI storage, offline playback and
 cancel/retry races still need device spot checks.
+
+## HLS and DASH assessment
+
+The source picker can submit HLS to CloudStream's legacy HLS downloader as an
+explicitly experimental option. This only establishes queue routing, not a
+verified offline download: that backend concatenates segments and does not write
+the completion marker used by Cinelab's offline player. Such files are therefore
+not presented as confirmed playable downloads. The picker warns about this before
+submission. The targeted test checks the original HLS extractor reaches the queue;
+it does not test a real provider or prove playable output.
+
+DASH remains disabled. Media3 DASH playback dependencies are already present,
+but adding DASH offline support requires a persistent Media3 DownloadManager /
+DownloadService and cache, selecting representations and preserving headers,
+recovery and deletion integration, durable completion/status mapping, and an
+offline player data source backed by the same cache. It also needs real manifest,
+multiple-track, storage, cancellation and process-restart tests. This is not a
+self-contained picker change and is not represented as supported.

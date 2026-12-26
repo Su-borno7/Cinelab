@@ -88,7 +88,7 @@ internal object DownloadPickerBackend {
     internal fun submit(item: DownloadQueueItem, link: ExtractorLink,
                         enqueue: (DownloadQueueWrapper) -> DownloadQueueManager.EnqueueResult): SubmitResult {
         val policy = DownloadSourcePolicy.check(link)
-        if (policy != DownloadSourcePolicy.Result.DIRECT_MP4_CANDIDATE) return SubmitResult.Unsupported(policy.message)
+        if (!DownloadSourcePolicy.isSelectable(policy)) return SubmitResult.Unsupported(policy.message)
         return SubmitResult.Queue(enqueue(item.copy(links = listOf(link)).toWrapper()))
     }
 

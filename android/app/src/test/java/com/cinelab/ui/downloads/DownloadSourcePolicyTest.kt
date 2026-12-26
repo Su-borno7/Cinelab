@@ -16,7 +16,8 @@ class DownloadSourcePolicyTest {
     }
 
     @Test fun rejectsUnsupportedManifestsAndSchemesEvenIfMislabelled() {
-        assertEquals(DownloadSourcePolicy.Result.HLS_NOT_AVAILABLE, check("https://example.test/a.m3u8", ExtractorLinkType.M3U8))
+        assertEquals(DownloadSourcePolicy.Result.HLS_EXPERIMENTAL, check("https://example.test/a.m3u8", ExtractorLinkType.M3U8))
+        assertEquals(DownloadSourcePolicy.Result.UNSUPPORTED_SOURCE, check("file:///sdcard/a.m3u8", ExtractorLinkType.M3U8))
         assertEquals(DownloadSourcePolicy.Result.DASH_NOT_AVAILABLE, check("https://example.test/a.mpd", ExtractorLinkType.DASH))
         listOf("https://example.test/a.m3u8?name=a.mp4", "https://example.test/a.mpd", "file:///sdcard/file.mp4", "https://user:pass@example.test/a.mp4", "not a url")
             .forEach { assertEquals(DownloadSourcePolicy.Result.UNSUPPORTED_SOURCE, check(it)) }

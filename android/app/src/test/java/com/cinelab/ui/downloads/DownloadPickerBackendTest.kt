@@ -45,9 +45,19 @@ class DownloadPickerBackendTest {
     }
 
     @Test fun `unsupported source never reaches queue`() {
-        for ((type, url) in listOf(ExtractorLinkType.DASH to "https://example.test/a.mpd", ExtractorLinkType.M3U8 to "https://example.test/a.m3u8")) {
+        for ((type, url) in listOf(ExtractorLinkType.DASH to "https://example.test/a.mpd", ExtractorLinkType.M3U8 to "file:///sdcard/a.m3u8")) {
             val result = DownloadPickerBackend.submit(item(42, 43), source(type, url)) { error("must not enqueue") }
             assertTrue(result is DownloadPickerBackend.SubmitResult.Unsupported)
         }
     }
+    @Test fun `experimental HLS source reaches legacy queue intact`() {
+        val link = source(ExtractorLinkType.M3U8, "https://example.test/playlist.m3u8?token=secret")
+        val result = DownloadPickerBackend.submit(item(42, 43), link) { wrapper ->
+            assertEquals(43, wrapper.id)
+            assertSame(link, wrapper.downloadItem!!.links!!.single())
+            EnqueueResult.QUEUED
+        }
+        assertEquals(DownloadPickerBackend.SubmitResult.Queue(EnqueueResult.QUEUED), result)
+    }
+
 }
