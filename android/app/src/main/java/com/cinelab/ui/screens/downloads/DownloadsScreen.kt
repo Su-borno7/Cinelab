@@ -53,6 +53,7 @@ fun DownloadsScreen(navController: NavHostController) {
                     sizeText = info.apiName,
                     status = when (info.statusText.lowercase()) {
                         "done", "downloaded" -> DownloadStatus.DONE
+                        "queued" -> DownloadStatus.QUEUED
                         "downloading" -> DownloadStatus.DOWNLOADING
                         "paused" -> DownloadStatus.INTERRUPTED
                         "failed" -> DownloadStatus.ERROR

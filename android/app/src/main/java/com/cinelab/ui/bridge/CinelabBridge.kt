@@ -934,30 +934,46 @@ object CinelabBridge {
             val keys = with(com.lagradost.cloudstream3.utils.DataStore) {
                 context.getKeys(com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE)
             }
-            keys.mapNotNull { key ->
+            val headers = keys.mapNotNull { key ->
                 with(com.lagradost.cloudstream3.utils.DataStore) {
                     context.getKey<
                         com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached
                     >(key)
                 }
-            }.map { header ->
-                val status = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus[header.id]
-                val statusLabel = when (status?.name) {
-                    "IsDone" -> "Done"
-                    "IsDownloading" -> "Downloading"
-                    "IsPaused" -> "Paused"
-                    "IsFailed" -> "Failed"
-                    "IsStopped" -> "Stopped"
-                    else -> "Unknown"
+            }
+            val episodes = with(com.lagradost.cloudstream3.utils.DataStore) {
+                context.getKeys(com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE)
+                    .mapNotNull { key ->
+                        context.getKey<com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadEpisodeCached>(key)
+                    }.distinctBy { it.id }
+            }.groupBy { it.parentId }
+            headers.flatMap { header ->
+                val children = episodes[header.id].orEmpty()
+                if (children.isEmpty()) {
+                    // A title header is not an episode and its ID must not be used
+                    // to read episode-keyed state.
+                    listOf(DownloadInfo(header.id.toString(), header.name, header.apiName, header.poster,
+                        header.type.name.lowercase().replaceFirstChar { it.uppercase() }, "Unknown"))
+                } else children.map { episode ->
+                    val status = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus[episode.id]
+                    val statusLabel = when (status?.name) {
+                        "IsDone" -> "Done"
+                        "IsPending" -> "Queued"
+                        "IsDownloading" -> "Downloading"
+                        "IsPaused" -> "Paused"
+                        "IsFailed" -> "Failed"
+                        "IsStopped" -> "Stopped"
+                        else -> "Unknown"
+                    }
+                    DownloadInfo(
+                        id = episode.id.toString(),
+                        name = episode.name?.takeIf { it.isNotBlank() }?.let { "${header.name} · $it" } ?: header.name,
+                        apiName = header.apiName,
+                        posterUrl = episode.poster ?: header.poster,
+                        typeLabel = header.type.name.lowercase().replaceFirstChar { it.uppercase() },
+                        statusText = statusLabel,
+                    )
                 }
-                DownloadInfo(
-                    id = header.id.toString(),
-                    name = header.name,
-                    apiName = header.apiName,
-                    posterUrl = header.poster,
-                    typeLabel = header.type.name.lowercase().replaceFirstChar { c -> c.uppercase() },
-                    statusText = statusLabel,
-                )
             }
         } catch (e: Exception) {
             android.util.Log.w("CinelabBridge", "Load downloads failed: ${sanitizeExceptionMessage(e.message)}")

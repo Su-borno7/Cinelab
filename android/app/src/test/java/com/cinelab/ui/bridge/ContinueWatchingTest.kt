@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
 import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE_BACKUP
 import com.lagradost.cloudstream3.utils.PREFERENCES_NAME
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadType
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,6 +63,35 @@ class ContinueWatchingTest {
         assertEquals("poster", downloads.single().posterUrl)
         CinelabBridge.saveWatchProgress("https://example.test/other", provider, "Other", null, "Movie", 13000, 60000)
         assertEquals(1, CinelabBridge.loadDownloads(context).size)
+    }
+
+    @Test fun `download records look up status by episode not parent`() {
+        val parentId = 31415
+        val firstId = 31416
+        val secondId = 31417
+        val header = DownloadHeaderCached("Test", "https://example.test/show", TvType.TvSeries, "Show", null, 1L, parentId)
+        CloudStreamApp.setKey(DOWNLOAD_HEADER_CACHE, parentId.toString(), header)
+        fun episode(id: Int, number: Int) = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadEpisodeCached(
+            name = "Episode $number", poster = null, episode = number, season = 1,
+            parentId = parentId, description = null, cacheTime = 1L, id = id,
+        )
+        val folder = DataStore.getFolderName(com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE, parentId.toString())
+        CloudStreamApp.setKey(folder, firstId.toString(), episode(firstId, 1))
+        CloudStreamApp.setKey(folder, secondId.toString(), episode(secondId, 2))
+        val statuses = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus
+        statuses[parentId] = DownloadType.IsDone
+        statuses[firstId] = DownloadType.IsDownloading
+        statuses[secondId] = DownloadType.IsFailed
+        try {
+            val items = CinelabBridge.loadDownloads(context).associateBy { it.id }
+            assertEquals(setOf(firstId.toString(), secondId.toString()), items.keys)
+            assertEquals("Downloading", items[firstId.toString()]?.statusText)
+            assertEquals("Failed", items[secondId.toString()]?.statusText)
+        } finally {
+            statuses.remove(parentId)
+            statuses.remove(firstId)
+            statuses.remove(secondId)
+        }
     }
 
     @Test fun `legacy backup resume metadata remains visible without touching downloads`() = runTest {
