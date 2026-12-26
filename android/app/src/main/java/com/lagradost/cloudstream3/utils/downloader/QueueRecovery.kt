@@ -20,3 +20,18 @@ internal fun <T> enqueueIfAbsent(
         if (queue.compareAndSet(current, current + item)) return true
     }
 }
+
+/** Remove an ID atomically, reporting whether there was actually queued work. */
+internal fun <T> removeQueued(
+    queue: kotlinx.coroutines.flow.MutableStateFlow<Array<T>>,
+    id: Int,
+    getId: (T) -> Int,
+    asArray: (List<T>) -> Array<T>,
+): Boolean {
+    while (true) {
+        val current = queue.value
+        if (current.none { getId(it) == id }) return false
+        val next = asArray(current.filterNot { getId(it) == id })
+        if (queue.compareAndSet(current, next)) return true
+    }
+}

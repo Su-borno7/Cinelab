@@ -26,4 +26,13 @@ class QueueRecoveryTest {
         assertEquals(false, enqueueIfAbsent(queue, 17) { it })
     }
 
+    @Test fun `removing absent id does not change queue or signal cancellation`() {
+        val queue = kotlinx.coroutines.flow.MutableStateFlow(arrayOf(1, 2))
+        assertEquals(false, removeQueued(queue, 3, { it }, { it.toTypedArray() }))
+        assertEquals(listOf(1, 2), queue.value.toList())
+        assertEquals(true, removeQueued(queue, 2, { it }, { it.toTypedArray() }))
+        assertEquals(listOf(1), queue.value.toList())
+        assertEquals(false, removeQueued(queue, 2, { it }, { it.toTypedArray() }))
+    }
+
 }

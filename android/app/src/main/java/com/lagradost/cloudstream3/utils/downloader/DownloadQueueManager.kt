@@ -125,16 +125,9 @@ object DownloadQueueManager {
     }
 
     /** Removes all objects with the same id from the internal persistent queue */
-    private fun remove(id: Int) {
+    private fun remove(id: Int): Boolean {
         Log.d(TAG, "Download removed from the queue: $id")
-        _queue.update { localQueue ->
-            // The check is to prevent unnecessary updates
-            if (!localQueue.any { it.id == id }) {
-                return@update localQueue
-            }
-
-            localQueue.filter { it.id != id }.toTypedArray()
-        }
+        return removeQueued(_queue, id, { it.id }) { it.toTypedArray() }
     }
 
     /** Removes all items and returns the previous queue */
@@ -215,8 +208,9 @@ object DownloadQueueManager {
     /** Removes all objects with the same id from the internal persistent queue  */
     fun removeFromQueue(id: Int) {
         ioSafe {
-            remove(id)
-            setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
+            if (remove(id)) {
+                setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
+            }
         }
     }
 

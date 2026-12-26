@@ -164,4 +164,41 @@ class ContinueWatchingTest {
         assertEquals(1, CinelabBridge.loadDownloads(context).size)
     }
 
+    @Test fun `deleting a downloaded file preserves watching bookmarks and collections`() = runTest {
+        val provider = "Test"
+        val url = "https://example.test/deletion-isolation"
+        val id = getLoadResponseIdFromUrl(url, provider)
+        val base = java.io.File(context.cacheDir, "deletion-${System.nanoTime()}")
+        val folder = java.io.File(base, "Movies").apply { mkdirs() }
+        val file = java.io.File(folder, "movie.mp4").apply { writeBytes(ByteArray(16) { 7 }) }
+        val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+        val info = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo(
+            totalBytes = file.length(), relativePath = "Movies", displayName = file.name, basePath = base.absolutePath,
+        )
+        CloudStreamApp.setKey(manager.KEY_DOWNLOAD_INFO, id.toString(), info)
+        CinelabBridge.saveWatchProgress(url, provider, "Movie", null, "Movie", 12000L, 60000L)
+        assertTrue(CinelabBridge.addToLibrary(url, provider, "Movie", null, "Movie") is CinelabBridge.LibraryResult.Added)
+        val store = com.cinelab.ui.collections.CollectionStore(context)
+        val list = store.create("Kept list")
+        val title = com.cinelab.ui.collections.CollectionTitle(provider, url)
+        store.setMembership(list.id, title, true)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val done = java.util.concurrent.CountDownLatch(1)
+        var deleted: Set<Int> = emptySet()
+        try {
+            assertTrue(manager.getDownloadFileInfo(context, id) != null)
+            manager.deleteFilesAndUpdateSettings(context, setOf(id), scope) { result -> deleted = result; done.countDown() }
+            assertTrue("deletion callback timed out", done.await(20, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(setOf(id), deleted)
+            assertTrue(!file.exists())
+            assertEquals(Pair(12000L, 60000L), CinelabBridge.getWatchProgress(url, provider))
+            assertEquals(listOf("Movie"), CinelabBridge.loadContinueWatching(context).map { it.title })
+            assertTrue(CinelabBridge.isInLibrary(url, provider))
+            assertEquals(listOf(list.copy(titles = setOf(title))), store.all())
+        } finally {
+            scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+            base.deleteRecursively()
+        }
+    }
+
 }
