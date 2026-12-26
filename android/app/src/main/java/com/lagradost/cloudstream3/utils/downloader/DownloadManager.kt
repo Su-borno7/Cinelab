@@ -985,8 +985,10 @@ object VideoDownloadManager {
                         }
                 }
 
-                // supports range if status is partial content https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/206
-                getRequest.code == 206
+                // The probe is not the download; release its response body before starting workers.
+                val supportsRanges = getRequest.code == 206
+                getRequest.body.closeQuietly()
+                supportsRanges
             }
         }
 
