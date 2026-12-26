@@ -21,3 +21,20 @@
 ## Cache boundary
 
 Continue Watching uses `cinelab_continue_watching_cache` and the resume/progress store; download headers/files use their own existing keys, including `DOWNLOAD_HEADER_CACHE`, `DOWNLOAD_EPISODE_CACHE` and `KEY_DOWNLOAD_INFO`. Saving progress or clearing Library must not overwrite or delete download metadata or files. Deleting a download must not delete watch history. These boundaries require integration tests with real files and multiple episodes; the added JVM test only checks persisted file metadata.
+
+## Confirmed-completion and offline-player slice
+
+The downloader now records a completion marker only after a direct transfer has
+finished with a known, exact byte count and no unwritten chunks. HTTP errors,
+HTML/JSON error responses, incorrect resume ranges and short final responses
+are rejected. A partial result is no longer a successful download. Confirmed
+local `file://` and `content://` records can be opened from Downloads in the
+existing player without calling a provider or changing Continue Watching.
+
+These changes do **not** complete Batch 3: Detail has no download/source picker,
+and Downloads is still a snapshot rather than a live manager. Records written
+before completion markers existed are deliberately not assumed complete and
+therefore cannot yet be launched from the new offline button. Direct transfers
+without a known length cannot be verified and are treated as failed; HLS is not
+confirmed for this offline route. The new eligibility tests use simulated data;
+there has been no phone or real-provider download verification.
