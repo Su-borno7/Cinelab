@@ -35,6 +35,7 @@ object DownloadQueueManager {
     const val QUEUE_KEY = "download_queue_key"
     private val persistenceRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     private val recoveryRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    internal val queueTransitionLock = Any()
 
     /** Flow of all active queued download, no active downloads.
      * This flow may see many changes, do not place expensive observers.
@@ -179,18 +180,15 @@ object DownloadQueueManager {
         downloadStatus[id] = status
     }
 
-    private fun startQueueService(context: Context?) {
-        if (context == null) {
-            Log.d(TAG, "Cannot start download queue service, null context.")
-            return
-        }
-        // Do not restart the download queue service
-        if (DownloadQueueService.isRunning) {
-            return
-        }
-        ioSafe {
-            val intent = DownloadQueueService.getIntent(context)
-            ContextCompat.startForegroundService(context, intent)
+    private fun startQueueService(context: Context?): Boolean {
+        if (context == null) return false
+        if (DownloadQueueService.isRunning) return true
+        return try {
+            ContextCompat.startForegroundService(context, DownloadQueueService.getIntent(context))
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to start download service: ${e.javaClass.simpleName}")
+            false
         }
     }
 
@@ -230,17 +228,25 @@ object DownloadQueueManager {
         }
     }
 
-    /** Add a new object to the queue. Will not queue completed downloads or current downloads. */
+    enum class EnqueueResult { QUEUED, ALREADY_QUEUED, ALREADY_COMPLETE, START_FAILED, UNAVAILABLE }
+
+    /** QUEUED means the queue accepted work and the service start was requested. */
+    fun tryAddToQueue(context: Context, wrapper: DownloadQueueWrapper): EnqueueResult = synchronized(queueTransitionLock) {
+        if (CloudStreamApp.context == null) return@synchronized EnqueueResult.UNAVAILABLE
+        val info = getDownloadFileInfo(context, wrapper.id)
+        if (DownloadCompletion.isComplete(context, wrapper.id, info)) return@synchronized EnqueueResult.ALREADY_COMPLETE
+        if (!add(wrapper)) {
+            // Retry a previous service-start failure without adding a duplicate.
+            return@synchronized if (startQueueService(context.applicationContext)) EnqueueResult.ALREADY_QUEUED else EnqueueResult.START_FAILED
+        }
+        setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsPending)
+        if (startQueueService(context.applicationContext)) EnqueueResult.QUEUED else EnqueueResult.START_FAILED
+    }
+
+    /** Existing entry point for the legacy UI. */
     fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) = safe {
         val context = CloudStreamApp.context ?: return@safe
-        val fileInfo = getDownloadFileInfo(context, downloadQueueWrapper.id)
-        // A full-looking length (including a 98% partial file) does not prove success.
-        if (DownloadCompletion.isComplete(context, downloadQueueWrapper.id, fileInfo)) return@safe
-
-        if (add(downloadQueueWrapper)) {
-            setQueueStatus(downloadQueueWrapper.id, VideoDownloadManager.DownloadType.IsPending)
-            startQueueService(context)
-        }
+        tryAddToQueue(context, downloadQueueWrapper)
     }
 
 

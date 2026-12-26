@@ -36,6 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cinelab.ui.collections.CollectionStore
 import com.cinelab.ui.collections.TitleListsDialog
+import com.cinelab.ui.downloads.DownloadPickerDialog
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import com.cinelab.ui.theme.LocalSnackbarHost
@@ -110,6 +111,7 @@ fun DetailScreen(
     }
     var showLibraryDialog by remember { mutableStateOf(false) }
     var showListsDialog by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
     val collectionStore = remember(context) { CollectionStore(context) }
     val snackbarHostState = LocalSnackbarHost.current
 
@@ -156,6 +158,10 @@ fun DetailScreen(
             Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 OutlinedButton(onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
                     Text("Lists")
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { showDownloadDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
+                    Text("Download")
                 }
             }
         }
@@ -333,6 +339,10 @@ fun DetailScreen(
                 }
             }
         }
+    }
+
+    if (showDownloadDialog) {
+        DownloadPickerDialog(provider = providerName, url = providerUrl, onDismiss = { showDownloadDialog = false })
     }
 
     if (showListsDialog) {

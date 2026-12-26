@@ -223,13 +223,15 @@ class DownloadQueueService : Service() {
 
                     // Cant start multiple downloads at once. If this is rerun it may start too many downloads.
                     if (newDownloads > 0) {
-                        _downloadInstances.update { instances ->
-                            val downloadInstance = DownloadQueueManager.popQueue(context)
-                            if (downloadInstance != null) {
-                                downloadInstance.startDownload()
-                                instances + downloadInstance
-                            } else {
-                                instances
+                        synchronized(DownloadQueueManager.queueTransitionLock) {
+                            _downloadInstances.update { instances ->
+                                val downloadInstance = DownloadQueueManager.popQueue(context)
+                                if (downloadInstance != null) {
+                                    downloadInstance.startDownload()
+                                    instances + downloadInstance
+                                } else {
+                                    instances
+                                }
                             }
                         }
                     }
