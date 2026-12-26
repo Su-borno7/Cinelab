@@ -230,12 +230,12 @@ class ContinueWatchingTest {
         val coordinator = com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator
         try {
             // Clear-finished must not remove unconfirmed or partial files.
-            assertEquals(coordinator.Result.BUSY_OR_NOT_FINISHED, coordinator.remove(context, id, finishedOnly = true))
+            assertEquals(com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator.Result.BUSY_OR_NOT_FINISHED, coordinator.remove(context, id, finishedOnly = true))
             assertTrue(file.exists())
             val found = manager.getDownloadFileInfo(context, id)
             assertTrue(found != null)
             com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.record(context, id, found)
-            assertEquals(coordinator.Result.REMOVED, coordinator.remove(context, id, finishedOnly = true))
+            assertEquals(com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator.Result.REMOVED, coordinator.remove(context, id, finishedOnly = true))
             assertTrue(!file.exists())
             assertEquals(Pair(12000L, 60000L), CinelabBridge.getWatchProgress(url, provider))
             assertEquals(listOf("Movie"), CinelabBridge.loadContinueWatching(context).map { it.title })
