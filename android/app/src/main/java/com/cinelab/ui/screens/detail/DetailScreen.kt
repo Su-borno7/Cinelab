@@ -312,7 +312,11 @@ fun DetailScreen(
     }
 
     if (showDownloadDialog) {
-        DownloadPickerDialog(provider = providerName, url = providerUrl, initialEpisodeUrl = downloadEpisodeUrl, onDismiss = { showDownloadDialog = false })
+        DownloadPickerDialog(provider = providerName, url = providerUrl, initialEpisodeUrl = downloadEpisodeUrl,
+            onStarted = { confirmation ->
+                showDownloadDialog = false
+                scope.launch { snackbarHostState.showSnackbar(confirmation) }
+            }, onDismiss = { showDownloadDialog = false })
     }
 
     if (showListsDialog) {

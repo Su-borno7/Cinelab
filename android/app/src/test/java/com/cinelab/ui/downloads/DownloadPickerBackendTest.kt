@@ -60,4 +60,12 @@ class DownloadPickerBackendTest {
         assertEquals(DownloadPickerBackend.SubmitResult.Queue(EnqueueResult.QUEUED), result)
     }
 
+    @Test fun `only accepted enqueue outcomes dismiss picker`() {
+        assertTrue(downloadEnqueueConfirmation(EnqueueResult.QUEUED) != null)
+        assertTrue(downloadEnqueueConfirmation(EnqueueResult.ALREADY_QUEUED) != null)
+        assertTrue(downloadEnqueueConfirmation(EnqueueResult.ALREADY_COMPLETE) != null)
+        assertEquals(null, downloadEnqueueConfirmation(EnqueueResult.START_FAILED))
+        assertEquals(null, downloadEnqueueConfirmation(EnqueueResult.UNAVAILABLE))
+    }
+
 }

@@ -17,7 +17,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeUrl: String? = null, onDismiss: () -> Unit) {
+internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeUrl: String? = null,
+                                  onStarted: (String) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf<DownloadPickerBackend.Title?>(null) }
@@ -111,12 +112,16 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                     message = try {
                         when (val result = withContext(Dispatchers.IO) { DownloadPickerBackend.submit(context, chosenTarget, chosen) }) {
                             is DownloadPickerBackend.SubmitResult.Unsupported -> result.reason
-                            is DownloadPickerBackend.SubmitResult.Queue -> when (result.result) {
-                                DownloadQueueManager.EnqueueResult.QUEUED -> "Added to queue. Starting the download may take a moment."
-                                DownloadQueueManager.EnqueueResult.ALREADY_QUEUED -> "This episode is already queued or downloading."
-                                DownloadQueueManager.EnqueueResult.ALREADY_COMPLETE -> "This episode is already downloaded."
-                                DownloadQueueManager.EnqueueResult.START_FAILED -> "Saved in queue, but the download service could not start. Try again while the app is open."
-                                DownloadQueueManager.EnqueueResult.UNAVAILABLE -> "The download service is unavailable. Try again."
+                            is DownloadPickerBackend.SubmitResult.Queue -> {
+                                val confirmation = downloadEnqueueConfirmation(result.result)
+                                if (confirmation != null) {
+                                    onStarted(confirmation)
+                                    return@launch
+                                }
+                                when (result.result) {
+                                    DownloadQueueManager.EnqueueResult.START_FAILED -> "Saved in queue, but the download service could not start. Try again while the app is open."
+                                    else -> "The download service is unavailable. Try again."
+                                }
                             }
                         }
                     } catch (e: CancellationException) { throw e }
@@ -127,4 +132,11 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !submitting) { Text("Close") } },
     )
+}
+
+internal fun downloadEnqueueConfirmation(result: DownloadQueueManager.EnqueueResult): String? = when (result) {
+    DownloadQueueManager.EnqueueResult.QUEUED -> "Download started — check Downloads."
+    DownloadQueueManager.EnqueueResult.ALREADY_QUEUED -> "Already queued — check Downloads."
+    DownloadQueueManager.EnqueueResult.ALREADY_COMPLETE -> "Already downloaded — check Downloads."
+    DownloadQueueManager.EnqueueResult.START_FAILED, DownloadQueueManager.EnqueueResult.UNAVAILABLE -> null
 }
