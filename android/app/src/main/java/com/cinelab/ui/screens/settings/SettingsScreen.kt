@@ -46,6 +46,7 @@ fun SettingsScreen(
     val playerPreferences = remember(context) { PlayerPreferences(context) }
     var subtitleSize by remember { mutableStateOf(playerPreferences.subtitleSize) }
     var subtitleColor by remember { mutableStateOf(playerPreferences.subtitleColor) }
+    var skipIntroSeconds by remember { mutableIntStateOf(playerPreferences.skipIntroSeconds) }
 
     // Appearance settings
     var themeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "theme_mode", "0").toIntOrNull() ?: 0) }
@@ -144,7 +145,20 @@ fun SettingsScreen(
         // not consume them. Avoid presenting them as working controls.
         item(key = "playback") {
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
-                SettingsRow(label = "Quality, skip intro and autoplay", hint = "Not available yet") { UnavailableSetting() }
+                SettingsRow(label = "Skip intro duration", hint = "Used by the player’s manual skip button") {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = {
+                            skipIntroSeconds = (skipIntroSeconds - 5).coerceAtLeast(5)
+                            playerPreferences.skipIntroSeconds = skipIntroSeconds
+                        }) { Text("−") }
+                        Text("${skipIntroSeconds}s", color = colors.text)
+                        TextButton(onClick = {
+                            skipIntroSeconds = (skipIntroSeconds + 5).coerceAtMost(300)
+                            playerPreferences.skipIntroSeconds = skipIntroSeconds
+                        }) { Text("+") }
+                    }
+                }
+                SettingsRow(label = "Quality and autoplay", hint = "Not available yet") { UnavailableSetting() }
                 SettingsRow(label = "Remember playback position", hint = "Save and resume progress; existing progress is kept when off") {
                     Switch(checked = rememberPosition, onCheckedChange = {
                         rememberPosition = it

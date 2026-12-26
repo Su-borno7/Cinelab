@@ -7,6 +7,10 @@ import androidx.preference.PreferenceManager
 internal class PlayerPreferences(context: Context) {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
+    var skipIntroSeconds: Int
+        get() = prefs.getInt("cinelab_skip_intro_seconds", 85).coerceIn(5, 300)
+        set(value) { prefs.edit().putInt("cinelab_skip_intro_seconds", value.coerceIn(5, 300)).apply() }
+
     var subtitleSize: SubtitleSize
         get() = SubtitleSize.entries.firstOrNull { it.name == prefs.getString("cinelab_subtitle_size", null) } ?: SubtitleSize.MEDIUM
         set(value) { prefs.edit().putString("cinelab_subtitle_size", value.name).apply() }
@@ -23,4 +27,11 @@ internal enum class SubtitleSize(val label: String, val fraction: Float) {
 internal enum class SubtitleColor(val label: String, val argb: Int) {
     WHITE("White", android.graphics.Color.WHITE), YELLOW("Yellow", android.graphics.Color.YELLOW),
     CYAN("Cyan", android.graphics.Color.CYAN),
+}
+
+internal fun skipIntroTarget(positionMs: Long, durationMs: Long, seconds: Int): Long {
+    val start = positionMs.coerceAtLeast(0)
+    val offset = seconds.coerceIn(5, 300) * 1000L
+    val target = if (start > Long.MAX_VALUE - offset) Long.MAX_VALUE else start + offset
+    return if (durationMs > 0) target.coerceAtMost(durationMs) else target
 }

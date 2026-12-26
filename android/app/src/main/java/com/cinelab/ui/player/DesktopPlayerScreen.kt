@@ -1144,6 +1144,15 @@ fun DesktopPlayerScreen(
                     }
                 }
 
+                // Manual skip is independent of the provider or title metadata.
+                TextButton(
+                    onClick = {
+                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, subtitleAppearance.skipIntroSeconds))
+                    },
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
+                    colors = ButtonDefaults.textButtonColors(containerColor = Color(0xB8181818), contentColor = Color.White),
+                ) { Text("Skip Intro (+${subtitleAppearance.skipIntroSeconds}s)") }
+
                 // Sources panel
                 AnimatedVisibility(
                     visible = showSourcesPanel,
