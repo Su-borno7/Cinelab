@@ -684,15 +684,18 @@ object VideoDownloadManager {
         }
 
         override fun close() {
-            // as we may need to resume hls downloads, we save the current written index
-            if (isHLS || totalBytes == null) {
-                updateFileInfo()
+            try {
+                // Preserve resume information without turning a confirmed file into a failed transfer.
+                if (isHLS || totalBytes == null) updateFileInfo()
+            } catch (e: Exception) {
+                android.util.Log.w(TAG, "Download metadata cleanup failed: ${e.javaClass.simpleName}")
+            } finally {
+                if (id != null) {
+                    downloadEvent -= downloadEventListener
+                    downloadStatus -= id
+                }
+                stopListener = null
             }
-            if (id != null) {
-                downloadEvent -= downloadEventListener
-                downloadStatus -= id
-            }
-            stopListener = null
         }
 
         var type
