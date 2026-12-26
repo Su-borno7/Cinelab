@@ -93,8 +93,9 @@ object DownloadQueueManager {
             setKey(QUEUE_KEY, newQueue)
             resumeQueue.forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
 
-            // Make sure the download buttons display a pending status
+            // Preserve retry information for queues created by earlier versions.
             newQueue.forEach { obj ->
+                DownloadRetryStore.save(appContext, obj)
                 setQueueStatus(obj.id, VideoDownloadManager.DownloadType.IsPending)
             }
 
@@ -190,9 +191,20 @@ object DownloadQueueManager {
         Log.d(TAG, "Cancelling download: $id")
         // Service publishes its instance under this same lock. Removing queued
         // work synchronously prevents it being popped after cancellation.
+        var queuedWrapper: DownloadQueueWrapper? = null
         val target = selectCancellation(queueTransitionLock,
             findActive = { downloadInstances.value.find { it.downloadQueueWrapper.id == id } },
-            removeQueued = { remove(id) })
+            removeQueued = {
+                queuedWrapper = queue.value.firstOrNull { it.id == id }
+                remove(id)
+            })
+        val retained = when (target) {
+            is CancellationTarget.Active -> target.instance.downloadQueueWrapper
+            CancellationTarget.Queued -> queuedWrapper
+            CancellationTarget.Missing -> null
+        }
+        val context = CloudStreamApp.context
+        if (context != null && retained != null) DownloadRetryStore.save(context, retained)
         when (target) {
             is CancellationTarget.Active -> target.instance.cancelDownload()
             CancellationTarget.Queued -> setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
