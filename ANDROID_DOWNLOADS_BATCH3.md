@@ -50,3 +50,22 @@ validated for recovery, container correctness or offline playback. External
 subtitle tracks are not downloaded through this picker; embedded tracks remain
 part of the media. A successful enqueue reports acceptance, not a completed
 download. The service-start failure message preserves the queued item for retry.
+
+## Final manager slice — remaining work
+
+The Compose Downloads screen is still a snapshot; live progress and action
+buttons have not been implemented. Queue cancellation and failure handling no
+longer intentionally overwrite one another through the downloader's stop-event
+cleanup, and removing an absent queue ID no longer emits a false stopped status.
+The isolation test exercises the legacy asynchronous file-deletion API against a
+local test file and checks that Continue Watching, bookmarks and Collections
+remain unchanged. This is not an end-to-end manager or device test.
+
+Before exposing destructive actions, the UI needs an episode-keyed durable
+record of queued/canceled/failed entries (including entries canceled before a
+header exists), lifecycle-aware progress events, and coordination between queue
+transitions, active transfers, and deletion completion. The legacy API deletes
+asynchronously, and a failed or canceled instance can disappear from the active
+instance list before its underlying transfer has finished. Do not infer that it
+is safe to delete solely from that list, and do not implement clear-finished by
+filtering display labels or the obsolete 98% heuristic.
