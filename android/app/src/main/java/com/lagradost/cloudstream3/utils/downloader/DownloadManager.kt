@@ -210,7 +210,7 @@ object VideoDownloadManager {
         data object PartialSuccess : DownloadStatus {
             override val retrySame = true
             override val tryNext = false
-            override val success = true
+            override val success = false
         }
 
         /** bad config, skip all mirrors as every call to download will have the same bad config */
@@ -1652,7 +1652,10 @@ object VideoDownloadManager {
 
     private fun deleteFileAndUpdateSettings(context: Context, id: Int): Boolean {
         val success = deleteFile(context, id)
-        if (success) context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
+        if (success) {
+            context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
+            DownloadCompletion.clear(context, id)
+        }
         return success
     }
 
@@ -1814,6 +1817,7 @@ object VideoDownloadManager {
             _currentDownloads.update { downloads ->
                 downloads + id
             }
+            DownloadCompletion.clear(context, id)
 
             try {
                 for (index in (downloadResumePackage.linkIndex ?: 0) until item.links.size) {
@@ -1849,7 +1853,10 @@ object VideoDownloadManager {
                         )
                     }
 
-                    if (connectionResult.success) { // SUCCESS
+                    if (connectionResult.success) { // SUCCESS or explicitly stopped
+                        if (connectionResult == DownloadStatus.Success && !isCancelled) {
+                            DownloadCompletion.record(context, id, getDownloadFileInfo(context, id))
+                        }
                         isCompleted = true
                         break
                     } else if (!connectionResult.tryNext || index >= item.links.lastIndex) {
