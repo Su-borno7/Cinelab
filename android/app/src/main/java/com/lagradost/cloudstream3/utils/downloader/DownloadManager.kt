@@ -1745,6 +1745,9 @@ object VideoDownloadManager {
 
         /** Cancels all active jobs and sets instance to failed. */
         fun cancelDownload() {
+            // A Stop event is also emitted while handling failures. Do not turn a
+            // terminal failure (or a completed download) into a user cancellation.
+            if (isFailed || isCompleted || isCancelled) return
             val cause = "Cancel call from cancelDownload"
             this.subtitleDownloadJob?.cancel(cause)
             this.linkLoadingJob?.cancel(cause)
@@ -1904,7 +1907,7 @@ object VideoDownloadManager {
                 isFailed = true
                 logError(e)
             } finally {
-                isFailed = !isCompleted
+                isFailed = shouldMarkDownloadFailed(isCompleted, isCancelled)
                 _currentDownloads.update { downloads ->
                     downloads - id
                 }
