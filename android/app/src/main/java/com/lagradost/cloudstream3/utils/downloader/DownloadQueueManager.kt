@@ -61,7 +61,7 @@ object DownloadQueueManager {
         if (persistenceRunning.compareAndSet(false, true)) {
             ioSafe {
                 try {
-                    _queue.collect { queue -> setKey(QUEUE_KEY, queue) }
+                    _queue.collect { synchronized(queueTransitionLock) { setKey(QUEUE_KEY, _queue.value) } }
                 } finally {
                     persistenceRunning.set(false)
                 }
@@ -93,21 +93,19 @@ object DownloadQueueManager {
                 val validMarkers = getPreResumeIds()
                 val nowActive = activeIds + unsettled.keys + VideoDownloadManager.currentDownloads.value +
                     downloadInstances.value.map { it.downloadQueueWrapper.id }
-                _queue.updateAndGet { localQueue ->
+                val merged = _queue.updateAndGet { localQueue ->
                     mergeRecoveredQueue(resumeQueue.filter { it.id in validMarkers }, localQueue.toList(), nowActive) { it.id }
                         .filterNot { it.id in deleting }.toTypedArray()
                 }
-            }
-
-            // Keep markers for active, reserved or unreadable entries.
-            setKey(QUEUE_KEY, newQueue)
-            resumeQueue.filter { recovered -> newQueue.any { it.id == recovered.id } }
-                .forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
-
-            // Preserve retry information for queues created by earlier versions.
-            newQueue.forEach { obj ->
-                DownloadRetryStore.save(appContext, obj)
-                setQueueStatus(obj.id, VideoDownloadManager.DownloadType.IsPending)
+                // Persist and prepare recovered entries inside the same transaction as deletion.
+                setKey(QUEUE_KEY, merged)
+                resumeQueue.filter { recovered -> merged.any { it.id == recovered.id } }
+                    .forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
+                merged.forEach { obj ->
+                    DownloadRetryStore.save(appContext, obj)
+                    setQueueStatus(obj.id, VideoDownloadManager.DownloadType.IsPending)
+                }
+                merged
             }
 
             if (newQueue.any()) {
