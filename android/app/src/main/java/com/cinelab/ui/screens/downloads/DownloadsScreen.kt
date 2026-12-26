@@ -27,6 +27,7 @@ import com.cinelab.ui.theme.LocalSnackbarHost
 import androidx.compose.ui.platform.LocalContext
 import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
+import com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import kotlinx.coroutines.launch
@@ -49,6 +50,9 @@ fun DownloadsScreen(navController: NavHostController) {
     val instances by DownloadQueueService.downloadInstances.collectAsState()
     val scope = rememberCoroutineScope()
     val snackbar = LocalSnackbarHost.current
+    var removeCandidate by remember { mutableStateOf<DownloadItem?>(null) }
+    var clearConfirmation by remember { mutableStateOf(false) }
+    var operationRunning by remember { mutableStateOf(false) }
     var cancelCandidate by remember { mutableStateOf<DownloadItem?>(null) }
     var statusRevision by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
@@ -174,13 +178,15 @@ fun DownloadsScreen(navController: NavHostController) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Live queue · retry and removal are not yet available",
+                        text = "Live queue and offline downloads",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textFaint,
                         letterSpacing = 1.6.sp,
                     )
                 }
+                TextButton(enabled = !operationRunning && downloads.any { it.status == DownloadStatus.DONE },
+                    onClick = { clearConfirmation = true }) { Text("Clear finished") }
             }
         }
 
@@ -189,7 +195,28 @@ fun DownloadsScreen(navController: NavHostController) {
             items(downloads, key = { it.id }) { item ->
                 DownloadRow(item = item, onPlay = {
                     item.id.toIntOrNull()?.let { navController.navigate(CinelabDestination.OfflinePlayer.createRoute(it, item.name)) }
-                }, onCancel = if (item.id in queuedIds || item.id in activeIds) ({ cancelCandidate = item }) else null)
+                }, onCancel = if (item.id in queuedIds || item.id in activeIds) ({ cancelCandidate = item }) else null,
+                    onRetry = if (!operationRunning && item.status in setOf(DownloadStatus.ERROR, DownloadStatus.CANCELLED) && item.id !in activeIds && item.id !in queuedIds) ({
+                        scope.launch {
+                            operationRunning = true
+                            try {
+                                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    val id = item.id.toIntOrNull()
+                                    val wrapper = id?.let { DownloadQueueManager.getRetryWrapper(context, it) }
+                                    if (wrapper == null) null else DownloadQueueManager.tryAddToQueue(context, wrapper)
+                                }
+                                snackbar.showSnackbar(when (result) {
+                                    DownloadQueueManager.EnqueueResult.QUEUED -> "Download queued."
+                                    DownloadQueueManager.EnqueueResult.ALREADY_QUEUED -> "Download is already active or still stopping."
+                                    DownloadQueueManager.EnqueueResult.ALREADY_COMPLETE -> "Download is already complete."
+                                    else -> "Could not retry. Choose a source again on the detail page."
+                                })
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) { snackbar.showSnackbar("Could not retry download.") }
+                            finally { operationRunning = false; retryKey++ }
+                        }
+                    }) else null,
+                    onRemove = if (!operationRunning) ({ removeCandidate = item }) else null)
             }
         }
 
@@ -209,6 +236,40 @@ fun DownloadsScreen(navController: NavHostController) {
                 )
             }
         }
+    }
+
+    suspend fun removeItems(items: List<DownloadItem>, finishedOnly: Boolean) {
+        operationRunning = true
+        var removed = 0
+        try {
+            for (item in items) {
+                val id = item.id.toIntOrNull() ?: continue
+                if (DownloadDeletionCoordinator.remove(context, id, finishedOnly) == DownloadDeletionCoordinator.Result.REMOVED) {
+                    removed++
+                    seenQueue.remove(item.id)
+                    statuses.remove(item.id)
+                    progress.remove(item.id)
+                }
+            }
+            retryKey++
+            snackbar.showSnackbar(if (removed == items.size) "Removed $removed download(s)." else "Removed $removed of ${items.size}. Others are busy, not finished, or could not be removed.")
+        } finally { operationRunning = false }
+    }
+    removeCandidate?.let { item ->
+        AlertDialog(onDismissRequest = { removeCandidate = null }, title = { Text("Remove download?") },
+            text = { Text("Remove ${item.name} and its downloaded files? An active transfer will be stopped first.") },
+            confirmButton = { TextButton(onClick = { removeCandidate = null; scope.launch { removeItems(listOf(item), false) } }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { removeCandidate = null }) { Text("Keep") } })
+    }
+    if (clearConfirmation) {
+        AlertDialog(onDismissRequest = { clearConfirmation = false }, title = { Text("Clear finished downloads?") },
+            text = { Text("Remove finished downloads and their files? Active and failed downloads will remain.") },
+            confirmButton = { TextButton(onClick = {
+                clearConfirmation = false
+                val finished = downloads.filter { it.status == DownloadStatus.DONE }
+                scope.launch { removeItems(finished, true) }
+            }) { Text("Clear finished") } },
+            dismissButton = { TextButton(onClick = { clearConfirmation = false }) { Text("Keep") } })
     }
 
     cancelCandidate?.let { item ->
@@ -242,6 +303,8 @@ private fun DownloadRow(
     item: DownloadItem,
     onPlay: () -> Unit,
     onCancel: (() -> Unit)?,
+    onRetry: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
@@ -312,6 +375,8 @@ private fun DownloadRow(
             if (onCancel != null) {
                 TextButton(onClick = onCancel) { Text("Cancel") }
             }
+            if (onRetry != null) TextButton(onClick = onRetry) { Text("Retry") }
+            if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove") }
         }
     }
 }

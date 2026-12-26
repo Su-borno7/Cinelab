@@ -191,6 +191,10 @@ object DownloadQueueManager {
         DeletionReservation(active, if (queued) remove(id) else false)
     }
 
+    internal fun markCanceledForDeletion(id: Int) {
+        setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
+    }
+
     internal fun releaseDeletion(id: Int) {
         synchronized(queueTransitionLock) { deleting.remove(id) }
         forceRefreshQueue()

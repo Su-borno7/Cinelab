@@ -24,6 +24,7 @@ internal object DownloadDeletionCoordinator {
         val reservation = DownloadQueueManager.reserveDeletion(app, id, finishedOnly)
             ?: return@withContext Result.BUSY_OR_NOT_FINISHED
         try {
+            if (reservation.wasQueued) DownloadQueueManager.markCanceledForDeletion(id)
             reservation.instance?.cancelDownload()
             val stopped = awaitDownloadQuiescence(30_000) {
                 reservation.instance?.awaitSettled()

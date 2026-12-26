@@ -201,4 +201,53 @@ class ContinueWatchingTest {
         }
     }
 
+    @Test fun `coordinated finished deletion preserves watch history bookmark and list`() = runTest {
+        val provider = "Test"
+        val url = "https://example.test/coordinator-isolation"
+        val id = getLoadResponseIdFromUrl(url, provider)
+        val base = java.io.File(context.cacheDir, "coordinator-${System.nanoTime()}")
+        val folder = java.io.File(base, "Movies").apply { mkdirs() }
+        val file = java.io.File(folder, "movie.mp4").apply { writeBytes(ByteArray(16) { 9 }) }
+        val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+        val info = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadedFileInfo(
+            totalBytes = file.length(), relativePath = "Movies", displayName = file.name, basePath = base.absolutePath,
+        )
+        val header = DownloadHeaderCached(provider, url, TvType.Movie, "Movie", null, 1L, id)
+        val episode = com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadEpisodeCached(
+            name = "Movie", poster = null, episode = 0, season = null, parentId = id,
+            description = null, cacheTime = 1L, id = id,
+        )
+        val episodeFolder = DataStore.getFolderName(com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE, id.toString())
+        CloudStreamApp.setKey(DOWNLOAD_HEADER_CACHE, id.toString(), header)
+        CloudStreamApp.setKey(episodeFolder, id.toString(), episode)
+        CloudStreamApp.setKey(manager.KEY_DOWNLOAD_INFO, id.toString(), info)
+        CinelabBridge.saveWatchProgress(url, provider, "Movie", null, "Movie", 12000L, 60000L)
+        assertTrue(CinelabBridge.addToLibrary(url, provider, "Movie", null, "Movie") is CinelabBridge.LibraryResult.Added)
+        val store = com.cinelab.ui.collections.CollectionStore(context)
+        val list = store.create("Preserved list")
+        val title = com.cinelab.ui.collections.CollectionTitle(provider, url)
+        store.setMembership(list.id, title, true)
+        val coordinator = com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator
+        try {
+            // Clear-finished must not remove unconfirmed or partial files.
+            assertEquals(coordinator.Result.BUSY_OR_NOT_FINISHED, coordinator.remove(context, id, finishedOnly = true))
+            assertTrue(file.exists())
+            val found = manager.getDownloadFileInfo(context, id)
+            assertTrue(found != null)
+            com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.record(context, id, found)
+            assertEquals(coordinator.Result.REMOVED, coordinator.remove(context, id, finishedOnly = true))
+            assertTrue(!file.exists())
+            assertEquals(Pair(12000L, 60000L), CinelabBridge.getWatchProgress(url, provider))
+            assertEquals(listOf("Movie"), CinelabBridge.loadContinueWatching(context).map { it.title })
+            assertTrue(CinelabBridge.isInLibrary(url, provider))
+            assertEquals(listOf(list.copy(titles = setOf(title))), store.all())
+            assertEquals(header, with(DataStore) { context.getKey<DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE, id.toString()) })
+            assertTrue(CinelabBridge.loadDownloads(context).isEmpty())
+        } finally {
+            com.lagradost.cloudstream3.utils.downloader.DownloadRemovalStore.unhide(context, id)
+            com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.clear(context, id)
+            base.deleteRecursively()
+        }
+    }
+
 }
