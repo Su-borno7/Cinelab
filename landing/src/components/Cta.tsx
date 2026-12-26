@@ -134,7 +134,7 @@ export default function Cta() {
     <section id="download" className="relative overflow-x-hidden scroll-mt-28 py-20 sm:py-28" aria-label="Download Cinelab">
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Reveal variant="zoom">
-          <div className="grain relative overflow-hidden rounded-[2.5rem] border border-white/10 bg-gradient-to-b from-[#E50914]/25 via-ink-900 to-ink-950 px-6 py-14 sm:px-10 sm:py-16 lg:px-16">
+          <div className="grain relative overflow-hidden rounded-[2.5rem] border border-line bg-ink-900 px-6 py-14 sm:px-10 sm:py-16 lg:px-16">
             {/* ambience */}
             <div className="pointer-events-none absolute inset-0" aria-hidden="true">
               <div className="animate-glow absolute -top-32 left-1/4 h-72 w-96 rounded-full glow-soft" />
@@ -148,27 +148,27 @@ export default function Cta() {
                 alt="The Cinelab logo — a flat red ring-segment C beside the CINELAB wordmark, the same artwork used in the Android app"
                 width={1280}
                 height={360}
-                className="w-full max-w-md shrink-0 rounded-2xl border border-white/10 bg-ink-950 shadow-[0_18px_50px_-18px_rgba(229,9,20,0.5)] ring-1 ring-black/40 sm:max-w-[29rem] lg:max-w-[32rem]"
+                className="w-full max-w-md shrink-0 rounded-2xl border border-line bg-ink-950 shadow-[0_18px_50px_-18px_rgba(229,9,20,0.5)] ring-1 ring-black/40 sm:max-w-[29rem] lg:max-w-[32rem]"
               />
               <div className="min-w-0">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[#E50914]/40 bg-[#E50914]/15 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-[#ff6b6b]">
-                  <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                <span className="tc inline-flex items-center gap-2 rounded-sm border border-accent-500/40 bg-accent-500/10 px-3 py-1 text-[10px] font-medium uppercase text-accent-400">
+                  <Star className="h-3 w-3 fill-lamp-400 text-lamp-400" />
                   Cinelab at a glance
                 </span>
-                <h2 className="mt-4 font-display text-4xl font-bold leading-[1.05] tracking-tight text-white sm:text-5xl">
+                <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.02] tracking-tight text-paper sm:text-5xl">
                   Your cinema is{" "}
-                  <span className="font-accent font-normal italic text-gradient">waiting.</span>
+                  <span className="font-light italic text-lamp-400">waiting.</span>
                 </h2>
-                <p className="mt-4 max-w-xl text-base leading-relaxed text-zinc-300">
+                <p className="mt-4 max-w-xl text-base leading-relaxed text-paper/90">
                   Zero setup, no account, no subscription — movies, series and anime streamed from community extensions, in one app.
                 </p>
                 <ul className="mt-5 flex flex-wrap justify-center gap-2 sm:justify-start">
                   {glancePoints.map((point) => (
                     <li
                       key={point.label}
-                      className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-zinc-200"
+                      className="glass inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-paper/90"
                     >
-                      <point.icon className="h-3.5 w-3.5 text-[#ff6b6b]" aria-hidden="true" />
+                      <point.icon className="h-3.5 w-3.5 text-accent-400" aria-hidden="true" />
                       {point.label}
                     </li>
                   ))}
@@ -181,14 +181,14 @@ export default function Cta() {
               {steps.map((step) => (
                 <li
                   key={step.title}
-                  className="glass flex items-start gap-3 rounded-2xl border border-white/5 p-4"
+                  className="glass flex items-start gap-3 rounded-2xl border border-line/70 p-4"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#E50914]/20 ring-1 ring-[#E50914]/40">
-                    <step.icon className="h-4.5 w-4.5 text-[#ff6b6b]" aria-hidden="true" />
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-lamp-400/30 bg-lamp-400/10">
+                    <step.icon className="h-4.5 w-4.5 text-accent-400" aria-hidden="true" />
                   </span>
                   <span>
-                    <span className="block text-sm font-bold text-white">{step.title}</span>
-                    <span className="mt-1 block text-xs leading-relaxed text-zinc-400">{step.desc}</span>
+                    <span className="block text-sm font-semibold text-paper">{step.title}</span>
+                    <span className="mt-1 block text-xs leading-relaxed text-muted">{step.desc}</span>
                   </span>
                 </li>
               ))}
@@ -199,16 +199,16 @@ export default function Cta() {
                 const { href, detail } = metaFor(p);
                 return (
                 <Reveal key={p.name} delay={i * 120}>
-                  <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-white/10 bg-ink-950/90 p-6">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#ff6b6b]">
+                  <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-line bg-ink-950/90 p-6">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-accent-400">
                       {p.badge}
                     </span>
-                    <span className="mt-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30">
+                    <span className="mt-4 flex h-12 w-12 items-center justify-center rounded-xl bg-accent-500">
                       <p.icon className="h-6 w-6 text-white" />
                     </span>
-                    <h3 className="mt-4 font-display text-xl font-bold text-white">{p.name}</h3>
-                    <p className="mt-2 flex-1 text-sm leading-relaxed text-zinc-400">{p.desc}</p>
-                    <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                    <h3 className="mt-4 font-display text-xl font-semibold text-paper">{p.name}</h3>
+                    <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">{p.desc}</p>
+                    <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-muted">
                       <MonitorDown className="h-3.5 w-3.5" /> {detail} · Free
                     </p>
                     <a
@@ -217,8 +217,8 @@ export default function Cta() {
                       rel="noreferrer"
                       className={
                         p.primary
-                          ? "btn-sheen mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-[#E50914]/30 transition-all duration-300 hover:scale-[1.02] hover:shadow-[#E50914]/50 active:scale-[0.98]"
-                          : "glass mt-4 inline-flex items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-white/10 active:scale-[0.98]"
+                          ? "mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-accent-500 px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-accent-400 active:scale-[0.98]"
+                          : "mt-4 inline-flex items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-paper transition-all duration-300 hover:border-lamp-400/45 hover:text-lamp-400 active:scale-[0.98]"
                       }
                     >
                       <Download className="h-4 w-4" /> {p.cta}
@@ -230,9 +230,9 @@ export default function Cta() {
             </div>
 
             <Reveal delay={200}>
-              <p className="relative mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center text-xs text-zinc-400">
+              <p className="relative mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center text-xs text-muted">
                 <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-emerald-400" /> Signed, open-source builds
+                  <ShieldCheck className="h-4 w-4 text-lamp-400" /> Signed, open-source builds
                 </span>
                 <span>Android TV-ready</span>
                 <span>Always the latest version from GitHub Releases</span>

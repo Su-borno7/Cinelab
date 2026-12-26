@@ -18,25 +18,25 @@ const ecosystem = [
   { icon: Monitor, label: "Windows & Linux" },
   { icon: Languages, label: "Bangla · English · Hindi hubs" },
   { icon: ShieldCheck, label: "Privacy-first, zero telemetry" },
-  { icon: Heart, label: "Community built & loved" },
-  { icon: Star, label: "Open source — star us on GitHub" },
+  { icon: Heart, label: "Community built" },
+  { icon: Star, label: "Star us on GitHub" },
 ];
 
 function PosterCard({ img, title, rating }: { img: string; title: string; rating: number }) {
   return (
-    <article className="group relative w-36 shrink-0 overflow-hidden rounded-2xl border border-white/8 sm:w-44">
+    <article className="group relative w-36 shrink-0 overflow-hidden rounded-xl border border-line sm:w-44">
       <img
         src={img}
         alt={`${title} poster art`}
         className="aspect-[2/3] w-full object-cover transition-transform duration-700 group-hover:scale-110"
         loading="lazy"
       />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-80 transition-opacity duration-500 group-hover:opacity-100" />
-      <span className="glass absolute right-2 top-2 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold text-white">
-        <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent opacity-80 transition-opacity duration-500 group-hover:opacity-100" />
+      <span className="tc absolute right-2 top-2 flex items-center gap-1 rounded-sm border border-white/15 bg-black/65 px-1.5 py-0.5 text-[9px] font-semibold text-paper">
+        <Star className="h-2.5 w-2.5 fill-lamp-400 text-lamp-400" />
         {rating.toFixed(1)}
       </span>
-      <p className="absolute inset-x-2.5 bottom-2 truncate font-display text-[13px] font-semibold text-white">
+      <p className="absolute inset-x-2.5 bottom-2 truncate font-display text-[13px] font-semibold text-paper">
         {title}
       </p>
     </article>
@@ -51,8 +51,10 @@ export default function SocialProof() {
     <section className="relative overflow-x-hidden py-16 sm:py-20" aria-label="Social proof">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Reveal>
-          <p className="text-center text-xs font-semibold uppercase tracking-[0.28em] text-zinc-500">
-            Powered by an open ecosystem — loved on every screen
+          <p className="flex items-center justify-center gap-3">
+            <span className="h-px w-8 bg-line" aria-hidden="true" />
+            <span className="tc text-[11px] text-muted">powered by an open ecosystem</span>
+            <span className="h-px w-8 bg-line" aria-hidden="true" />
           </p>
         </Reveal>
       </div>
@@ -64,9 +66,9 @@ export default function SocialProof() {
             {[...ecosystem, ...ecosystem].map((item, i) => (
               <span
                 key={`${item.label}-${i}`}
-                className="glass flex shrink-0 items-center gap-2.5 rounded-full px-5 py-3 text-sm font-medium text-zinc-200"
+                className="flex shrink-0 items-center gap-2.5 rounded-full border border-line bg-ink-800 px-5 py-3 text-sm font-medium text-paper/90"
               >
-                <item.icon className="h-4 w-4 text-[#ff6b6b]" />
+                <item.icon className="h-4 w-4 text-lamp-400" strokeWidth={1.8} />
                 {item.label}
               </span>
             ))}
@@ -77,18 +79,15 @@ export default function SocialProof() {
       {/* poster rail */}
       <div className="mt-16 sm:mt-20">
         <Reveal className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">
-                Trending on Cinelab
-              </p>
-              <h2 className="mt-3 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-                Fresh off the <span className="font-accent font-normal italic text-gradient">marquee</span>
+              <h2 className="mt-3 font-display text-3xl font-semibold leading-[1.08] tracking-tight text-paper sm:text-4xl">
+                Fresh off the <span className="font-light italic text-lamp-400">contact sheet</span>
               </h2>
             </div>
-            <p className="max-w-sm text-sm leading-relaxed text-zinc-500">
-              Official posters, shown for identification only — what's inside
-              Cinelab depends on the community sources you choose to add.
+            <p className="max-w-sm text-sm leading-relaxed text-muted">
+              Official posters, shown for identification only — what you'll find inside Cinelab
+              depends on the community sources you choose to add.
             </p>
           </div>
         </Reveal>

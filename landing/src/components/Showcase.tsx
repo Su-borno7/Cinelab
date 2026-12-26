@@ -18,7 +18,7 @@ type TabId = (typeof tabs)[number]["id"];
 function PosterCard({ poster, index }: { poster: Poster; index: number }) {
   return (
     <article
-      className="pop-in group relative overflow-hidden rounded-3xl border border-white/8 bg-ink-800 focus-within:border-[#E50914]/50"
+      className="pop-in group relative overflow-hidden rounded-2xl border border-line bg-ink-800 focus-within:border-lamp-400/50"
       style={{ animationDelay: `${index * 70}ms` }}
     >
       <img
@@ -29,20 +29,20 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
       />
       <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/15 to-transparent opacity-90 transition-opacity duration-500 group-hover:opacity-100" />
 
-      <span className="glass absolute left-3 top-3 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+      <span className="tc absolute left-3 top-3 rounded-sm border border-white/15 bg-black/65 px-2 py-0.5 text-[9px] font-semibold uppercase text-paper">
         {poster.quality}
       </span>
-      <span className="glass absolute right-3 top-3 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold text-white">
-        <Star className="h-2.5 w-2.5 fill-amber-400 text-amber-400" />
+      <span className="tc absolute right-3 top-3 flex items-center gap-1 rounded-sm border border-white/15 bg-black/65 px-2 py-0.5 text-[9px] font-semibold text-paper">
+        <Star className="h-2.5 w-2.5 fill-lamp-400 text-lamp-400" />
         {poster.rating.toFixed(1)}
       </span>
 
       <div className="absolute inset-x-0 bottom-0 p-4">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#ff6b6b]">
+        <p className="tc text-[9px] font-medium uppercase text-lamp-400">
           {poster.categoryLabel}
         </p>
-        <h3 className="mt-1 font-display text-lg font-bold leading-tight text-white">{poster.title}</h3>
-        <div className="mt-1.5 flex items-center justify-between text-xs text-zinc-400">
+        <h3 className="mt-1 font-display text-lg font-semibold leading-tight text-paper">{poster.title}</h3>
+        <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
           <span>
             {poster.year} · {poster.genre}
           </span>
@@ -69,10 +69,9 @@ export default function Showcase() {
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="Product showcase"
           title={
             <>
-              One library, <span className="font-accent font-normal italic text-gradient">every mood</span>
+              One library, <span className="font-light italic text-lamp-400">every mood</span>
             </>
           }
           sub="Blockbusters, binge-worthy sagas, beloved anime and family favourites — beautifully organised the moment you add your sources."
@@ -97,12 +96,12 @@ export default function Showcase() {
                   className={cn(
                     "rounded-full px-5 py-2.5 text-sm font-semibold transition-all duration-300 active:scale-95",
                     isActive
-                      ? "bg-gradient-to-r from-[#E50914] via-[#E50914] to-[#E50914] text-white shadow-lg shadow-[#E50914]/30"
-                      : "glass text-zinc-300 hover:bg-white/10 hover:text-white",
+                      ? "bg-accent-500 text-white"
+                      : "border border-line bg-ink-800 text-muted hover:border-lamp-400/40 hover:text-paper",
                   )}
                 >
                   {tab.label}
-                  <span className={cn("ml-2 text-xs", isActive ? "text-white/75" : "text-zinc-500")}>
+                  <span className={cn("ml-2 text-xs", isActive ? "text-white/75" : "text-muted/80")}>
                     {count}
                   </span>
                 </button>
@@ -119,22 +118,22 @@ export default function Showcase() {
           {/* CTA tile */}
           <a
             href="#download"
-            className="pop-in group relative flex aspect-[2/3] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl border border-dashed border-[#E50914]/30 bg-gradient-to-b from-[#E50914]/10 to-transparent p-6 text-center transition-colors duration-300 hover:border-[#E50914]/60 hover:bg-[#E50914]/15"
+            className="pop-in group relative flex aspect-[2/3] flex-col items-center justify-center gap-3 overflow-hidden rounded-3xl border border-dashed border-accent-500/35 bg-accent-500/[0.06] p-6 text-center transition-colors duration-300 hover:border-accent-500/70 hover:bg-accent-500/10"
             style={{ animationDelay: `${filtered.length * 70}ms` }}
           >
-            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/40 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-500 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
               <Plus className="h-7 w-7 text-white" />
             </span>
-            <p className="font-display text-lg font-bold text-white">Endless more titles</p>
-            <p className="text-sm leading-relaxed text-zinc-400">
+            <p className="font-display text-lg font-semibold text-paper">Endless more titles</p>
+            <p className="text-sm leading-relaxed text-muted">
               Every source you add, in one gorgeous library.
             </p>
-            <span className="mt-1 text-sm font-semibold text-[#ff6b6b]">Download Cinelab →</span>
+            <span className="mt-1 text-sm font-semibold text-accent-400">Download Cinelab →</span>
           </a>
         </div>
 
         <Reveal delay={120}>
-          <p className="mx-auto mt-10 max-w-xl text-center text-xs leading-relaxed text-zinc-600">
+          <p className="mx-auto mt-10 max-w-xl text-center text-xs leading-relaxed text-muted/70">
             Posters are official promotional one-sheets © their respective studios and
             distributors, shown for identification only. Availability depends on the community
             extensions you add.

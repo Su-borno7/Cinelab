@@ -21,7 +21,7 @@ function FaqItem({
     <div
       className={cn(
         "overflow-hidden rounded-3xl border transition-colors duration-500",
-        open ? "border-[#E50914]/30 bg-white/[0.04]" : "border-white/8 bg-white/[0.02] hover:bg-white/[0.04]",
+        open ? "border-lamp-400/35 bg-ink-800" : "border-line bg-ink-900/50 hover:bg-ink-800",
       )}
     >
       <button
@@ -31,11 +31,11 @@ function FaqItem({
         aria-controls={`faq-panel-${index}`}
         className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left"
       >
-        <span className="font-display text-base font-semibold text-white sm:text-lg">{q}</span>
+        <span className="font-display text-base font-semibold text-paper sm:text-lg">{q}</span>
         <span
           className={cn(
-            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 transition-all duration-500",
-            open ? "rotate-45 bg-gradient-to-br from-[#E50914] to-[#E50914] text-white" : "text-zinc-300",
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line transition-all duration-500",
+            open ? "rotate-45 border-accent-500/50 bg-accent-500 text-white" : "text-paper/90",
           )}
         >
           <Plus className="h-4 w-4" />
@@ -49,7 +49,7 @@ function FaqItem({
         )}
       >
         <div className="overflow-hidden">
-          <p className="px-6 pb-6 leading-relaxed text-zinc-400">{a}</p>
+          <p className="px-6 pb-6 leading-relaxed text-muted">{a}</p>
         </div>
       </div>
     </div>
@@ -64,17 +64,14 @@ export default function Faq() {
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
           <div>
-            <Reveal>
-              <p className="text-xs font-semibold uppercase tracking-[0.28em] text-[#ff6b6b]/90">Good to know</p>
-            </Reveal>
             <Reveal delay={100}>
-              <h2 className="mt-4 font-display text-3xl font-bold tracking-tight text-white sm:text-[2.6rem] sm:leading-[1.12]">
+              <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-paper sm:text-[2.6rem] sm:leading-[1.12]">
                 Questions,{" "}
-                <span className="font-accent font-normal italic text-gradient">answered honestly</span>
+                <span className="font-light italic text-lamp-400">answered honestly</span>
               </h2>
             </Reveal>
             <Reveal delay={200}>
-              <p className="mt-4 max-w-md leading-relaxed text-zinc-400 sm:text-lg">
+              <p className="mt-4 max-w-md leading-relaxed text-muted sm:text-lg">
                 “Free” deserves a few questions. Here are the ones everyone asks before their
                 first movie night.
               </p>
@@ -84,18 +81,18 @@ export default function Faq() {
                 href="https://github.com/Su-borno7/Cinelab"
                 target="_blank"
                 rel="noreferrer"
-                className="card-glow group mt-8 flex items-center gap-4 rounded-3xl border border-white/8 bg-white/[0.03] p-5"
+                className="card-glow group mt-8 flex items-center gap-4 rounded-3xl border border-line bg-white/[0.03] p-5"
               >
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#E50914] to-[#E50914] shadow-lg shadow-[#E50914]/30">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-accent-500">
                   <MessageCircle className="h-5 w-5 text-white" />
                 </span>
                 <span className="flex-1">
                   <span className="block font-display text-sm font-semibold text-white">Still curious?</span>
-                  <span className="block text-sm text-zinc-400">
+                  <span className="block text-sm text-muted">
                     Ask the community on GitHub.
                   </span>
                 </span>
-                <ArrowUpRight className="h-5 w-5 shrink-0 text-zinc-400 transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-white" />
+                <ArrowUpRight className="h-5 w-5 shrink-0 text-muted transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-lamp-400" />
               </a>
             </Reveal>
           </div>

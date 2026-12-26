@@ -8,7 +8,7 @@ function Stars() {
   return (
     <span className="flex items-center gap-0.5" role="img" aria-label="5 out of 5 stars">
       {Array.from({ length: 5 }).map((_, i) => (
-        <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
+        <Star key={i} className="h-4 w-4 fill-lamp-400 text-lamp-400" />
       ))}
     </span>
   );
@@ -23,31 +23,30 @@ export default function Testimonials() {
       />
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeading
-          eyebrow="Illustrative reviews"
           title={
             <>
               Viewers of every age,{" "}
-              <span className="font-accent font-normal italic text-gradient">one verdict</span>
+              <span className="font-light italic text-lamp-400">one verdict</span>
             </>
           }
           sub="Six illustrative stories from the viewers Cinelab is built for — we don't invent voices of real Cinelab users."
         />
 
-        <div className="mt-14 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-14 columns-1 gap-5 md:columns-2 lg:columns-3">
           {testimonials.map((t, i) => (
-            <Reveal key={t.name} delay={(i % 3) * 110}>
-              <figure className="card-glow flex h-full flex-col rounded-[1.75rem] border border-white/8 bg-white/[0.03] p-7">
+            <Reveal key={t.name} delay={(i % 3) * 110} className="break-inside-avoid">
+              <figure className="card-glow mb-5 flex break-inside-avoid flex-col rounded-2xl border border-line bg-ink-800 p-7">
                 <div className="flex items-center justify-between">
                   <Stars />
-                  <Quote className="h-5 w-5 text-[#ff6b6b]/40" aria-hidden="true" />
+                  <Quote className="h-5 w-5 text-lamp-400/40" aria-hidden="true" />
                 </div>
-                <blockquote className="mt-4 flex-1 leading-relaxed text-zinc-300">
+                <blockquote className="mt-4 flex-1 leading-relaxed text-paper/90">
                   “{t.quote}”
                 </blockquote>
-                <figcaption className="mt-6 flex items-center gap-3 border-t border-white/5 pt-5">
+                <figcaption className="mt-6 flex items-center gap-3 border-t border-line/70 pt-5">
                   <span
                     className={cn(
-                      "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-bold text-white",
+                      "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-sm font-semibold text-white",
                       t.hue,
                     )}
                     aria-hidden="true"
@@ -55,15 +54,15 @@ export default function Testimonials() {
                     {t.initials}
                   </span>
                   <span>
-                    <span className="block font-display text-sm font-semibold text-white">{t.name}</span>
-                    <span className="block text-xs text-zinc-500">{t.role}</span>
+                    <span className="block font-display text-sm font-semibold text-paper">{t.name}</span>
+                    <span className="block text-xs text-muted">{t.role}</span>
                   </span>
                 </figcaption>
               </figure>
             </Reveal>
           ))}
         </div>
-        <p className="mx-auto mt-8 max-w-md text-center text-xs leading-relaxed text-zinc-600">
+        <p className="mx-auto mt-8 max-w-md text-center text-xs leading-relaxed text-muted/70">
           Illustrative placeholders, not quotes from real users — Cinelab is a new project,
           and real reviews will replace these as the community grows.
         </p>

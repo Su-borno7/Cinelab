@@ -57,7 +57,7 @@ export const testimonials = [
     name: "Sarah Mitchell",
     role: "Film lover, 62 · Chicago",
     initials: "SM",
-    hue: "from-[#E50914] to-[#E50914]",
+    hue: "from-accent-500 to-accent-500",
   },
   {
     quote:
@@ -65,7 +65,7 @@ export const testimonials = [
     name: "Arif Rahman",
     role: "Viewer · Dhaka",
     initials: "AR",
-    hue: "from-[#E50914] to-[#E50914]",
+    hue: "from-accent-500 to-accent-500",
   },
   {
     quote:
@@ -73,7 +73,7 @@ export const testimonials = [
     name: "Kenji Watanabe",
     role: "Anime fan, 19 · Osaka",
     initials: "KW",
-    hue: "from-[#E50914] to-[#E50914]",
+    hue: "from-accent-500 to-accent-500",
   },
   {
     quote:
@@ -81,7 +81,7 @@ export const testimonials = [
     name: "Priya Sharma",
     role: "Mom of three · Mumbai",
     initials: "PS",
-    hue: "from-amber-500 to-[#E50914]",
+    hue: "from-lamp-400 to-lamp-600",
   },
   {
     quote:
@@ -89,7 +89,7 @@ export const testimonials = [
     name: "Jonas Weber",
     role: "Software engineer · Berlin",
     initials: "JW",
-    hue: "from-emerald-500 to-[#E50914]",
+    hue: "from-emerald-700 to-emerald-500",
   },
   {
     quote:
@@ -97,7 +97,7 @@ export const testimonials = [
     name: "Lucía Fernández",
     role: "Student, 24 · Madrid",
     initials: "LF",
-    hue: "from-[#E50914] to-[#E50914]",
+    hue: "from-accent-500 to-accent-500",
   },
 ];
 
