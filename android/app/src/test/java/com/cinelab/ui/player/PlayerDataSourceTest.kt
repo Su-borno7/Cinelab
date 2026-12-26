@@ -1,6 +1,8 @@
 package com.cinelab.ui.player
 
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import com.lagradost.cloudstream3.StubApplication
 import org.junit.Assert.assertArrayEquals
@@ -10,6 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+@OptIn(UnstableApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = StubApplication::class)
 class PlayerDataSourceTest {
