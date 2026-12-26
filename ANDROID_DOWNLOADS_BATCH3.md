@@ -1,6 +1,6 @@
 # Batch 3: Android downloads — investigation and implementation status
 
-**Not yet a working downloads manager.** The source eligibility check added in this batch is groundwork and is not connected to Detail, Player, or the queue. The current Downloads screen remains read-only. No supported-format message is displayed to the user yet. Do not interpret a passing source-policy test as a successful download or offline playback.
+**Not yet a complete downloads manager.** Detail has a source/quality picker that submits direct MP4 candidates to the existing queue. HLS, DASH, protected sources and separate-audio sources are disabled with an explanation. Downloads is a snapshot with an offline button for confirmed files, not a live manager. Unit and emulator tests are not real-provider or phone verification.
 
 ## Existing Android backend (code review, not device-tested)
 
@@ -31,10 +31,22 @@ are rejected. A partial result is no longer a successful download. Confirmed
 local `file://` and `content://` records can be opened from Downloads in the
 existing player without calling a provider or changing Continue Watching.
 
-These changes do **not** complete Batch 3: Detail has no download/source picker,
-and Downloads is still a snapshot rather than a live manager. Records written
+These changes do **not** complete Batch 3: Downloads is still a snapshot rather
+than a live manager; cancel, retry, remove and clear-finished remain unwired. Records written
 before completion markers existed are deliberately not assumed complete and
 therefore cannot yet be launched from the new offline button. Direct transfers
 without a known length cannot be verified and are treated as failed; HLS is not
 confirmed for this offline route. The new eligibility tests use simulated data;
 there has been no phone or real-provider download verification.
+
+## Detail picker
+
+Detail reloads provider metadata to construct movie or episode targets using the
+same IDs as the existing result screen, and retains original extractor objects
+(including headers and referer) until enqueue. Only direct HTTP(S) `.mp4` URL
+candidates are selectable; the URL extension does not prove the actual media
+container. HLS remains disabled because the legacy HLS downloader has not been
+validated for recovery, container correctness or offline playback. External
+subtitle tracks are not downloaded through this picker; embedded tracks remain
+part of the media. A successful enqueue reports acceptance, not a completed
+download. The service-start failure message preserves the queued item for retry.
