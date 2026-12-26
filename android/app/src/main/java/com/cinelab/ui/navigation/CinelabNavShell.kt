@@ -135,7 +135,8 @@ fun CinelabNavShell(
 
     // Determine if we should show the top bar (hide on detail and player screens)
     val showTopBar = currentDestination?.route != CinelabDestination.Detail.route &&
-                     currentDestination?.route != CinelabDestination.Player.route
+                     currentDestination?.route != CinelabDestination.Player.route &&
+                     currentDestination?.route != CinelabDestination.OfflinePlayer.route
 
     // Shared snackbar host — any screen can show messages through LocalSnackbarHost
     val snackbarHostState = remember { SnackbarHostState() }
@@ -179,7 +180,7 @@ fun CinelabNavShell(
             modifier = Modifier
                 .padding(paddingValues)
                 .consumeWindowInsets(paddingValues)
-                .then(if (currentDestination?.route == CinelabDestination.Player.route) Modifier else Modifier.imePadding()),
+                .then(if (currentDestination?.route == CinelabDestination.Player.route || currentDestination?.route == CinelabDestination.OfflinePlayer.route) Modifier else Modifier.imePadding()),
         ) {
             composable(CinelabDestination.Home.route) { HomeScreen(navController) }
             composable(CinelabDestination.Explore.route) { ExploreScreen(navController) }
@@ -196,6 +197,24 @@ fun CinelabNavShell(
                     providerName = try { CinelabDestination.Detail.decodeName(nameArg) } catch (_: Exception) { nameArg },
                     providerUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
                 )
+            }
+            composable(CinelabDestination.OfflinePlayer.route) { backStack ->
+                val id = backStack.arguments?.getString("episodeId")?.toIntOrNull()
+                val encodedTitle = backStack.arguments?.getString("title") ?: "~"
+                val title = try { CinelabDestination.Player.decodeTitle(encodedTitle) } catch (_: Exception) { "Download" }
+                val extractor = remember(id, context) {
+                    com.cinelab.ui.player.PlayerLinkExtractor { _, _, _ ->
+                        val info = id?.let { com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.getDownloadFileInfo(context, it) }
+                        val uri = id?.let { com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.playableUri(context, it, info) }
+                        if (uri == null) null
+                        else listOf(com.cinelab.ui.bridge.CinelabBridge.ExtractedLink(
+                            url = uri.toString(), name = "Offline", referer = "", quality = 0,
+                            headers = emptyMap(), type = "VIDEO"
+                        ))
+                    }
+                }
+                DesktopPlayerScreen(providerName = "", providerUrl = "", title = title,
+                    linkExtractor = extractor, rememberProgress = false, onBack = { navController.popBackStack() })
             }
             composable(CinelabDestination.Player.route, arguments = listOf(
                 androidx.navigation.navArgument("parentUrl") { defaultValue = "~" }

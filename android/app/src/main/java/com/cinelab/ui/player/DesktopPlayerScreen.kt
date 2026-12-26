@@ -114,6 +114,7 @@ fun DesktopPlayerScreen(
     parentUrl: String = "",
     onNextEpisode: (String, String) -> Unit = { _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
+    rememberProgress: Boolean = true,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -632,7 +633,7 @@ fun DesktopPlayerScreen(
             exoPlayer.playWhenReady = true
 
             // Restore saved watch position (continue watching)
-            val savedProgress = if (CinelabBridge.getPref(context, "remember_pos", true))
+            val savedProgress = if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true))
                 CinelabBridge.getWatchProgress(providerUrl, providerName) else null
             if (savedProgress != null) {
                 val (savedPos, savedDur) = savedProgress
@@ -663,7 +664,7 @@ fun DesktopPlayerScreen(
 
             // Save continue watching progress every 10 seconds (not more often to avoid I/O pressure)
             val now = SystemClock.elapsedRealtime()
-            if (CinelabBridge.getPref(context, "remember_pos", true) && duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+            if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && duration > 30_000L && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
                 lastSaveTimeMs = now
                 // Capture values before entering IO dispatcher
                 val savePos = currentPosition
@@ -831,7 +832,7 @@ fun DesktopPlayerScreen(
             try {
                 val finalPos = exoPlayer.currentPosition
                 val finalDur = exoPlayer.duration.coerceAtLeast(0)
-                if (CinelabBridge.getPref(context, "remember_pos", true) && finalDur > 30_000L && finalPos > 0L) {
+                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && finalDur > 30_000L && finalPos > 0L) {
                     CinelabBridge.saveWatchProgress(
                         providerUrl = providerUrl,
                         providerName = providerName,

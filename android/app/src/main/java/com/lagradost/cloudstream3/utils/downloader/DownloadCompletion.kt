@@ -13,12 +13,19 @@ internal object DownloadCompletion {
 
     fun isComplete(context: Context, id: Int, info: DownloadedFileInfoResult?): Boolean {
         if (info == null) return false
-        val recorded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(id.toString(), -1L)
-        return matches(recorded, info.fileLength, info.totalBytes)
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val recorded = prefs.getLong(id.toString(), -1L)
+        val recordedUri = prefs.getString("$id:uri", null)
+        return recordedUri == info.path.toString() && matches(recorded, info.fileLength, info.totalBytes)
+    }
+
+    fun playableUri(context: Context, id: Int, info: DownloadedFileInfoResult?): android.net.Uri? {
+        if (!isComplete(context, id, info)) return null
+        return info?.path?.takeIf { it.scheme == "file" || it.scheme == "content" }
     }
 
     fun clear(context: Context, id: Int) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(id.toString()).apply()
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(id.toString()).remove("$id:uri").apply()
     }
 
     /** Only call after the downloader reports success and has closed the output. */
@@ -26,7 +33,7 @@ internal object DownloadCompletion {
         clear(context, id)
         if (info != null && info.fileLength > 0 && info.fileLength == info.totalBytes) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .putLong(id.toString(), info.fileLength).apply()
+                .putLong(id.toString(), info.fileLength).putString("$id:uri", info.path.toString()).apply()
         }
     }
 }

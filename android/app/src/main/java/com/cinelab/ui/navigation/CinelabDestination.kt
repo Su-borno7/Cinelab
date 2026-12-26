@@ -145,6 +145,17 @@ sealed class CinelabDestination(
             String(Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP), Charsets.UTF_8).toBoolean()
     }
 
+    data object OfflinePlayer : CinelabDestination(
+        route = "offlineplayer/{episodeId}/{title}", label = "Offline player",
+        filledIcon = CinelabIcons.Home, outlinedIcon = CinelabIcons.HomeOutlined,
+        showInBottomNav = false,
+    ) {
+        fun createRoute(episodeId: Int, title: String): String {
+            val encoded = Base64.encodeToString(title.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            return "offlineplayer/$episodeId/${encoded.ifEmpty { "~" }}"
+        }
+    }
+
     companion object {
         val bottomNavItems = listOf(Home, Search, Library, Downloads)
         val allTopLevel = listOf(Home, Explore, Search, Library, Downloads, Extensions, Settings)

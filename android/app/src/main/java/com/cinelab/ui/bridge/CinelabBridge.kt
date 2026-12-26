@@ -955,9 +955,12 @@ object CinelabBridge {
                     listOf(DownloadInfo(header.id.toString(), header.name, header.apiName, header.poster,
                         header.type.name.lowercase().replaceFirstChar { it.uppercase() }, "Unknown"))
                 } else children.map { episode ->
-                    val status = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.downloadStatus[episode.id]
-                    val statusLabel = when (status?.name) {
-                        "IsDone" -> "Done"
+                    val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+                    val info = manager.getDownloadFileInfo(context, episode.id)
+                    val complete = com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.playableUri(context, episode.id, info) != null
+                    val status = manager.downloadStatus[episode.id]
+                    val statusLabel = if (complete) "Done" else when (status?.name) {
+                        "IsDone" -> "Unknown"
                         "IsPending" -> "Queued"
                         "IsDownloading" -> "Downloading"
                         "IsPaused" -> "Paused"
@@ -972,6 +975,7 @@ object CinelabBridge {
                         posterUrl = episode.poster ?: header.poster,
                         typeLabel = header.type.name.lowercase().replaceFirstChar { it.uppercase() },
                         statusText = statusLabel,
+                        isVerifiedComplete = complete,
                     )
                 }
             }
@@ -1586,4 +1590,5 @@ data class DownloadInfo(
     val posterUrl: String?,
     val typeLabel: String?,
     val statusText: String,
+    val isVerifiedComplete: Boolean = false,
 )

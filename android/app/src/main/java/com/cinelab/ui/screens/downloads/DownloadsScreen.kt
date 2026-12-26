@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
+import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
@@ -51,6 +52,7 @@ fun DownloadsScreen(navController: NavHostController) {
                     id = info.id,
                     name = info.name,
                     sizeText = info.apiName,
+                    isVerifiedComplete = info.isVerifiedComplete,
                     status = when (info.statusText.lowercase()) {
                         "done", "downloaded" -> DownloadStatus.DONE
                         "queued" -> DownloadStatus.QUEUED
@@ -108,7 +110,11 @@ fun DownloadsScreen(navController: NavHostController) {
 
         // Download items
         if (downloads.isNotEmpty()) {
-            items(downloads, key = { it.id }) { item -> DownloadRow(item = item) }
+            items(downloads, key = { it.id }) { item ->
+                DownloadRow(item = item, onPlay = {
+                    item.id.toIntOrNull()?.let { navController.navigate(CinelabDestination.OfflinePlayer.createRoute(it, item.name)) }
+                })
+            }
         }
 
         // Empty state
@@ -133,6 +139,7 @@ fun DownloadsScreen(navController: NavHostController) {
 @Composable
 private fun DownloadRow(
     item: DownloadItem,
+    onPlay: () -> Unit,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
@@ -204,7 +211,9 @@ private fun DownloadRow(
                 }
             }
         }
-
+        if (item.isVerifiedComplete) {
+            TextButton(onClick = onPlay) { Text("Play offline") }
+        }
     }
 }
 
@@ -242,6 +251,7 @@ data class DownloadItem(
     val name: String,
     val sizeText: String,
     var status: DownloadStatus,
+    val isVerifiedComplete: Boolean = false,
     var progress: Float = 0f,
 )
 
