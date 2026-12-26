@@ -14,7 +14,7 @@ class QueueRecoveryTest {
     @Test fun `empty recovery preserves queued work`() {
         assertEquals(listOf(7, 8), mergeRecoveredQueue(emptyList(), listOf(7, 8), emptySet()) { it })
     }
-    @Test fun `concurrent duplicate enqueue accepts exactly one`() = kotlinx.coroutines.test.runTest {
+    @Test fun `concurrent duplicate enqueue accepts exactly one`() = kotlinx.coroutines.runBlocking {
         val queue = kotlinx.coroutines.flow.MutableStateFlow(emptyArray<Int>())
         val accepted = kotlinx.coroutines.coroutineScope {
             (0 until 100).map {
