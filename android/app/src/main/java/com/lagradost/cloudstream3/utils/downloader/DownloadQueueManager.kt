@@ -88,8 +88,13 @@ object DownloadQueueManager {
                 }
 
             val newQueue = synchronized(queueTransitionLock) {
+                // Recovery may have read a marker before a concurrent deletion finished.
+                // Revalidate both markers and active instances while holding the transition lock.
+                val validMarkers = getPreResumeIds()
+                val nowActive = activeIds + unsettled.keys + VideoDownloadManager.currentDownloads.value +
+                    downloadInstances.value.map { it.downloadQueueWrapper.id }
                 _queue.updateAndGet { localQueue ->
-                    mergeRecoveredQueue(resumeQueue, localQueue.toList(), activeIds) { it.id }
+                    mergeRecoveredQueue(resumeQueue.filter { it.id in validMarkers }, localQueue.toList(), nowActive) { it.id }
                         .filterNot { it.id in deleting }.toTypedArray()
                 }
             }

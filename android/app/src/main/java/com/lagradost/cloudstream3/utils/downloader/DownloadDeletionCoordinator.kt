@@ -2,6 +2,8 @@ package com.lagradost.cloudstream3.utils.downloader
 
 import android.content.Context
 import com.lagradost.cloudstream3.utils.DOWNLOAD_EPISODE_CACHE
+import com.lagradost.cloudstream3.utils.DOWNLOAD_HEADER_CACHE
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadHeaderCached
 import com.lagradost.cloudstream3.utils.DataStore.getKey
 import com.lagradost.cloudstream3.utils.DataStore.getKeys
 import com.lagradost.cloudstream3.utils.DataStore.removeKey
@@ -39,6 +41,7 @@ internal object DownloadDeletionCoordinator {
             val episodeKeys = app.getKeys(DOWNLOAD_EPISODE_CACHE)
             val episodeRecords = episodeKeys.mapNotNull { key -> app.getKey<DownloadEpisodeCached>(key)?.let { key to it } }
             val parent = episodeRecords.firstOrNull { it.second.id == id }?.second?.parentId ?: retry?.parentId
+                ?: app.getKey<DownloadHeaderCached>(DOWNLOAD_HEADER_CACHE, id.toString())?.id
             episodeRecords.filter { it.second.id == id }.forEach { app.removeKey(it.first) }
             // Never remove download headers: older Continue Watching entries may reference them.
             if (parent != null && episodeRecords.none { it.second.parentId == parent && it.second.id != id }) {
