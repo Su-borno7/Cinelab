@@ -1276,8 +1276,8 @@ object VideoDownloadManager {
                 metadata.type = DownloadType.IsFailed
                 return@withContext metadata.failedStatus(null)
             }
-            verifiedComplete = true
             metadata.type = DownloadType.IsDone
+            verifiedComplete = true
             return@withContext DownloadStatus.Success
         } catch (e: IOException) {
             // some sort of IO error, this usually happens when storage access is revoked
