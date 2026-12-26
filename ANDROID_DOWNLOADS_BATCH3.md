@@ -1,6 +1,6 @@
 # Batch 3: Android downloads — investigation and implementation status
 
-**Not yet a complete downloads manager.** Detail has a source/quality picker that submits direct MP4 candidates to the existing queue. HLS, DASH, protected sources and separate-audio sources are disabled with an explanation. Downloads is a snapshot with an offline button for confirmed files, not a live manager. Unit and emulator tests are not real-provider or phone verification.
+**Device verification remains outstanding.** Detail submits direct MP4 candidates to the existing queue; HLS, DASH, protected sources and separate-audio sources remain disabled. Downloads shows live queue progress, retry, confirmed removal and clear-finished actions. Unit and emulator tests are not real-provider or phone verification. The historical investigation notes below describe earlier stages.
 
 ## Existing Android backend (code review, not device-tested)
 
@@ -69,3 +69,19 @@ asynchronously, and a failed or canceled instance can disappear from the active
 instance list before its underlying transfer has finished. Do not infer that it
 is safe to delete solely from that list, and do not implement clear-finished by
 filtering display labels or the obsolete 98% heuristic.
+
+## Manager implementation and remaining verification
+
+The Downloads screen now offers retry when retained source metadata is available,
+confirmed single removal, and confirmed clear-finished. Clear-finished rechecks
+the completion marker and queue/worker state before removing each file; failures
+are reported rather than counted as removals. Removal reserves the episode,
+requests cancellation, waits for tracked jobs and refuses to delete on timeout.
+Download headers are retained for legacy watch history, while removed orphan
+headers are hidden from Downloads. Retry URLs may expire, and terminal status is
+not durable across app restarts; retained entries may appear as unknown.
+
+Tests simulate worker shutdown and timeout and exercise file removal isolation;
+they do not establish real-provider behavior, crash recovery or phone storage
+permissions. Multi-episode removal, content-URI storage, offline playback and
+cancel/retry races still need device spot checks.

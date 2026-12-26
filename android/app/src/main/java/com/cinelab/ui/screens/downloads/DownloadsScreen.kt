@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
 import com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator
+import com.lagradost.cloudstream3.utils.downloader.DownloadRetryStore
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ fun DownloadsScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
     val savedDownloads = remember { mutableStateListOf<DownloadItem>() }
+    val retainedRetries = remember { mutableStateListOf<DownloadItem>() }
     val seenQueue = remember { mutableStateMapOf<String, DownloadItem>() }
     val statuses = remember { mutableStateMapOf<String, VideoDownloadManager.DownloadType>() }
     val progress = remember { mutableStateMapOf<String, Pair<Long, Long>>() }
@@ -95,7 +97,11 @@ fun DownloadsScreen(navController: NavHostController) {
         if (savedDownloads.isEmpty()) isLoading = true
         loadError = false
         try {
-            val stored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CinelabBridge.loadDownloads(context) }
+            val (stored, retryRows) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                CinelabBridge.loadDownloads(context) to DownloadRetryStore.all(context).map { it.toDisplayItem() }
+            }
+            retainedRetries.clear()
+            retainedRetries.addAll(retryRows)
             savedDownloads.clear()
             savedDownloads.addAll(stored.map { info ->
                 DownloadItem(
@@ -131,6 +137,7 @@ fun DownloadsScreen(navController: NavHostController) {
     val rows = linkedMapOf<String, DownloadItem>()
     savedDownloads.filterNot { it.id in titleOnlyIds && it.status == DownloadStatus.UNKNOWN && !it.isVerifiedComplete }
         .forEach { rows[it.id] = it }
+    retainedRetries.forEach { rows.putIfAbsent(it.id, it) }
     seenQueue.forEach { (id, item) -> rows.putIfAbsent(id, item) }
     wrappers.forEach { wrapper -> rows.putIfAbsent(wrapper.id.toString(), wrapper.toDisplayItem()) }
     val downloads = rows.values.map { item ->
@@ -196,7 +203,7 @@ fun DownloadsScreen(navController: NavHostController) {
                 DownloadRow(item = item, onPlay = {
                     item.id.toIntOrNull()?.let { navController.navigate(CinelabDestination.OfflinePlayer.createRoute(it, item.name)) }
                 }, onCancel = if (item.id in queuedIds || item.id in activeIds) ({ cancelCandidate = item }) else null,
-                    onRetry = if (!operationRunning && item.status in setOf(DownloadStatus.ERROR, DownloadStatus.CANCELLED) && item.id !in activeIds && item.id !in queuedIds) ({
+                    onRetry = if (!operationRunning && item.status in setOf(DownloadStatus.ERROR, DownloadStatus.CANCELLED, DownloadStatus.UNKNOWN) && retainedRetries.any { it.id == item.id } && item.id !in activeIds && item.id !in queuedIds) ({
                         scope.launch {
                             operationRunning = true
                             try {
