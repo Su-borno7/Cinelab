@@ -119,14 +119,8 @@ object DownloadQueueManager {
         // Queue entries may contain signed URLs, headers and extractor data.
         // Never stringify them into logcat.
         Log.d(TAG, "Adding download to queue")
-        val newQueue = _queue.updateAndGet { localQueue ->
-            // Do not add the same episode twice
-            if (downloadQueueWrapper.isCurrentlyDownloading() || localQueue.any { it.id == downloadQueueWrapper.id }) {
-                return@updateAndGet localQueue
-            }
-            localQueue + downloadQueueWrapper
-        }
-        return newQueue.any { it.id == downloadQueueWrapper.id }
+        if (downloadQueueWrapper.isCurrentlyDownloading()) return false
+        return enqueueIfAbsent(_queue, downloadQueueWrapper) { it.id }
     }
 
     /** Removes all objects with the same id from the internal persistent queue */
