@@ -845,15 +845,16 @@ object VideoDownloadManager {
 
             val request = app.get(
                 url,
-                headers = headers + mapOf(
-                    // range header is inclusive so [startByte, endByte-1] = [startByte, endByte)
-                    // if nothing at end the server will continue until eof
-                    "Range" to "bytes=$startByte-" // ${endByte?.minus(1)?.toString() ?: "" }
-                ),
+                headers = if (totalLength == null && startByte == 0L) {
+                    headers.filterKeys { !it.equals("Range", ignoreCase = true) }
+                } else {
+                    headers.filterKeys { !it.equals("Range", ignoreCase = true) } + ("Range" to "bytes=$startByte-")
+                },
                 referer = referer,
                 verify = false
             )
-            if (!validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"], totalLength, request.headers["Content-Encoding"])) {
+            if ((request.code == 206 && totalLength == null) ||
+                !validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"], totalLength, request.headers["Content-Encoding"])) {
                 request.body.closeQuietly()
                 throw IOException("Unexpected download response: HTTP ${request.code}, range start $startByte")
             }
@@ -995,8 +996,10 @@ object VideoDownloadManager {
         )
 
         var downloadLength: Long? = null
+        // An open-ended range with unknown total cannot prove that EOF is the end of the resource.
+        val canUseRanges = hasRangeSupport && contentLength != null
 
-        val ranges = if (!hasRangeSupport) {
+        val ranges = if (!canUseRanges) {
             // is the equivalent of [0..EOF] as we cant resume, nor can parallelize it
             downloadLength = contentLength
             LongArray(1) { 0 }
@@ -1028,7 +1031,7 @@ object VideoDownloadManager {
             chuckSize = chuckSize,
             bufferSize = bufferSize,
             // we have only resumed if we had a downloaded file and we can resume
-            isResumed = startByte > 0 && hasRangeSupport
+            isResumed = startByte > 0 && canUseRanges
         )
     }
 
