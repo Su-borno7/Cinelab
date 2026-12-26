@@ -253,4 +253,48 @@ class DesktopPlayerPlaybackTest {
         }
     }
 
+    @Suppress("DEPRECATION")
+    @Test fun finiteHlsDownloadIsConfirmedForOfflinePlayback() {
+        val context = rule.activity.applicationContext
+        val segment = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("cinelab-fixture.ts").use { it.readBytes() }
+        val playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:40\n" +
+            "#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:40.0,\nsegment.ts\n#EXT-X-ENDLIST\n"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path?.substringBefore('?')) {
+                "/index.m3u8" -> MockResponse().setResponseCode(200).setBody(playlist)
+                "/segment.ts" -> MockResponse().setResponseCode(200).setBody(Buffer().write(segment))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val pathKey = context.getString(com.lagradost.cloudstream3.R.string.download_path_key)
+        val previous = preferences.getString(pathKey, null)
+        val base = java.io.File(context.cacheDir, "download-hls-${System.nanoTime()}").apply { mkdirs() }
+        val id = 738202
+        preferences.edit().putString(pathKey, base.absolutePath).commit()
+        val link = com.lagradost.cloudstream3.utils.ExtractorLink(
+            source = "Fixture", name = "HLS", url = server.url("/index.m3u8").toString(),
+            referer = "", quality = 720, headers = emptyMap(),
+            type = com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8,
+        )
+        val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+        try {
+            val result = kotlinx.coroutines.runBlocking {
+                manager.downloadHLS(context, link, "fixture", "Movies", id, null, {}, 1)
+            }
+            assertEquals(com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadStatus.Success, result)
+            val info = manager.getDownloadFileInfo(context, id)
+            assertNotNull(info)
+            assertEquals(segment.size.toLong(), info!!.fileLength)
+            assertNotNull(com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.playableUri(context, id, info))
+        } finally {
+            com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.clear(context, id)
+            with(com.lagradost.cloudstream3.utils.DataStore) { context.removeKey(manager.KEY_DOWNLOAD_INFO, id.toString()) }
+            if (previous == null) preferences.edit().remove(pathKey).commit()
+            else preferences.edit().putString(pathKey, previous).commit()
+            base.deleteRecursively()
+        }
+    }
+
 }

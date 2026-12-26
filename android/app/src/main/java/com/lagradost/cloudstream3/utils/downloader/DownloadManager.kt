@@ -1336,7 +1336,7 @@ object VideoDownloadManager {
         }
     }
 
-    private suspend fun downloadHLS(
+    internal suspend fun downloadHLS(
         context: Context,
         link: ExtractorLink,
         name: String,
