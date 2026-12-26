@@ -1062,6 +1062,16 @@ object VideoDownloadManager {
 
             // set up the download file
             var stream = setupStream(baseFile, name, folder, extension, tryResume)
+            // Record the path before opening the stream or contacting the server.
+            // Otherwise an early failure can leave a file that removal cannot find.
+            metadata.setDownloadFileInfoTemplate(
+                DownloadedFileInfo(
+                    totalBytes = metadata.approxTotalBytes,
+                    relativePath = folder,
+                    displayName = displayName,
+                    basePath = basePath
+                )
+            )
 
             fileStream = stream.open()
 
