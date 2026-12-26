@@ -67,6 +67,9 @@ class CinelabActivity : AppCompatActivity() {
         com.lagradost.cloudstream3.CommonActivity.init(this)
 
         initializePlugins()
+        // The legacy activity previously owned queue recovery; Compose must also
+        // initialize it so persisted downloads can resume after process restart.
+        com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager.init(applicationContext)
 
         setContent {
             val accent = AccentSwatches.getOrNull(accentIndex) ?: CinemaRed

@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.updateAndGet
 object DownloadQueueManager {
     private const val TAG = "DownloadQueueManager"
     const val QUEUE_KEY = "download_queue_key"
+    private val persistenceRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val recoveryRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** Flow of all active queued download, no active downloads.
      * This flow may see many changes, do not place expensive observers.
@@ -51,17 +53,23 @@ object DownloadQueueManager {
      * Note that this may run twice without the service restarting
      * because MainActivity may be recreated. */
     fun init(context: Context) {
-        ioSafe {
-            _queue.collect { queue ->
-                setKey(QUEUE_KEY, queue)
+        val appContext = context.applicationContext
+        if (persistenceRunning.compareAndSet(false, true)) {
+            ioSafe {
+                try {
+                    _queue.collect { queue -> setKey(QUEUE_KEY, queue) }
+                } finally {
+                    persistenceRunning.set(false)
+                }
             }
         }
-
+        if (!recoveryRunning.compareAndSet(false, true)) return
         ioSafe startQueue@{
+          try {
             // Do not automatically start the queue if safe mode is activated.
             if (PluginManager.isSafeMode()) {
                 // Prevent misleading UI
-                VideoDownloadManager.cancelAllDownloadNotifications(context)
+                VideoDownloadManager.cancelAllDownloadNotifications(appContext)
                 return@startQueue
             }
 
@@ -70,8 +78,8 @@ object DownloadQueueManager {
                     VideoDownloadManager.currentDownloads.value.contains(it)
                 }
                     .mapNotNull { id ->
-                        getDownloadResumePackage(context, id)?.toWrapper()
-                            ?: getDownloadQueuePackage(context, id)
+                        getDownloadResumePackage(appContext, id)?.toWrapper()
+                            ?: getDownloadQueuePackage(appContext, id)
                     }
 
             val newQueue = _queue.updateAndGet { localQueue ->
@@ -88,8 +96,11 @@ object DownloadQueueManager {
             }
 
             if (newQueue.any()) {
-                startQueueService(context)
+                startQueueService(appContext)
             }
+          } finally {
+              recoveryRunning.set(false)
+          }
         }
     }
 
