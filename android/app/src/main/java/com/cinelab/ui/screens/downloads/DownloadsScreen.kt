@@ -134,6 +134,7 @@ fun DownloadsScreen(navController: NavHostController) {
         val event = statuses[id] ?: id.toIntOrNull()?.let { VideoDownloadManager.downloadStatus[it] }
         val currentStatus = when {
             id in queuedIds -> DownloadStatus.QUEUED
+            id in activeIds && event == VideoDownloadManager.DownloadType.IsPending -> DownloadStatus.QUEUED
             id in activeIds && event == VideoDownloadManager.DownloadType.IsPaused -> DownloadStatus.INTERRUPTED
             id in activeIds && event == VideoDownloadManager.DownloadType.IsFailed -> DownloadStatus.ERROR
             id in activeIds && event == VideoDownloadManager.DownloadType.IsStopped -> DownloadStatus.CANCELLED
@@ -298,7 +299,7 @@ private fun DownloadRow(
                 Spacer(Modifier.height(6.dp))
                 if (item.progress >= 0f) {
                     LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
-                    Text("${(item.progress * 100).toInt()}%", fontSize = 10.sp, color = colors.textFaint)
+                    Text("~${(item.progress * 100).toInt()}%", fontSize = 10.sp, color = colors.textFaint)
                 } else {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
