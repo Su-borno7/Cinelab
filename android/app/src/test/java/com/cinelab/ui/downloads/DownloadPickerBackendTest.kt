@@ -38,6 +38,12 @@ class DownloadPickerBackendTest {
         assertEquals(DownloadPickerBackend.SubmitResult.Queue(EnqueueResult.ALREADY_QUEUED), DownloadPickerBackend.submit(item(42, 43), link, submit))
     }
 
+    @Test fun `episode ids follow the existing series and anime result mapping`() {
+        assertEquals(200_146, DownloadPickerBackend.seriesEpisodeId(140, 2, 5))
+        assertEquals(146, DownloadPickerBackend.seriesEpisodeId(140, null, 5))
+        assertEquals(1_020_145, DownloadPickerBackend.animeEpisodeId(140, 2, 5, 1))
+    }
+
     @Test fun `unsupported source never reaches queue`() {
         for ((type, url) in listOf(ExtractorLinkType.DASH to "https://example.test/a.mpd", ExtractorLinkType.M3U8 to "https://example.test/a.m3u8")) {
             val result = DownloadPickerBackend.submit(item(42, 43), source(type, url)) { error("must not enqueue") }

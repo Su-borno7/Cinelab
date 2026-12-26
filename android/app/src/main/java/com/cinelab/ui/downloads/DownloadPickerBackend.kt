@@ -18,6 +18,12 @@ import java.util.Collections
 
 /** The extractor objects are retained intact: URLs, headers, DRM and audio metadata matter. */
 internal object DownloadPickerBackend {
+    internal fun seriesEpisodeId(parentId: Int, season: Int?, number: Int): Int =
+        parentId + (season?.times(100_000) ?: 0) + number + 1
+
+    internal fun animeEpisodeId(parentId: Int, season: Int?, number: Int, version: Int): Int =
+        parentId + number + version * 1_000_000 + (season?.times(10_000) ?: 0)
+
     data class Target(val label: String, val item: DownloadQueueItem)
     data class Title(val repository: APIRepository, val targets: List<Target>)
     sealed interface LoadResult {
@@ -46,7 +52,7 @@ internal object DownloadPickerBackend {
                 (it.season?.times(10_000) ?: 0) + (it.episode ?: 0)
             }.mapIndexed { index, ep ->
                 val number = ep.episode ?: index + 1
-                val id = parentId + (ep.season?.times(100_000) ?: 0) + number + 1
+                val id = seriesEpisodeId(parentId, ep.season, number)
                 val result = buildResultEpisode(response.name, ep.name, ep.posterUrl, number, ep.season,
                     ep.season, ep.data, response.apiName, id, index, tvType = response.type, parentId = parentId)
                 target(result, "Season ${ep.season ?: 1} · Episode $number${ep.name?.let { " · $it" } ?: ""}", false)
@@ -54,7 +60,7 @@ internal object DownloadPickerBackend {
             is AnimeLoadResponse -> response.episodes.entries.flatMap { (indexer, episodes) ->
                 episodes.mapIndexed { index, ep ->
                     val number = ep.episode ?: index + 1
-                    val id = parentId + number + indexer.id * 1_000_000 + (ep.season?.times(10_000) ?: 0)
+                    val id = animeEpisodeId(parentId, ep.season, number, indexer.id)
                     val result = buildResultEpisode(response.name, ep.name, ep.posterUrl, number, ep.season,
                         ep.season, ep.data, response.apiName, id, index, tvType = response.type, parentId = parentId)
                     target(result, "${if (indexer.id == 0) "Episodes" else "Version ${indexer.id}"} · Episode $number${ep.name?.let { " · $it" } ?: ""}", false)
