@@ -1665,7 +1665,7 @@ object VideoDownloadManager {
         }
     }
 
-    private fun deleteFileAndUpdateSettings(context: Context, id: Int): Boolean {
+    internal fun deleteFileAndUpdateSettings(context: Context, id: Int): Boolean {
         val success = deleteFile(context, id)
         if (success) {
             context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
@@ -1730,6 +1730,15 @@ object VideoDownloadManager {
         private var subtitleDownloadJob: Job? = null
         private var downloadJob: Job? = null
         private var linkLoadingJob: Job? = null
+        @Volatile private var rootJob: Job? = null
+
+        /** Wait for the launcher and its independently launched file/subtitle jobs. */
+        internal suspend fun awaitSettled() {
+            rootJob?.join()
+            linkLoadingJob?.join()
+            downloadJob?.join()
+            subtitleDownloadJob?.join()
+        }
 
         /** isCompleted just means the download should not be retried.
          * It includes stopped by user AND completion of file download.
@@ -1784,7 +1793,7 @@ object VideoDownloadManager {
             DownloadQueueManager.forceRefreshQueue()
         }
 
-        var isCancelled = false
+        @Volatile var isCancelled = false
             set(value) {
                 val oldField = field
                 field = value
@@ -1958,10 +1967,10 @@ object VideoDownloadManager {
             Log.d(TAG, "Starting download ${downloadQueueWrapper.id}")
             setKey(KEY_RESUME_IN_QUEUE, downloadQueueWrapper.id.toString(), downloadQueueWrapper)
 
-            ioSafe {
+            rootJob = ioSafe {
+                if (isCancelled) return@ioSafe
                 if (downloadQueueWrapper.resumePackage != null) {
                     downloadFromResume()
-                    // Load links if they are not already loaded
                 } else if (downloadQueueWrapper.downloadItem != null && downloadQueueWrapper.downloadItem.links.isNullOrEmpty()) {
                     downloadEpisodeWithoutLinks()
                 } else if (downloadQueueWrapper.downloadItem?.links != null) {
@@ -1971,12 +1980,17 @@ object VideoDownloadManager {
                     )
                 }
             }
+            ioSafe {
+                awaitSettled()
+                DownloadQueueManager.instanceSettled(this@EpisodeDownloadInstance)
+            }
         }
 
         private fun downloadEpisodeWithLinks(
             links: List<ExtractorLink>,
             subs: List<SubtitleData>?
         ) {
+            if (isCancelled) return
             val downloadItem = downloadQueueWrapper.downloadItem ?: return
             try {
                 // Prepare visual keys

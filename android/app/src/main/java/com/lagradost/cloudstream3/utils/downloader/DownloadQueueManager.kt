@@ -36,6 +36,9 @@ object DownloadQueueManager {
     private val persistenceRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     private val recoveryRunning = java.util.concurrent.atomic.AtomicBoolean(false)
     internal val queueTransitionLock = Any()
+    // Instances remain here until all their independently launched jobs finish.
+    private val unsettled = mutableMapOf<Int, VideoDownloadManager.EpisodeDownloadInstance>()
+    private val deleting = mutableSetOf<Int>()
 
     /** Flow of all active queued download, no active downloads.
      * This flow may see many changes, do not place expensive observers.
@@ -84,14 +87,17 @@ object DownloadQueueManager {
                         ?: getDownloadQueuePackage(appContext, id)
                 }
 
-            val newQueue = _queue.updateAndGet { localQueue ->
-                mergeRecoveredQueue(resumeQueue, localQueue.toList(), activeIds) { it.id }.toTypedArray()
+            val newQueue = synchronized(queueTransitionLock) {
+                _queue.updateAndGet { localQueue ->
+                    mergeRecoveredQueue(resumeQueue, localQueue.toList(), activeIds) { it.id }
+                        .filterNot { it.id in deleting }.toTypedArray()
+                }
             }
 
-            // Keep markers for active or unreadable entries. They are needed if
-            // the process dies before that download finishes.
+            // Keep markers for active, reserved or unreadable entries.
             setKey(QUEUE_KEY, newQueue)
-            resumeQueue.forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
+            resumeQueue.filter { recovered -> newQueue.any { it.id == recovered.id } }
+                .forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
 
             // Preserve retry information for queues created by earlier versions.
             newQueue.forEach { obj ->
@@ -154,13 +160,40 @@ object DownloadQueueManager {
 
     /** Start a real download from the first item in the queue */
     fun popQueue(context: Context): VideoDownloadManager.EpisodeDownloadInstance? {
-        val first = queue.value.firstOrNull() ?: return null
-
+        val first = queue.value.firstOrNull { it.id !in deleting } ?: return null
         remove(first.id)
+        return VideoDownloadManager.EpisodeDownloadInstance(context, first).also { unsettled[first.id] = it }
+    }
 
-        val downloadInstance = VideoDownloadManager.EpisodeDownloadInstance(context, first)
+    internal fun instanceSettled(instance: VideoDownloadManager.EpisodeDownloadInstance) {
+        synchronized(queueTransitionLock) {
+            val id = instance.downloadQueueWrapper.id
+            if (unsettled[id] === instance) unsettled.remove(id)
+        }
+        forceRefreshQueue()
+    }
 
-        return downloadInstance
+    internal data class DeletionReservation(
+        val instance: VideoDownloadManager.EpisodeDownloadInstance?,
+        val wasQueued: Boolean,
+    )
+
+    internal fun reserveDeletion(context: Context, id: Int, finishedOnly: Boolean): DeletionReservation? = synchronized(queueTransitionLock) {
+        if (id in deleting) return@synchronized null
+        val active = unsettled[id] ?: downloadInstances.value.find { it.downloadQueueWrapper.id == id }
+        val queued = queue.value.any { it.id == id }
+        val running = VideoDownloadManager.currentDownloads.value.contains(id)
+        if (finishedOnly && (active != null || queued || running ||
+                !DownloadCompletion.isComplete(context, id, getDownloadFileInfo(context, id)))) return@synchronized null
+        // An untracked running transfer cannot safely be removed.
+        if (running && active == null) return@synchronized null
+        deleting.add(id)
+        DeletionReservation(active, if (queued) remove(id) else false)
+    }
+
+    internal fun releaseDeletion(id: Int) {
+        synchronized(queueTransitionLock) { deleting.remove(id) }
+        forceRefreshQueue()
     }
 
     /** Marks the item as in queue for the download button */
@@ -193,7 +226,7 @@ object DownloadQueueManager {
         // work synchronously prevents it being popped after cancellation.
         var queuedWrapper: DownloadQueueWrapper? = null
         val target = selectCancellation(queueTransitionLock,
-            findActive = { downloadInstances.value.find { it.downloadQueueWrapper.id == id } },
+            findActive = { unsettled[id] ?: downloadInstances.value.find { it.downloadQueueWrapper.id == id } },
             removeQueued = {
                 queuedWrapper = queue.value.firstOrNull { it.id == id }
                 remove(id)
@@ -229,7 +262,9 @@ object DownloadQueueManager {
      * If the item does not exist it will also insert it. */
     fun reorderItem(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
         ioSafe {
-            synchronized(queueTransitionLock) { reorder(downloadQueueWrapper, newPosition) }
+            synchronized(queueTransitionLock) {
+                if (downloadQueueWrapper.id !in deleting) reorder(downloadQueueWrapper, newPosition)
+            }
         }
     }
 
@@ -237,7 +272,8 @@ object DownloadQueueManager {
 
     /** QUEUED means the queue accepted work and the service start was requested. */
     fun tryAddToQueue(context: Context, wrapper: DownloadQueueWrapper): EnqueueResult = synchronized(queueTransitionLock) {
-        if (CloudStreamApp.context == null) return@synchronized EnqueueResult.UNAVAILABLE
+        if (CloudStreamApp.context == null || wrapper.id in deleting) return@synchronized EnqueueResult.UNAVAILABLE
+        if (wrapper.id in unsettled || VideoDownloadManager.currentDownloads.value.contains(wrapper.id)) return@synchronized EnqueueResult.ALREADY_QUEUED
         val info = getDownloadFileInfo(context, wrapper.id)
         if (DownloadCompletion.isComplete(context, wrapper.id, info)) return@synchronized EnqueueResult.ALREADY_COMPLETE
         if (!add(wrapper)) {
@@ -250,6 +286,7 @@ object DownloadQueueManager {
             remove(wrapper.id)
             return@synchronized EnqueueResult.UNAVAILABLE
         }
+        DownloadRemovalStore.unhide(context.applicationContext, wrapper.parentId)
         setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsPending)
         if (startQueueService(context.applicationContext)) EnqueueResult.QUEUED else EnqueueResult.START_FAILED
     }

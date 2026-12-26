@@ -2,6 +2,7 @@ package com.lagradost.cloudstream3.utils.downloader
 
 import android.content.Context
 import com.lagradost.cloudstream3.utils.DataStore.getKey
+import com.lagradost.cloudstream3.utils.DataStore.getKeys
 import com.lagradost.cloudstream3.utils.DataStore.removeKey
 import com.lagradost.cloudstream3.utils.DataStore.setKey
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
@@ -18,6 +19,9 @@ internal object DownloadRetryStore {
 
     fun get(context: Context, id: Int): DownloadQueueWrapper? =
         context.getKey(FOLDER, id.toString())
+
+    fun all(context: Context): List<DownloadQueueWrapper> =
+        context.getKeys(FOLDER).mapNotNull { context.getKey<DownloadQueueWrapper>(it) }.distinctBy { it.id }
 
     fun remove(context: Context, id: Int) {
         context.removeKey(FOLDER, id.toString())

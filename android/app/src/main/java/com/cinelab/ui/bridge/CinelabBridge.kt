@@ -950,9 +950,10 @@ object CinelabBridge {
             headers.flatMap { header ->
                 val children = episodes[header.id].orEmpty()
                 if (children.isEmpty()) {
-                    // A title header is not an episode and its ID must not be used
-                    // to read episode-keyed state.
-                    listOf(DownloadInfo(header.id.toString(), header.name, header.apiName, header.poster,
+                    // Preserve headers for legacy Continue Watching, but suppress
+                    // an orphan explicitly removed from the downloads manager.
+                    if (com.lagradost.cloudstream3.utils.downloader.DownloadRemovalStore.isHidden(context, header.id)) emptyList()
+                    else listOf(DownloadInfo(header.id.toString(), header.name, header.apiName, header.poster,
                         header.type.name.lowercase().replaceFirstChar { it.uppercase() }, "Unknown"))
                 } else children.map { episode ->
                     val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
