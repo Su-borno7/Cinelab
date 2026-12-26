@@ -118,7 +118,7 @@ fun HomeScreen(navController: NavHostController) {
                 if (loading) {
                     val shimmer = rememberShimmerPhase()
                     Column {
-                        Box(Modifier.fillMaxWidth().height(264.dp).shimmerPlaceholder(shimmer, colors.surface2, colors.surface3))
+                        Box(Modifier.fillMaxWidth().height(360.dp).shimmerPlaceholder(shimmer, colors.surface2, colors.surface3))
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -322,10 +322,9 @@ private fun HeroBanner(
     onInfo: (HeroItem) -> Unit,
 ) {
     val colors = LocalCinelabColors.current
-    var currentIndex by remember { mutableIntStateOf(0) }
+    var currentIndex by remember(items) { mutableIntStateOf(0) }
     val currentItem = items.getOrNull(currentIndex) ?: return
-
-    LaunchedEffect(currentIndex) {
+    LaunchedEffect(currentIndex, items) {
         if (items.size > 1) {
             kotlinx.coroutines.delay(7000)
             currentIndex = (currentIndex + 1) % items.size
@@ -333,132 +332,72 @@ private fun HeroBanner(
     }
 
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(264.dp)
+        modifier = Modifier.fillMaxWidth().height(360.dp)
             .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadius))
-            .background(colors.surface)
-            .border(1.dp, colors.borderSoft, RoundedCornerShape(CinelabThemeDefaults.cornerRadius)),
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF141018))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(16.dp)),
     ) {
-        if (currentItem.backdropUrl != null) {
-            AsyncImage(
-                model = currentItem.backdropUrl,
-                contentDescription = currentItem.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(
-                            colors.background.copy(alpha = 0.92f),
-                            colors.background.copy(alpha = 0.58f),
-                            Color.Transparent,
-                        ),
-                        startX = 0f,
-                        endX = 1000f,
-                    )
-                )
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Color.Transparent, colors.background),
-                        startY = 200f,
-                    )
-                )
-        )
-
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Bottom,
-        ) {
-            Text(
-                text = "FEATURED",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.accent,
-                letterSpacing = 3.sp,
-            )
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                text = currentItem.title,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFF5F3EE),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 30.sp,
-            )
-
-            if (currentItem.year != null || currentItem.rating != null) {
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (currentItem.year != null) {
-                        Text(currentItem.year, fontSize = 11.sp, color = Color(0xFFC7C7C7), fontWeight = FontWeight.SemiBold)
+        androidx.compose.animation.Crossfade(
+            targetState = currentItem,
+            animationSpec = androidx.compose.animation.core.tween(650),
+            label = "featured-item",
+        ) { item ->
+            Box(Modifier.fillMaxSize()) {
+                // Most providers expose portrait posters as backdrops. Fit rather than stretch
+                // or crop them, against a dark gradient that fills the remaining space.
+                if (item.backdropUrl != null) {
+                    AsyncImage(model = item.backdropUrl, contentDescription = null,
+                        contentScale = ContentScale.Fit, alignment = Alignment.CenterEnd,
+                        modifier = Modifier.fillMaxHeight().fillMaxWidth(0.78f).align(Alignment.CenterEnd))
+                }
+                Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(
+                    Color(0xF20B080C), Color(0xA90B080C), Color(0x260B080C)))))
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                    Color(0x33080508), Color.Transparent, Color(0xD10B080C), Color(0xFF0B080C)))))
+                Column(
+                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 36.dp),
+                    verticalArrangement = Arrangement.Bottom,
+                ) {
+                    Text("FEATURED", modifier = Modifier
+                        .background(colors.accent, RoundedCornerShape(5.dp))
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        fontSize = 9.sp, fontWeight = FontWeight.Black, color = colors.accentContrast, letterSpacing = 1.3.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(item.title, fontSize = 26.sp, fontWeight = FontWeight.Black, color = Color.White,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 29.sp)
+                    if (item.year != null || item.rating != null) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(listOfNotNull(item.year, item.rating).joinToString("  •  "), color = Color(0xFFE3DEE2),
+                            fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
-                    if (currentItem.year != null && currentItem.rating != null) {
-                        Box(
-                            modifier = Modifier
-                                .padding(horizontal = 6.dp)
-                                .size(3.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(Color(0xFF7E7E7E))
-                        )
+                    if (!item.plot.isNullOrBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(item.plot, fontSize = 12.sp, color = Color(0xFFE7E1E4),
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
                     }
-                    if (currentItem.rating != null) {
-                        Text(currentItem.rating, fontSize = 11.sp, color = Color(0xFFC7C7C7), fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { onPlay(item) }, shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentContrast),
+                            contentPadding = PaddingValues(horizontal = 20.dp)) { Text("▶ Play", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(onClick = { onInfo(item) }, shape = RoundedCornerShape(99.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                            contentPadding = PaddingValues(horizontal = 16.dp)) { Text("More info") }
                     }
                 }
             }
-
-            if (currentItem.plot != null) {
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = currentItem.plot,
-                    fontSize = 12.sp,
-                    color = Color(0xFFB9B9B9),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 18.sp,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AccentButton(text = "▶ Play", onClick = { onPlay(currentItem) })
-                GhostButton(text = "More info", onClick = { onInfo(currentItem) })
-            }
         }
-
         if (items.size > 1) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            Row(modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 items.forEachIndexed { index, _ ->
-                    Box(
-                        modifier = Modifier
-                            .size(if (index == currentIndex) 16.dp else 7.dp, 7.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(
-                                if (index == currentIndex) colors.accent
-                                else Color.White.copy(alpha = 0.38f)
-                            )
-                            .clickable { currentIndex = index }
-                    )
+                    Box(Modifier.size(if (index == currentIndex) 18.dp else 7.dp, 7.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (index == currentIndex) colors.accent else Color.White.copy(alpha = 0.48f))
+                        .clickable { currentIndex = index }
+                        .semantics { contentDescription = "Featured item ${index + 1}" })
                 }
             }
         }

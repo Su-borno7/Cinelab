@@ -284,36 +284,37 @@ private fun CinelabTopBar(
                 .fillMaxWidth()
                 .statusBarsPadding()
                 .height(56.dp)
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Brand mark — cinema-red "C" logo + wordmark
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (currentRoute != null && currentRoute != CinelabDestination.Home.route) {
+                IconButton(modifier = Modifier.size(48.dp), onClick = {
+                    if (!navController.popBackStack()) {
+                        navController.navigate(CinelabDestination.Home.route) { launchSingleTop = true }
+                    }
+                }) {
+                    Icon(com.cinelab.ui.theme.CinelabIcons.ArrowBack, contentDescription = "Back", tint = colors.text)
+                }
+            }
+            // Compact cinema mark and wordmark share one baseline and leave room for navigation.
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.background),
+                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
+                        .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.55f))))
+                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(9.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "C",
-                        color = colors.accent,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Black,
-                    )
+                    Text("C", color = colors.accentContrast, fontSize = 19.sp,
+                        fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
                 }
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "CINELAB",
-                    color = colors.accent,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.4.sp,
-                )
+                Spacer(Modifier.width(7.dp))
+                Column {
+                    Text("CINELAB", color = colors.text, fontSize = 12.sp,
+                        fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("YOUR CINEMA", color = colors.accent, fontSize = 7.sp,
+                        fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, maxLines = 1)
+                }
             }
-
-            Spacer(Modifier.weight(1f))
 
             // Extensions button
             TopBarIconButton(
