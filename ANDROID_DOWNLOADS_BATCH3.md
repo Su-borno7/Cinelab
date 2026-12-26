@@ -103,3 +103,24 @@ recovery and deletion integration, durable completion/status mapping, and an
 offline player data source backed by the same cache. It also needs real manifest,
 multiple-track, storage, cancellation and process-restart tests. This is not a
 self-contained picker change and is not represented as supported.
+
+## Completion investigation (device report on a98dad5)
+
+Code review identified two independent false-negative paths, but does not prove
+which occurred on the reported device: direct transfers were rejected whenever
+Content-Length was unknown, and the legacy HLS path never recorded a completion
+marker. Direct streams now require normal completion of every chunk, a nonempty
+file and no pending data, and compare a known length when available; the actual
+closed-file length is persisted before confirmation. Byte requests ask for
+identity encoding to keep range offsets stable. This does not prove an
+unknown-length response was not truncated by a server that cleanly ended it.
+
+For HLS, only finite, fully enumerated transport-stream playlists without
+fragmented init maps, byte ranges, discontinuities, gaps or key rotation are
+eligible for confirmation. All segments must be written and Android's media
+extractor must find a video track. HLS variants outside these constraints remain
+unsupported, and extractor detection alone does not prove entire-file playback.
+Failures now expose locally generated stage, exception type and selected safe
+numeric diagnostics; arbitrary provider exception text, URLs and headers are
+intentionally omitted. The messages are in-memory, not retained across restart.
+Real-provider and phone verification are still needed.

@@ -293,6 +293,7 @@ object DownloadQueueManager {
             remove(wrapper.id)
             return@synchronized EnqueueResult.UNAVAILABLE
         }
+        DownloadFailureStore.clear(wrapper.id)
         DownloadRemovalStore.unhide(context.applicationContext, wrapper.parentId)
         setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsPending)
         if (startQueueService(context.applicationContext)) EnqueueResult.QUEUED else EnqueueResult.START_FAILED

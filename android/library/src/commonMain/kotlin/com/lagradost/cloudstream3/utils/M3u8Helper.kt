@@ -188,6 +188,10 @@ object M3u8Helper2 {
         val headers: Map<String, String>,
     ) {
 
+        // Set only for finite playlists whose listed segments can be concatenated safely.
+        var offlineEligible: Boolean = false
+            internal set
+
         val size get() = allTsLinks.size
 
         suspend fun resolveLinkWhileSafe(
@@ -357,6 +361,12 @@ object M3u8Helper2 {
             allTsLinks = allTsList,
             relativeUrl = relativeUrl,
             headers = playlistStream.headers
-        )
+        ).also { data ->
+            val lines = playlistResponse.lineSequence().map { it.trim() }.toList()
+            data.offlineEligible = lines.any { it.equals("#EXT-X-ENDLIST", ignoreCase = true) } &&
+                lines.count { it.startsWith("#EXTINF:", ignoreCase = true) } == allTsList.size &&
+                lines.count { it.startsWith("#EXT-X-KEY:", ignoreCase = true) } <= 1 &&
+                lines.none { line -> listOf("#EXT-X-MAP:", "#EXT-X-BYTERANGE:", "#EXT-X-DISCONTINUITY", "#EXT-X-GAP").any { line.startsWith(it, ignoreCase = true) } }
+        }
     }
 }

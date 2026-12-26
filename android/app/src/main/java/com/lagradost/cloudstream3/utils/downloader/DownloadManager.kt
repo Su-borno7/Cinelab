@@ -20,7 +20,6 @@ import androidx.core.app.PendingIntentCompat
 import androidx.core.net.toUri
 import androidx.preference.PreferenceManager
 import com.lagradost.cloudstream3.APIHolder.getApiFromNameNull
-import com.lagradost.cloudstream3.BuildConfig
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CommonActivity.showToast
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
@@ -673,6 +672,11 @@ object VideoDownloadManager {
             updateFileInfo()
         }
 
+        fun persistFinishedLength() {
+            totalBytes = bytesWritten
+            updateFileInfo()
+        }
+
         init {
             if (id != null) {
                 downloadEvent += downloadEventListener
@@ -766,10 +770,8 @@ object VideoDownloadManager {
                     downloadStatusEvent(id to type)
                 }
             } catch (t: Throwable) {
-                logError(t)
-                if (BuildConfig.DEBUG) {
-                    throw t
-                }
+                // Notification or observer failures must not turn a finished transfer into a failure.
+                android.util.Log.w(TAG, "Download notification update failed: ${t.javaClass.simpleName}")
             }
         }
 
@@ -853,7 +855,7 @@ object VideoDownloadManager {
             )
             if (!validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"])) {
                 request.body.closeQuietly()
-                throw IOException("Unexpected download response")
+                throw IOException("Unexpected download response: HTTP ${request.code}, range start $startByte")
             }
             val requestStream = request.body.byteStream()
 
@@ -886,7 +888,8 @@ object VideoDownloadManager {
             index: Int,
             retries: Int = 3,
             buffer: ByteArray,
-            callback: (suspend CoroutineScope.(LazyStreamDownloadResponse) -> Unit)
+            callback: (suspend CoroutineScope.(LazyStreamDownloadResponse) -> Unit),
+            onFailure: (Throwable) -> Unit = {},
         ): Boolean {
             var start = chuckStartByte.getOrNull(index) ?: return false
             val end = chuckStartByte.getOrNull(index + 1)
@@ -896,14 +899,20 @@ object VideoDownloadManager {
                     // in case
                     start = resolve(start, end, buffer, callback)
                     // A short final response is incomplete when the total is known.
-                    if (end == null) return totalLength == null || start == totalLength
+                    if (end == null) {
+                        if (totalLength == null || start == totalLength) return true
+                        onFailure(IOException("Short transfer: received=$start, expected=$totalLength"))
+                        return false
+                    }
                     // we have download more or exactly what we needed
                     if (start >= end) return true
-                } catch (_: IllegalStateException) {
+                } catch (e: IllegalStateException) {
+                    onFailure(e)
                     return false
                 } catch (_: CancellationException) {
                     return false
-                } catch (_: Throwable) {
+                } catch (e: Throwable) {
+                    onFailure(e)
                     continue
                 }
             }
@@ -928,7 +937,8 @@ object VideoDownloadManager {
         // we don't want to make a separate connection for every 1kb
         require(chuckSize > 1000)
 
-        val headRequest = app.head(url = url, headers = headers, referer = referer, verify = false)
+        val byteHeaders = identityEncoding(headers)
+        val headRequest = app.head(url = url, headers = byteHeaders, referer = referer, verify = false)
         var contentLength = headRequest.size
         if (contentLength != null && contentLength <= 0) contentLength = null
 
@@ -946,7 +956,7 @@ object VideoDownloadManager {
                 // as we don't poll the body this should be fine
                 val getRequest = app.get(
                     url,
-                    headers = headers + mapOf(
+                    headers = byteHeaders + mapOf(
                         "Range" to "bytes=0-${
                             // we don't want to request more than the actual file
                             // but also more than 0 bytes
@@ -1010,7 +1020,7 @@ object VideoDownloadManager {
 
         return LazyStreamDownloadData(
             url = url,
-            headers = headers,
+            headers = byteHeaders,
             referer = referer,
             chuckStartByte = ranges,
             downloadLength = downloadLength,
@@ -1044,7 +1054,6 @@ object VideoDownloadManager {
         }
 
         var fileStream: OutputStream? = null
-        var verifiedComplete = false
         //var requestStream: InputStream? = null
         val metadata = DownloadMetaData(
             totalBytes = 0,
@@ -1120,6 +1129,7 @@ object VideoDownloadManager {
 
             val currentMutex = Mutex()
             val current = (0 until items.size).iterator()
+            val completedChunks = java.util.concurrent.atomic.AtomicInteger()
 
             val fileMutex = Mutex()
             // start to data
@@ -1236,14 +1246,17 @@ object VideoDownloadManager {
 
                         // in case something has gone wrong set to failed if the fail is not caused by
                         // user cancellation
-                        if (!items.resolveSafe(index, buffer = buffer, callback = callback)) {
+                        if (!items.resolveSafe(index, buffer = buffer, callback = callback, onFailure = { recordDownloadFailure(parentId, "Download range failed", it) })) {
                             fileMutex.withLock {
                                 if (metadata.type != DownloadType.IsStopped) {
+                                    if (parentId != null && DownloadFailureStore.get(parentId) == null)
+                                        DownloadFailureStore.put(parentId, "Download ended before the expected byte range was complete")
                                     metadata.type = DownloadType.IsFailed
                                 }
                             }
                             return@launch
                         }
+                        completedChunks.incrementAndGet()
                     }
                 }
             }
@@ -1274,7 +1287,7 @@ object VideoDownloadManager {
 
             // in case the head request lies about content-size,
             // then we don't want shit output
-            if (metadata.bytesDownloaded < minimumSize) {
+            if (metadata.bytesDownloaded < if (items.totalLength == null) 1L else minimumSize) {
                 // we need to close before delete
                 fileStream.closeQuietly()
                 metadata.onDelete()
@@ -1282,34 +1295,34 @@ object VideoDownloadManager {
                 return@withContext DownloadStatus.InvalidInput
             }
 
-            if (!completeDownloadBytes(metadata.bytesWritten, metadata.totalBytes, pendingData.size)) {
-                metadata.type = DownloadType.IsFailed
-                return@withContext metadata.failedStatus(null)
+            if (!completeDownloadBytes(metadata.bytesWritten, metadata.totalBytes, pendingData.size, completedChunks.get(), items.size)) {
+                throw IOException("Incomplete transfer: written=${metadata.bytesWritten}, expected=${metadata.totalBytes ?: "unknown"}, chunks=${completedChunks.get()}/${items.size}, pending=${pendingData.size}")
+            }
+            // Do not confirm until closing the output succeeds and persisted length matches.
+            fileStream.close()
+            metadata.persistFinishedLength()
+            if (parentId != null) {
+                val info = getDownloadFileInfo(context, parentId)
+                DownloadCompletion.record(context, parentId, info)
+                if (!DownloadCompletion.isComplete(context, parentId, info)) throw IOException("Finished file could not be confirmed")
+                DownloadRetryStore.remove(context, parentId)
+                DownloadFailureStore.clear(parentId)
             }
             metadata.type = DownloadType.IsDone
-            verifiedComplete = true
             return@withContext DownloadStatus.Success
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: IOException) {
-            // some sort of IO error, this usually happens when storage access is revoked
-            // we just rethrow it
-            logError(e)
+            recordDownloadFailure(parentId, "Direct download failed", e)
             throw e
         } catch (t: Throwable) {
-            // some sort of network error, will error
-            logError(t)
+            recordDownloadFailure(parentId, "Direct download failed", t)
             // note that when failing we don't want to delete the file,
             // only user interaction has that power
             metadata.type = DownloadType.IsFailed
             return@withContext metadata.failedStatus(t)
         } finally {
             fileStream?.closeQuietly()
-            if (verifiedComplete && parentId != null) {
-                val info = getDownloadFileInfo(context, parentId)
-                DownloadCompletion.record(context, parentId, info)
-                if (DownloadCompletion.isComplete(context, parentId, info)) {
-                    DownloadRetryStore.remove(context, parentId)
-                }
-            }
             //requestStream?.closeQuietly()
             metadata.close()
         }
@@ -1511,16 +1524,40 @@ object VideoDownloadManager {
                 return@withContext DownloadStatus.Stopped
             }
 
+            if (!completeHlsSegments(metadata.bytesWritten, metadata.hlsWrittenProgress, items.size, pendingData.size, items.offlineEligible)) {
+                throw IOException("HLS playlist is incomplete or unsupported: segments=${metadata.hlsWrittenProgress}/${items.size}, pending=${pendingData.size}")
+            }
+            fileStream.close()
+            metadata.persistFinishedLength()
+            if (parentId != null) {
+                val info = getDownloadFileInfo(context, parentId)
+                if (info == null || !hasVideoTrack(context, info.path)) throw IOException("HLS output has no readable video track")
+                DownloadCompletion.record(context, parentId, info)
+                if (!DownloadCompletion.isComplete(context, parentId, info)) throw IOException("Finished HLS file could not be confirmed")
+                DownloadRetryStore.remove(context, parentId)
+                DownloadFailureStore.clear(parentId)
+            }
             metadata.type = DownloadType.IsDone
             return@withContext DownloadStatus.Success
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
-            logError(t)
+            recordDownloadFailure(parentId, "HLS download failed", t)
             metadata.type = DownloadType.IsFailed
             return@withContext metadata.failedStatus(t)
         } finally {
             fileStream?.closeQuietly()
             metadata.close()
         }
+    }
+
+    private fun hasVideoTrack(context: Context, uri: android.net.Uri): Boolean {
+        val extractor = android.media.MediaExtractor()
+        return try {
+            extractor.setDataSource(context, uri, null)
+            (0 until extractor.trackCount).any { extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("video/") == true }
+        } catch (_: Exception) { false }
+        finally { extractor.release() }
     }
 
     private fun getDisplayName(name: String, extension: String): String {
@@ -1927,9 +1964,11 @@ object VideoDownloadManager {
                         break
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                if (DownloadFailureStore.get(id) == null) recordDownloadFailure(id, "Download failed", e)
                 isFailed = true
-                logError(e)
             } finally {
                 isFailed = shouldMarkDownloadFailed(isCompleted, isCancelled)
                 _currentDownloads.update { downloads ->

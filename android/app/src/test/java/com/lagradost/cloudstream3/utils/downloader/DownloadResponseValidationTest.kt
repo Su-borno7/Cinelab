@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.utils.downloader
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,10 +16,33 @@ class DownloadResponseValidationTest {
         assertFalse(validDownloadResponse(206, 10, null, "video/mp4"))
     }
 
-    @Test fun `known exact length and no pending chunks required for completion`() {
-        assertTrue(completeDownloadBytes(1000, 1000, 0))
-        assertFalse(completeDownloadBytes(990, 1000, 0))
-        assertFalse(completeDownloadBytes(1000, null, 0))
-        assertFalse(completeDownloadBytes(1000, 1000, 1))
+    @Test fun `unknown length succeeds after clean EOF with no missing chunks`() {
+        assertTrue(completeDownloadBytes(1000, null, 0, completedChunks = 1, totalChunks = 1))
+        assertFalse(completeDownloadBytes(0, null, 0, completedChunks = 1, totalChunks = 1))
+        assertFalse(completeDownloadBytes(1000, null, 0, completedChunks = 0, totalChunks = 1))
+        assertFalse(completeDownloadBytes(1000, null, 1, completedChunks = 1, totalChunks = 1))
+        assertTrue(completeDownloadBytes(1000, 1000, 0, completedChunks = 2, totalChunks = 2))
+        assertFalse(completeDownloadBytes(990, 1000, 0, completedChunks = 2, totalChunks = 2))
+        assertFalse(completeDownloadBytes(1000, 1000, 0, completedChunks = 1, totalChunks = 2))
+    }
+
+    @Test fun `only finite fully written HLS segment sets can complete`() {
+        assertTrue(completeHlsSegments(1000, 4, 4, 0, true))
+        assertFalse(completeHlsSegments(1000, 3, 4, 0, true))
+        assertFalse(completeHlsSegments(1000, 4, 4, 1, true))
+        assertFalse(completeHlsSegments(1000, 4, 4, 0, false))
+        assertFalse(completeHlsSegments(0, 0, 0, 0, true))
+    }
+
+    @Test fun `byte transfer encoding overrides provider compression header`() {
+        assertEquals(mapOf("Authorization" to "secret", "Accept-Encoding" to "identity"),
+            identityEncoding(mapOf("accept-encoding" to "gzip", "Authorization" to "secret")))
+    }
+
+    @Test fun `diagnostics never include provider exception text`() {
+        val failure = java.io.IOException("https://example.test/episode?token=secret Authorization: Bearer secret")
+        assertEquals("Download failed: IOException", describeDownloadFailure("Download failed", failure))
+        assertTrue(describeDownloadFailure("Download failed", java.io.IOException(
+            "Incomplete transfer: written=99, expected=100, chunks=1/1, pending=0")).contains("written=99"))
     }
 }

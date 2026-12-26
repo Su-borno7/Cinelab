@@ -50,6 +50,7 @@ internal object DownloadDeletionCoordinator {
             app.removeKey(VideoDownloadManager.KEY_RESUME_PACKAGES, id.toString())
             app.removeKey(VideoDownloadManager.KEY_RESUME_IN_QUEUE, id.toString())
             DownloadRetryStore.remove(app, id)
+            DownloadFailureStore.clear(id)
             VideoDownloadManager.downloadStatus.remove(id)
             Result.REMOVED
         } catch (e: kotlinx.coroutines.CancellationException) {

@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.lagradost.cloudstream3.services.DownloadQueueService
 import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
 import com.lagradost.cloudstream3.utils.downloader.DownloadDeletionCoordinator
+import com.lagradost.cloudstream3.utils.downloader.DownloadFailureStore
 import com.lagradost.cloudstream3.utils.downloader.DownloadRetryStore
 import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
 import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
@@ -158,7 +159,8 @@ fun DownloadsScreen(navController: NavHostController) {
         }
         val bytes = progress[id]
         val fraction = bytes?.let { downloadProgressFraction(it.first, it.second) } ?: -1f
-        item.copy(status = currentStatus, progress = fraction)
+        item.copy(status = currentStatus, progress = fraction,
+            errorMessage = if (currentStatus == DownloadStatus.ERROR) id.toIntOrNull()?.let { DownloadFailureStore.get(it) } else null)
     }
 
     LazyColumn(
@@ -365,6 +367,9 @@ private fun DownloadRow(
                 )
                 StatusPill(status = item.status)
             }
+            if (item.status == DownloadStatus.ERROR && item.errorMessage != null) {
+                Text(item.errorMessage, fontSize = 10.sp, color = colors.textMuted)
+            }
             if (item.status == DownloadStatus.DOWNLOADING) {
                 Spacer(Modifier.height(6.dp))
                 if (item.progress >= 0f) {
@@ -441,6 +446,7 @@ data class DownloadItem(
     var status: DownloadStatus,
     val isVerifiedComplete: Boolean = false,
     var progress: Float = -1f,
+    val errorMessage: String? = null,
 )
 
 enum class DownloadStatus(val label: String) {

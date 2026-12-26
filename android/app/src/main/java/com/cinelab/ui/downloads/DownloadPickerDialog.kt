@@ -85,7 +85,7 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                     if ((title?.targets?.size ?: 0) > 1) {
                         TextButton(onClick = { target = null; sources = emptyList(); error = null; selected = null }) { Text("Change episode") }
                     }
-                    Text("Direct MP4 and experimental HLS. HLS uses the legacy downloader and is not yet available for offline playback in Cinelab. DASH and external subtitles are not supported.")
+                    Text("Direct MP4 and finite transport-stream HLS are supported. Some HLS playlists (including live or fragmented streams) cannot be confirmed for offline playback. DASH and external subtitles are not supported.")
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
                         itemsIndexed(sources) { index, link ->
                             val policy = DownloadSourcePolicy.check(link)

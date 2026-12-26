@@ -14,7 +14,7 @@ import java.util.Locale
 internal object DownloadSourcePolicy {
     enum class Result(val message: String) {
         DIRECT_MP4_CANDIDATE("Direct MP4 source"),
-        HLS_EXPERIMENTAL("HLS via legacy downloader · offline playback not yet verified"),
+        HLS_EXPERIMENTAL("HLS via legacy downloader · finite transport streams only"),
         DASH_NOT_AVAILABLE("DASH downloads are not supported"),
         DRM_NOT_AVAILABLE("Protected downloads are not supported"),
         SEPARATE_AUDIO_NOT_AVAILABLE("Sources with separate audio tracks are not supported"),
