@@ -119,6 +119,7 @@ fun DesktopPlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val subtitleAppearance = remember(context) { PlayerPreferences(context) }
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
 
@@ -1012,6 +1013,12 @@ fun DesktopPlayerScreen(
                     // a transparent background and some padding for readability.
                     subtitleView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     subtitleView?.setPadding(16, 0, 16, 48)
+                    subtitleView?.setApplyEmbeddedStyles(false)
+                    subtitleView?.setFractionalTextSize(subtitleAppearance.subtitleSize.fraction)
+                    subtitleView?.setStyle(androidx.media3.ui.CaptionStyleCompat(
+                        subtitleAppearance.subtitleColor.argb, 0x99000000.toInt(), android.graphics.Color.TRANSPARENT,
+                        androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null
+                    ))
                 }
             },
             modifier = Modifier

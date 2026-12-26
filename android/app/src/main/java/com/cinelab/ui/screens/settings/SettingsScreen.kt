@@ -21,6 +21,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.cinelab.ui.bridge.CinelabBridge
+import com.cinelab.ui.player.PlayerPreferences
+import com.cinelab.ui.player.SubtitleSize
+import com.cinelab.ui.player.SubtitleColor
 import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.AccentSwatches
 import com.cinelab.ui.theme.CinelabThemeDefaults
@@ -39,6 +42,10 @@ fun SettingsScreen(
     var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_plugins", true)) }
     var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getKeyBool(context, "jsdelivr_proxy_key", false)) }
     var nsfwEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "enable_nsfw_on_providers_key", false)) }
+
+    val playerPreferences = remember(context) { PlayerPreferences(context) }
+    var subtitleSize by remember { mutableStateOf(playerPreferences.subtitleSize) }
+    var subtitleColor by remember { mutableStateOf(playerPreferences.subtitleColor) }
 
     // Appearance settings
     var themeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "theme_mode", "0").toIntOrNull() ?: 0) }
@@ -148,7 +155,18 @@ fun SettingsScreen(
         }
         item(key = "subtitles") {
             SettingsCard(title = "SUBTITLES", subtitle = "Subtitle appearance") {
-                SettingsRow(label = "Size and colour", hint = "Not available yet") { UnavailableSetting() }
+                SettingsRow(label = "Subtitle size", hint = "Tap to change") {
+                    TextButton(onClick = {
+                        subtitleSize = SubtitleSize.entries[(subtitleSize.ordinal + 1) % SubtitleSize.entries.size]
+                        playerPreferences.subtitleSize = subtitleSize
+                    }) { Text(subtitleSize.label) }
+                }
+                SettingsRow(label = "Subtitle colour", hint = "Tap to change") {
+                    TextButton(onClick = {
+                        subtitleColor = SubtitleColor.entries[(subtitleColor.ordinal + 1) % SubtitleColor.entries.size]
+                        playerPreferences.subtitleColor = subtitleColor
+                    }) { Text(subtitleColor.label) }
+                }
             }
         }
 
