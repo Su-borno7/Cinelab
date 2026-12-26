@@ -65,11 +65,13 @@ internal object DownloadPickerBackend {
         return if (targets.isEmpty()) LoadResult.Empty else LoadResult.Ready(Title(repo, targets))
     }
 
-    suspend fun sources(title: Title, target: Target): List<ExtractorLink> {
+    data class SourceResult(val links: List<ExtractorLink>, val succeeded: Boolean)
+
+    suspend fun sources(title: Title, target: Target): SourceResult {
         val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
-        title.repository.loadLinks(target.item.episode.data, isCasting = false,
+        val succeeded = title.repository.loadLinks(target.item.episode.data, isCasting = false,
             subtitleCallback = {}, callback = { links.add(it) })
-        return synchronized(links) { links.toList().sortedByDescending { it.quality } }
+        return SourceResult(synchronized(links) { links.toList().sortedByDescending { it.quality } }, succeeded)
     }
 
     sealed interface SubmitResult {

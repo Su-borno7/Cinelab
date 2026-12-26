@@ -52,8 +52,10 @@ internal fun DownloadPickerDialog(provider: String, url: String, onDismiss: () -
         val currentTarget = target ?: return@LaunchedEffect
         loading = true; error = null; sources = emptyList(); selected = null; message = null
         try {
-            sources = withContext(Dispatchers.IO) { DownloadPickerBackend.sources(currentTitle, currentTarget) }
-            if (sources.isEmpty()) error = "No sources were found for this selection. Try again later."
+            val result = withContext(Dispatchers.IO) { DownloadPickerBackend.sources(currentTitle, currentTarget) }
+            sources = result.links
+            if (sources.isEmpty()) error = if (result.succeeded) "No sources were found for this selection. Try again later."
+                else "Could not load sources. Check your connection or provider and try again."
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "Could not load sources. Try again." }
         finally { loading = false }
