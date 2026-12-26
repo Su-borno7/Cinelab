@@ -1917,17 +1917,14 @@ object VideoDownloadManager {
         ) {
             try {
                 if (info != null) {
-                    getDownloadResumePackage(context, info.ep.id)?.let { dpkg ->
-                        downloadFromResume(dpkg) { id, notification ->
-                            displayNotification(context, id, notification)
-                        }
-                    } ?: run {
-                        if (info.links.isEmpty()) return
-                        downloadFromResume(
-                            DownloadResumePackage(info, null)
-                        ) { id, notification ->
-                            displayNotification(context, id, notification)
-                        }
+                    if (info.links.isEmpty()) return
+                    val chosen = chooseDownloadPackage(
+                        info,
+                        getDownloadResumePackage(context, info.ep.id),
+                        !downloadQueueWrapper.downloadItem?.links.isNullOrEmpty(),
+                    )
+                    downloadFromResume(chosen) { id, notification ->
+                        displayNotification(context, id, notification)
                     }
                 } else if (pkg != null) {
                     downloadFromResume(pkg) { id, notification ->
