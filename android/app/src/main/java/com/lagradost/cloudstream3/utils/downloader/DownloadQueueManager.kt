@@ -232,9 +232,20 @@ object DownloadQueueManager {
             // Retry a previous service-start failure without adding a duplicate.
             return@synchronized if (startQueueService(context.applicationContext)) EnqueueResult.ALREADY_QUEUED else EnqueueResult.START_FAILED
         }
+        // Keep the original wrapper for an explicit retry even when the
+        // downloader clears its automatic-resume package on Stop.
+        if (!DownloadRetryStore.save(context.applicationContext, wrapper)) {
+            remove(wrapper.id)
+            return@synchronized EnqueueResult.UNAVAILABLE
+        }
         setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsPending)
         if (startQueueService(context.applicationContext)) EnqueueResult.QUEUED else EnqueueResult.START_FAILED
     }
+
+    /** Returns retained retry metadata; fetching it never starts a transfer. */
+    fun getRetryWrapper(context: Context, id: Int): DownloadQueueWrapper? =
+        DownloadRetryStore.get(context.applicationContext, id)
+            ?: getDownloadResumePackage(context.applicationContext, id)?.toWrapper()
 
     /** Existing entry point for the legacy UI. */
     fun addToQueue(downloadQueueWrapper: DownloadQueueWrapper) = safe {
