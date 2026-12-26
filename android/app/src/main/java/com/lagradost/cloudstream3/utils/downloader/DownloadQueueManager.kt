@@ -6,7 +6,7 @@ import androidx.core.content.ContextCompat
 import com.lagradost.cloudstream3.CloudStreamApp
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.getKeys
-import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKeys
+import com.lagradost.cloudstream3.CloudStreamApp.Companion.removeKey
 import com.lagradost.cloudstream3.CloudStreamApp.Companion.setKey
 import com.lagradost.cloudstream3.MainActivity.Companion.lastError
 import com.lagradost.cloudstream3.mvvm.safe
@@ -73,22 +73,24 @@ object DownloadQueueManager {
                 return@startQueue
             }
 
-            val resumeQueue =
-                getPreResumeIds().filterNot {
-                    VideoDownloadManager.currentDownloads.value.contains(it)
+            // Instances may be extracting links before currentDownloads is populated.
+            // Never enqueue those a second time on activity recreation.
+            val activeIds = VideoDownloadManager.currentDownloads.value +
+                downloadInstances.value.map { it.downloadQueueWrapper.id }
+            val resumeQueue = getPreResumeIds().filterNot { it in activeIds }
+                .mapNotNull { id ->
+                    getDownloadResumePackage(appContext, id)?.toWrapper()
+                        ?: getDownloadQueuePackage(appContext, id)
                 }
-                    .mapNotNull { id ->
-                        getDownloadResumePackage(appContext, id)?.toWrapper()
-                            ?: getDownloadQueuePackage(appContext, id)
-                    }
 
             val newQueue = _queue.updateAndGet { localQueue ->
-                // Add resume packages to the first part of the queue, since they may have been removed from the queue when they started
-                (resumeQueue + localQueue).distinctBy { it.id }.toTypedArray()
+                mergeRecoveredQueue(resumeQueue, localQueue.toList(), activeIds) { it.id }.toTypedArray()
             }
 
-            // Once added to the queue they can be safely removed
-            removeKeys(KEY_RESUME_IN_QUEUE)
+            // Keep markers for active or unreadable entries. They are needed if
+            // the process dies before that download finishes.
+            setKey(QUEUE_KEY, newQueue)
+            resumeQueue.forEach { removeKey(KEY_RESUME_IN_QUEUE, it.id.toString()) }
 
             // Make sure the download buttons display a pending status
             newQueue.forEach { obj ->
