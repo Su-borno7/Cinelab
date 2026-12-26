@@ -205,4 +205,52 @@ class DesktopPlayerPlaybackTest {
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithText("Player closed").assertExists()
     }
+    @Test fun chunkedUnknownLengthDownloadClosesAndIsConfirmed() {
+        val context = rule.activity.applicationContext
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets
+            .open("cinelab-fixture.mp4").use { it.readBytes() }
+        val requestedRange = AtomicReference<String?>(null)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return if (request.method == "HEAD") {
+                    MockResponse().setResponseCode(200).addHeader("Accept-Ranges", "none")
+                } else {
+                    requestedRange.set(request.getHeader("Range"))
+                    MockResponse().setResponseCode(200).addHeader("Content-Type", "video/mp4")
+                        .setChunkedBody(Buffer().write(bytes), 1024)
+                }
+            }
+        }
+        val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val pathKey = context.getString(com.lagradost.cloudstream3.R.string.download_path_key)
+        val previous = preferences.getString(pathKey, null)
+        val base = java.io.File(context.cacheDir, "download-eof-${System.nanoTime()}").apply { mkdirs() }
+        val id = 738201
+        preferences.edit().putString(pathKey, base.absolutePath).commit()
+        val link = object : com.lagradost.cloudstream3.IDownloadableMinimum {
+            override val url = server.url("/fixture.mp4").toString()
+            override val referer = ""
+            override val headers = emptyMap<String, String>()
+        }
+        val manager = com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+        try {
+            val result = kotlinx.coroutines.runBlocking {
+                manager.downloadThing(context, link, "fixture", "Movies", "mp4", false, id, {}, 1)
+            }
+            assertEquals(com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager.DownloadStatus.Success, result)
+            val info = manager.getDownloadFileInfo(context, id)
+            assertNotNull(info)
+            assertEquals(bytes.size.toLong(), info!!.fileLength)
+            assertEquals(bytes.size.toLong(), info.totalBytes)
+            assertNotNull(com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.playableUri(context, id, info))
+            assertEquals(null, requestedRange.get())
+        } finally {
+            com.lagradost.cloudstream3.utils.downloader.DownloadCompletion.clear(context, id)
+            with(com.lagradost.cloudstream3.utils.DataStore) { context.removeKey(manager.KEY_DOWNLOAD_INFO, id.toString()) }
+            if (previous == null) preferences.edit().remove(pathKey).commit()
+            else preferences.edit().putString(pathKey, previous).commit()
+            base.deleteRecursively()
+        }
+    }
+
 }
