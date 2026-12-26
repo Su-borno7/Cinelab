@@ -367,16 +367,9 @@ fun DesktopPlayerScreen(
                 .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
                 .build()
             
-            // Build HTTP data source with headers and referer
-            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
-                val allHeaders = mutableMapOf<String, String>()
-                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
-                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
-                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
-                setAllowCrossProtocolRedirects(true)
-            }
-            
-            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+            val mediaSourceFactory = DefaultMediaSourceFactory(
+                playerDataSourceFactory(context, link.headers, link.referer)
+            )
             val mediaItem = MediaItem.fromUri(link.url)
             val videoOnlySource = mediaSourceFactory.createMediaSource(mediaItem)
             
@@ -535,16 +528,9 @@ fun DesktopPlayerScreen(
         isLoading = true
         
         try {
-            // Build HTTP data source with headers and referer
-            val httpDataSourceFactory = DefaultHttpDataSource.Factory().apply {
-                val allHeaders = mutableMapOf<String, String>()
-                if (link.headers.isNotEmpty()) allHeaders.putAll(link.headers)
-                if (link.referer.isNotEmpty()) allHeaders["Referer"] = link.referer
-                if (allHeaders.isNotEmpty()) setDefaultRequestProperties(allHeaders)
-                setAllowCrossProtocolRedirects(true)
-            }
-            
-            val mediaSourceFactory = DefaultMediaSourceFactory(httpDataSourceFactory)
+            val mediaSourceFactory = DefaultMediaSourceFactory(
+                playerDataSourceFactory(context, link.headers, link.referer)
+            )
             
             // Create video media source
             val mediaItem = MediaItem.fromUri(link.url)
