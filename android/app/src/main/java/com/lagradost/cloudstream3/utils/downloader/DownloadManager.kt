@@ -851,6 +851,10 @@ object VideoDownloadManager {
                 referer = referer,
                 verify = false
             )
+            if (!validDownloadResponse(request.code, startByte, request.headers["Content-Range"], request.headers["Content-Type"])) {
+                request.body.closeQuietly()
+                throw IOException("Unexpected download response")
+            }
             val requestStream = request.body.byteStream()
 
             var read: Int
@@ -870,8 +874,6 @@ object VideoDownloadManager {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                logError(t)
             } finally {
                 requestStream.closeQuietly()
             }
@@ -893,8 +895,8 @@ object VideoDownloadManager {
                 try {
                     // in case
                     start = resolve(start, end, buffer, callback)
-                    // no end defined, so we don't care exactly where it ended
-                    if (end == null) return true
+                    // A short final response is incomplete when the total is known.
+                    if (end == null) return totalLength == null || start == totalLength
                     // we have download more or exactly what we needed
                     if (start >= end) return true
                 } catch (_: IllegalStateException) {
@@ -1042,6 +1044,7 @@ object VideoDownloadManager {
         }
 
         var fileStream: OutputStream? = null
+        var verifiedComplete = false
         //var requestStream: InputStream? = null
         val metadata = DownloadMetaData(
             totalBytes = 0,
@@ -1269,6 +1272,11 @@ object VideoDownloadManager {
                 return@withContext DownloadStatus.InvalidInput
             }
 
+            if (!completeDownloadBytes(metadata.bytesWritten, metadata.totalBytes, pendingData.size)) {
+                metadata.type = DownloadType.IsFailed
+                return@withContext metadata.failedStatus(null)
+            }
+            verifiedComplete = true
             metadata.type = DownloadType.IsDone
             return@withContext DownloadStatus.Success
         } catch (e: IOException) {
@@ -1285,6 +1293,9 @@ object VideoDownloadManager {
             return@withContext metadata.failedStatus(t)
         } finally {
             fileStream?.closeQuietly()
+            if (verifiedComplete && parentId != null) {
+                DownloadCompletion.record(context, parentId, getDownloadFileInfo(context, parentId))
+            }
             //requestStream?.closeQuietly()
             metadata.close()
         }
@@ -1854,9 +1865,6 @@ object VideoDownloadManager {
                     }
 
                     if (connectionResult.success) { // SUCCESS or explicitly stopped
-                        if (connectionResult == DownloadStatus.Success && !isCancelled) {
-                            DownloadCompletion.record(context, id, getDownloadFileInfo(context, id))
-                        }
                         isCompleted = true
                         break
                     } else if (!connectionResult.tryNext || index >= item.links.lastIndex) {
