@@ -23,7 +23,13 @@ import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
+import com.cinelab.ui.theme.LocalSnackbarHost
 import androidx.compose.ui.platform.LocalContext
+import com.lagradost.cloudstream3.services.DownloadQueueService
+import com.lagradost.cloudstream3.utils.downloader.DownloadObjects.DownloadQueueWrapper
+import com.lagradost.cloudstream3.utils.downloader.DownloadQueueManager
+import com.lagradost.cloudstream3.utils.downloader.VideoDownloadManager
+import kotlinx.coroutines.launch
 
 /**
  * Downloads screen matching the desktop's #screen-downloads:
@@ -35,19 +41,59 @@ import androidx.compose.ui.platform.LocalContext
 fun DownloadsScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
-    val downloads = remember { mutableStateListOf<DownloadItem>() }
+    val savedDownloads = remember { mutableStateListOf<DownloadItem>() }
+    val seenQueue = remember { mutableStateMapOf<String, DownloadItem>() }
+    val statuses = remember { mutableStateMapOf<String, VideoDownloadManager.DownloadType>() }
+    val progress = remember { mutableStateMapOf<String, Pair<Long, Long>>() }
+    val queue by DownloadQueueManager.queue.collectAsState()
+    val instances by DownloadQueueService.downloadInstances.collectAsState()
+    val scope = rememberCoroutineScope()
+    val snackbar = LocalSnackbarHost.current
+    var cancelCandidate by remember { mutableStateOf<DownloadItem?>(null) }
+    var statusRevision by remember { mutableIntStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf(false) }
     var retryKey by remember { mutableIntStateOf(0) }
 
-    // Load downloads from the download store
-    LaunchedEffect(retryKey) {
-        isLoading = true
+    // Downloader callbacks can arrive on IO threads: move snapshot updates to Main.
+    DisposableEffect(scope) {
+        val onStatus: (Pair<Int, VideoDownloadManager.DownloadType>) -> Unit = { (id, status) ->
+            scope.launch {
+                val key = id.toString()
+                if (statuses[key] != status) {
+                    statuses[key] = status
+                    statusRevision++
+                }
+            }
+        }
+        val onProgress: (Triple<Int, Long, Long>) -> Unit = { (id, bytes, total) ->
+            scope.launch { progress[id.toString()] = bytes to total }
+        }
+        VideoDownloadManager.downloadStatusEvent += onStatus
+        VideoDownloadManager.downloadProgressEvent += onProgress
+        onDispose {
+            VideoDownloadManager.downloadStatusEvent -= onStatus
+            VideoDownloadManager.downloadProgressEvent -= onProgress
+        }
+    }
+
+    // Retain display-only details for rows that leave the active queue while this
+    // screen is open. Do not retain extractor URLs or request headers here.
+    LaunchedEffect(queue, instances) {
+        (queue.asList() + instances.map { it.downloadQueueWrapper }).forEach { wrapper ->
+            seenQueue[wrapper.id.toString()] = wrapper.toDisplayItem()
+        }
+    }
+
+    // Headers and verified completion are stored on disk; refresh when the
+    // queue or terminal status changes, not on every progress event.
+    LaunchedEffect(retryKey, statusRevision, queue, instances) {
+        if (savedDownloads.isEmpty()) isLoading = true
         loadError = false
         try {
             val stored = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CinelabBridge.loadDownloads(context) }
-            downloads.clear()
-            downloads.addAll(stored.map { info ->
+            savedDownloads.clear()
+            savedDownloads.addAll(stored.map { info ->
                 DownloadItem(
                     id = info.id,
                     name = info.name,
@@ -74,6 +120,35 @@ fun DownloadsScreen(navController: NavHostController) {
         }
     }
 
+    val queuedIds = queue.map { it.id.toString() }.toSet()
+    val activeIds = instances.map { it.downloadQueueWrapper.id.toString() }.toSet()
+    val wrappers = queue.asList() + instances.map { it.downloadQueueWrapper }
+    val titleOnlyIds = wrappers.filter { it.parentId != it.id }.map { it.parentId.toString() }.toSet()
+    val rows = linkedMapOf<String, DownloadItem>()
+    savedDownloads.filterNot { it.id in titleOnlyIds && it.status == DownloadStatus.UNKNOWN && !it.isVerifiedComplete }
+        .forEach { rows[it.id] = it }
+    seenQueue.forEach { (id, item) -> rows.putIfAbsent(id, item) }
+    wrappers.forEach { wrapper -> rows.putIfAbsent(wrapper.id.toString(), wrapper.toDisplayItem()) }
+    val downloads = rows.values.map { item ->
+        val id = item.id
+        val event = statuses[id] ?: id.toIntOrNull()?.let { VideoDownloadManager.downloadStatus[it] }
+        val currentStatus = when {
+            id in queuedIds -> DownloadStatus.QUEUED
+            id in activeIds && event == VideoDownloadManager.DownloadType.IsPaused -> DownloadStatus.INTERRUPTED
+            id in activeIds && event == VideoDownloadManager.DownloadType.IsFailed -> DownloadStatus.ERROR
+            id in activeIds && event == VideoDownloadManager.DownloadType.IsStopped -> DownloadStatus.CANCELLED
+            id in activeIds -> DownloadStatus.DOWNLOADING
+            item.isVerifiedComplete -> DownloadStatus.DONE
+            event == VideoDownloadManager.DownloadType.IsFailed -> DownloadStatus.ERROR
+            event == VideoDownloadManager.DownloadType.IsStopped -> DownloadStatus.CANCELLED
+            event == VideoDownloadManager.DownloadType.IsPaused -> DownloadStatus.INTERRUPTED
+            else -> item.status
+        }
+        val bytes = progress[id]
+        val fraction = bytes?.let { downloadProgressFraction(it.first, it.second) } ?: -1f
+        item.copy(status = currentStatus, progress = fraction)
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -98,7 +173,7 @@ fun DownloadsScreen(navController: NavHostController) {
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Saved download records · management is not yet available here",
+                        text = "Live queue · retry and removal are not yet available",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textFaint,
@@ -113,7 +188,7 @@ fun DownloadsScreen(navController: NavHostController) {
             items(downloads, key = { it.id }) { item ->
                 DownloadRow(item = item, onPlay = {
                     item.id.toIntOrNull()?.let { navController.navigate(CinelabDestination.OfflinePlayer.createRoute(it, item.name)) }
-                })
+                }, onCancel = if (item.id in queuedIds || item.id in activeIds) ({ cancelCandidate = item }) else null)
             }
         }
 
@@ -129,10 +204,35 @@ fun DownloadsScreen(navController: NavHostController) {
             item(key = "empty") {
                 EmptyState(
                     title = "No downloads yet",
-                    description = "No saved download records were found. Download management is not yet available on this screen.",
+                    description = "Choose a source from a title's detail page to start a download.",
                 )
             }
         }
+    }
+
+    cancelCandidate?.let { item ->
+        AlertDialog(
+            onDismissRequest = { cancelCandidate = null },
+            title = { Text("Cancel download?") },
+            text = { Text("Cancel ${item.name}? Partial downloaded data may be deleted.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    cancelCandidate = null
+                    scope.launch {
+                        val id = item.id.toIntOrNull()
+                        val exists = id != null && (DownloadQueueManager.queue.value.any { it.id == id } ||
+                            DownloadQueueService.downloadInstances.value.any { it.downloadQueueWrapper.id == id })
+                        if (id == null || !exists) snackbar.showSnackbar("That download is no longer active.")
+                        else try {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { DownloadQueueManager.cancelDownload(id) }
+                            snackbar.showSnackbar("Cancellation requested.")
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                        catch (_: Exception) { snackbar.showSnackbar("Could not request cancellation. Try again.") }
+                    }
+                }) { Text("Cancel download") }
+            },
+            dismissButton = { TextButton(onClick = { cancelCandidate = null }) { Text("Keep download") } },
+        )
     }
 }
 
@@ -140,6 +240,7 @@ fun DownloadsScreen(navController: NavHostController) {
 private fun DownloadRow(
     item: DownloadItem,
     onPlay: () -> Unit,
+    onCancel: (() -> Unit)?,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
@@ -193,26 +294,23 @@ private fun DownloadRow(
                 )
                 StatusPill(status = item.status)
             }
-            if (item.status == DownloadStatus.DOWNLOADING && item.progress > 0f) {
+            if (item.status == DownloadStatus.DOWNLOADING) {
                 Spacer(Modifier.height(6.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.surface3),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(item.progress)
-                            .background(colors.accent),
-                    )
+                if (item.progress >= 0f) {
+                    LinearProgressIndicator(progress = { item.progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(item.progress * 100).toInt()}%", fontSize = 10.sp, color = colors.textFaint)
+                } else {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
             }
         }
-        if (item.isVerifiedComplete) {
-            TextButton(onClick = onPlay) { Text("Play offline") }
+        Column {
+            if (item.isVerifiedComplete && onCancel == null) {
+                TextButton(onClick = onPlay) { Text("Play offline") }
+            }
+            if (onCancel != null) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+            }
         }
     }
 }
@@ -244,6 +342,23 @@ private fun StatusPill(status: DownloadStatus) {
     }
 }
 
+internal fun downloadProgressFraction(bytes: Long, total: Long): Float =
+    if (bytes < 0 || total <= 0) -1f
+    else (bytes.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
+
+private fun DownloadQueueWrapper.toDisplayItem(): DownloadItem {
+    val queued = downloadItem
+    val resumed = resumePackage?.item?.ep
+    val title = queued?.resultName ?: resumed?.mainName ?: "Download"
+    val episode = queued?.episode?.name ?: resumed?.name
+    return DownloadItem(
+        id = id.toString(),
+        name = episode?.takeIf { it.isNotBlank() && it != title }?.let { "$title · $it" } ?: title,
+        sizeText = queued?.apiName ?: resumed?.sourceApiName.orEmpty(),
+        status = DownloadStatus.UNKNOWN,
+    )
+}
+
 // ═══════════ Data models ═══════════
 
 data class DownloadItem(
@@ -252,7 +367,7 @@ data class DownloadItem(
     val sizeText: String,
     var status: DownloadStatus,
     val isVerifiedComplete: Boolean = false,
-    var progress: Float = 0f,
+    var progress: Float = -1f,
 )
 
 enum class DownloadStatus(val label: String) {
