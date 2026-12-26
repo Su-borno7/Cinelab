@@ -1294,7 +1294,11 @@ object VideoDownloadManager {
         } finally {
             fileStream?.closeQuietly()
             if (verifiedComplete && parentId != null) {
-                DownloadCompletion.record(context, parentId, getDownloadFileInfo(context, parentId))
+                val info = getDownloadFileInfo(context, parentId)
+                DownloadCompletion.record(context, parentId, info)
+                if (DownloadCompletion.isComplete(context, parentId, info)) {
+                    DownloadRetryStore.remove(context, parentId)
+                }
             }
             //requestStream?.closeQuietly()
             metadata.close()
@@ -1666,6 +1670,7 @@ object VideoDownloadManager {
         if (success) {
             context.removeKey(KEY_DOWNLOAD_INFO, id.toString())
             DownloadCompletion.clear(context, id)
+            DownloadRetryStore.remove(context, id)
         }
         return success
     }
