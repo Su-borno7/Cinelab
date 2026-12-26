@@ -42,4 +42,13 @@ class CinelabDestinationTest {
         assertEquals(5, route.substringBefore('?').split('/').size)
     }
 
+    @Test fun `poster and parent urls are independently encoded`() {
+        val poster = "https://example.test/image/বাংলা.jpg?a=1&b=2"
+        val parent = "https://example.test/show?q=a/b"
+        val route = CinelabDestination.Player.createRoute("p", "episode", "Title", true, parent, poster)
+        val args = route.substringAfter('?').split('&').associate { it.substringBefore('=') to it.substringAfter('=') }
+        assertEquals(parent, CinelabDestination.Player.decodeUrl(args.getValue("parentUrl")))
+        assertEquals(poster, CinelabDestination.Player.decodeUrl(args.getValue("posterUrl")))
+    }
+
 }

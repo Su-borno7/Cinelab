@@ -129,7 +129,11 @@ sealed class CinelabDestination(
             )
             val parentEncoded = Base64.encodeToString(parentUrl.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
             val posterEncoded = Base64.encodeToString(posterUrl.toByteArray(Charsets.UTF_8), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-            return "player/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}/${titleEncoded.ifEmpty { "~" }}/$episodeEncoded?parentUrl=${parentEncoded.ifEmpty { "~" }}&posterUrl=${posterEncoded.ifEmpty { "~" }}"
+            val query = listOfNotNull(
+                parentEncoded.takeIf { it.isNotEmpty() }?.let { "parentUrl=$it" },
+                posterEncoded.takeIf { it.isNotEmpty() }?.let { "posterUrl=$it" },
+            ).joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+            return "player/${nameEncoded.ifEmpty { "~" }}/${urlEncoded.ifEmpty { "~" }}/${titleEncoded.ifEmpty { "~" }}/$episodeEncoded$query"
         }
 
         fun decodeName(encoded: String): String =
