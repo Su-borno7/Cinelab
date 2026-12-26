@@ -21,9 +21,9 @@ import { Reveal } from "../hooks/useReveal";
 // advance (the live API path already resolves the newest assets when it
 // works, so this only affects the offline fallback).
 const DESKTOP_WINDOWS_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.30/Cinelab-1.0.30-win-x64.exe";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-win-x64.exe";
 const DESKTOP_LINUX_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.30/Cinelab-1.0.30-linux-x86_64.AppImage";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-linux-x86_64.AppImage";
 const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=15";
 
 type LiveAsset = { v?: string; size?: string; url?: string };
