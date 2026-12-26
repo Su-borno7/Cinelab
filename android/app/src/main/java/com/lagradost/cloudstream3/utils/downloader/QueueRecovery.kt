@@ -35,3 +35,23 @@ internal fun <T> removeQueued(
         if (queue.compareAndSet(current, next)) return true
     }
 }
+
+/** Select cancellation under the same lock used for the queued-to-active transition. */
+internal sealed interface CancellationTarget<out T> {
+    data class Active<T>(val instance: T) : CancellationTarget<T>
+    data object Queued : CancellationTarget<Nothing>
+    data object Missing : CancellationTarget<Nothing>
+}
+
+internal fun <T> selectCancellation(
+    lock: Any,
+    findActive: () -> T?,
+    removeQueued: () -> Boolean,
+): CancellationTarget<T> = synchronized(lock) {
+    val active = findActive()
+    when {
+        active != null -> CancellationTarget.Active(active)
+        removeQueued() -> CancellationTarget.Queued
+        else -> CancellationTarget.Missing
+    }
+}

@@ -188,37 +188,36 @@ object DownloadQueueManager {
     /** Cancels an active download or removes it from queue depending on where it is. */
     fun cancelDownload(id: Int) {
         Log.d(TAG, "Cancelling download: $id")
-
-        val currentInstance = downloadInstances.value.find { it.downloadQueueWrapper.id == id }
-
-        if (currentInstance != null) {
-            currentInstance.cancelDownload()
-        } else {
-            removeFromQueue(id)
+        // Service publishes its instance under this same lock. Removing queued
+        // work synchronously prevents it being popped after cancellation.
+        val target = selectCancellation(queueTransitionLock,
+            findActive = { downloadInstances.value.find { it.downloadQueueWrapper.id == id } },
+            removeQueued = { remove(id) })
+        when (target) {
+            is CancellationTarget.Active -> target.instance.cancelDownload()
+            CancellationTarget.Queued -> setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
+            CancellationTarget.Missing -> Unit
         }
     }
 
     /** Removes all queued items */
     fun removeAllFromQueue() {
-        removeAll().forEach { wrapper ->
+        synchronized(queueTransitionLock) { removeAll() }.forEach { wrapper ->
             setQueueStatus(wrapper.id, VideoDownloadManager.DownloadType.IsStopped)
         }
     }
 
     /** Removes all objects with the same id from the internal persistent queue  */
     fun removeFromQueue(id: Int) {
-        ioSafe {
-            if (remove(id)) {
-                setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
-            }
-        }
+        val removed = synchronized(queueTransitionLock) { remove(id) }
+        if (removed) setQueueStatus(id, VideoDownloadManager.DownloadType.IsStopped)
     }
 
     /** Will move the download queue wrapper to a new position in the queue.
      * If the item does not exist it will also insert it. */
     fun reorderItem(downloadQueueWrapper: DownloadQueueWrapper, newPosition: Int) {
         ioSafe {
-            reorder(downloadQueueWrapper, newPosition)
+            synchronized(queueTransitionLock) { reorder(downloadQueueWrapper, newPosition) }
         }
     }
 
