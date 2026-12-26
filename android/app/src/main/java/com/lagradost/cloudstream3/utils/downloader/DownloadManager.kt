@@ -1002,7 +1002,7 @@ object VideoDownloadManager {
 
         var downloadLength: Long? = null
         // An open-ended range with unknown total cannot prove that EOF is the end of the resource.
-        val canUseRanges = hasRangeSupport && contentLength != null
+        val canUseRanges = canUseDownloadRanges(hasRangeSupport, contentLength, startByte)
 
         val ranges = if (!canUseRanges) {
             // is the equivalent of [0..EOF] as we cant resume, nor can parallelize it

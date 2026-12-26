@@ -49,4 +49,12 @@ class DownloadResponseValidationTest {
         assertTrue(describeDownloadFailure("Download failed", java.io.IOException(
             "Incomplete transfer: written=99, expected=100, chunks=1/1, pending=0")).contains("written=99"))
     }
+    @Test fun `resume at or beyond reported total restarts instead of requesting an invalid range`() {
+        assertTrue(canUseDownloadRanges(true, 1000, 999))
+        assertFalse(canUseDownloadRanges(true, 1000, 1000))
+        assertFalse(canUseDownloadRanges(true, 1000, 1001))
+        assertFalse(canUseDownloadRanges(true, null, 10))
+        assertFalse(canUseDownloadRanges(false, 1000, 10))
+    }
+
 }

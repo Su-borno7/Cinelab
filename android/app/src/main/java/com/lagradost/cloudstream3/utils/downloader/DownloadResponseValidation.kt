@@ -33,3 +33,7 @@ internal fun completeHlsSegments(written: Long, completed: Int, total: Int, pend
 /** Force byte-stable HTTP transfers for range offsets and HEAD/GET comparisons. */
 internal fun identityEncoding(headers: Map<String, String>): Map<String, String> =
     headers.filterKeys { !it.equals("Accept-Encoding", ignoreCase = true) } + ("Accept-Encoding" to "identity")
+
+/** A file already at or past the remote length has no verifiable remaining range. */
+internal fun canUseDownloadRanges(supportsRanges: Boolean, total: Long?, start: Long): Boolean =
+    supportsRanges && total != null && total > 0 && start >= 0 && start < total
