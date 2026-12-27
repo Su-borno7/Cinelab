@@ -308,7 +308,19 @@ class DesktopPlayerPlaybackTest {
                     }
                 }
             }
-            rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+            try {
+                rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+            } catch (failure: Throwable) {
+                var details = "valid=false position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false errorCode=NONE cause=NONE"
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    findPlayer(rule.activity.window.decorView)?.let { player ->
+                        details = "valid=false position=${player.currentPosition} duration=${player.duration} state=${player.playbackState} " +
+                            "playing=${player.isPlaying} playWhenReady=${player.playWhenReady} error=${player.playerError != null} " +
+                            "errorCode=${player.playerError?.errorCodeName ?: "NONE"} cause=${player.playerError?.cause?.javaClass?.simpleName ?: "NONE"}"
+                    }
+                }
+                throw AssertionError("TEST_DIAG $details", failure)
+            }
             readPlayer { it.pause(); it.seekTo(12_000); true }
             rule.waitUntil(10_000) { readPlayer { it.currentPosition >= 12_000 } }
             rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
