@@ -266,7 +266,9 @@ fun SettingsScreen(
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Su-borno7/Cinelab"))
                                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 context.startActivity(intent)
-                            } catch (_: Exception) { }
+                            } catch (_: Exception) {
+                                android.widget.Toast.makeText(context, "Unable to open the repository link.", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         },
                     ) {
                         Icon(

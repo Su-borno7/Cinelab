@@ -373,12 +373,12 @@ private fun DiscoverTab(onRepoAdded: () -> Unit = {}) {
         }
 
         // Status message
-        if (addRepoStatus != null) {
-            val isError = addRepoStatus!!.startsWith("Error") || addRepoStatus!!.startsWith("Failed")
-                || addRepoStatus!!.startsWith("No repository") || addRepoStatus!!.startsWith("Could not")
-            val isLoading = addRepoStatus == "Adding…"
+        addRepoStatus?.let { status ->
+            val isError = status.startsWith("Error") || status.startsWith("Failed")
+                || status.startsWith("No repository") || status.startsWith("Could not")
+            val isLoading = status == "Adding…"
             Text(
-                text = addRepoStatus!!,
+                text = status,
                 fontSize = 11.sp,
                 color = when {
                     isLoading -> colors.textMuted
@@ -425,7 +425,9 @@ private fun DiscoverTab(onRepoAdded: () -> Unit = {}) {
                                 android.net.Uri.parse("https://github.com/Blatzar/cloudstream-extensions"))
                             intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                             context.startActivity(intent)
-                        } catch (_: Exception) { }
+                        } catch (_: Exception) {
+                            android.widget.Toast.makeText(context, "Unable to open the repositories page.", android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     },
                 )
             }

@@ -50,8 +50,9 @@ fun TitleListsDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Adding a title to a list also saves it to your library.")
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (!loading && error != null) {
-                    Text(error!!, color = MaterialTheme.colorScheme.error)
+                val currentError = error
+                if (!loading && currentError != null) {
+                    Text(currentError, color = MaterialTheme.colorScheme.error)
                     TextButton(onClick = { refresh++ }) { Text("Retry") }
                 } else if (!loading && lists.isEmpty()) {
                     Text("No lists yet. Create one in Library.")

@@ -74,7 +74,8 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                 if (error != null) {
                     TextButton(onClick = { if (title == null) retryTitle++ else retrySources++ }) { Text("Try again") }
                 }
-                if (target == null) {
+                val currentTarget = target
+                if (currentTarget == null) {
                     val targets = title?.targets.orEmpty()
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         itemsIndexed(targets) { _, item ->
@@ -82,7 +83,7 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                         }
                     }
                 } else {
-                    Text(target!!.label)
+                    Text(currentTarget.label)
                     if ((title?.targets?.size ?: 0) > 1) {
                         TextButton(onClick = { target = null; sources = emptyList(); error = null; selected = null }) { Text("Change episode") }
                     }

@@ -199,14 +199,15 @@ fun DetailScreen(
                     openPlayer(CinelabDestination.Player.createRoute(
                         providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
                 })
-                if ((group?.sources?.size ?: 0) > 1) {
+                val currentGroup = group
+                if (currentGroup != null && currentGroup.sources.size > 1) {
                     Box {
                         GhostButton(text = "Source: $providerName", modifier = Modifier.widthIn(max = 190.dp), onClick = { sourceMenuOpen = true })
                         DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }) {
-                            rankSources(group!!.sources, { it.name }, healthStore::health, healthStore.preferred(group.key)).forEach { source ->
+                            rankSources(currentGroup.sources, { it.name }, healthStore::health, healthStore.preferred(currentGroup.key)).forEach { source ->
                                 DropdownMenuItem(text = { Text(source.name) }, onClick = {
                                     sourceMenuOpen = false
-                                    healthStore.remember(group.key, source.name)
+                                    healthStore.remember(currentGroup.key, source.name)
                                     if (requestedSource == source) retryKey++ else requestedSource = source
                                 })
                             }

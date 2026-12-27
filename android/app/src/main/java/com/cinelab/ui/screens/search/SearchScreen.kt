@@ -190,9 +190,9 @@ fun SearchScreen(navController: NavHostController) {
         }
         if (hasSearched && !isSearching) {
             // Status message from provider failures/timeouts (if any)
-            if (searchStatusMessage != null) {
+            searchStatusMessage?.let { status ->
                 Text(
-                    text = searchStatusMessage!!,
+                    text = status,
                     fontSize = 11.sp,
                     color = if (searchResults.isEmpty()) colors.danger else colors.textFaint,
                     fontWeight = FontWeight.SemiBold,
