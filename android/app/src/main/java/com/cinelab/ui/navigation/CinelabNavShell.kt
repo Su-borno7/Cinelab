@@ -257,6 +257,7 @@ fun CinelabNavShell(
                     isEpisode = isEpisode,
                     parentUrl = parentUrl,
                     posterUrl = posterUrl,
+                    isBackupAttempt = tried.isNotEmpty(),
                     onExtractionFinished = if (sourceGroup == null) null else { success, elapsed ->
                         health.record(providerName, success, elapsed)
                     },
@@ -267,8 +268,10 @@ fun CinelabNavShell(
                         for (source in ordered) {
                             val backupUrl = if (!isEpisode) source.url else {
                                 if (season == null || episode == null) continue
-                                val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    com.cinelab.ui.bridge.CinelabBridge.loadDetail(context, source.name, source.url)
+                                val detail = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        com.cinelab.ui.bridge.CinelabBridge.loadDetail(context, source.name, source.url)
+                                    }
                                 }
                                 detail?.let { com.cinelab.ui.sources.backupEpisodeUrl(it, season, episode) } ?: continue
                             }

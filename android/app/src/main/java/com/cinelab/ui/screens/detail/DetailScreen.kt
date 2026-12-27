@@ -102,7 +102,9 @@ fun DetailScreen(
                 fallbackStatus = if (index > 0) "Trying backup source…" else null
             }) { source ->
                 val start = android.os.SystemClock.elapsedRealtime()
-                val value = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, source.name, source.url) }
+                val value = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                    withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, source.name, source.url) }
+                }
                 healthStore.record(source.name, value != null, android.os.SystemClock.elapsedRealtime() - start)
                 value
             }

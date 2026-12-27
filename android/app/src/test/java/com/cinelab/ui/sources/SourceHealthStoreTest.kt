@@ -30,4 +30,16 @@ class SourceHealthStoreTest {
         assertEquals(listOf("bad", "good", "unknown"), rankSources(sources, { it }, fresh::health, fresh.preferred(key)))
         assertEquals(listOf("good", "unknown", "bad"), rankSources(sources, { it }, fresh::health, null))
     }
+    @Test fun `group payload round trips source identities without losing url punctuation`() {
+        val first = com.cinelab.ui.components.PosterItem("1", "A/B", null, typeLabel = "Movie",
+            providerName = "Provider / A", providerUrl = "https://example.test/a?x=1&y=2", year = "2020")
+        val second = first.copy(id = "2", providerName = "Provider B", providerUrl = "opaque/data")
+        val group = groupSearchResults(listOf(first, second)).single()
+        val payload = parseSourceGroup(group.toPayload())!!
+        assertEquals(group.key, payload.key)
+        assertEquals(listOf(ProviderSource("Provider / A", "https://example.test/a?x=1&y=2"),
+            ProviderSource("Provider B", "opaque/data")), payload.sources)
+        assertEquals(null, parseSourceGroup("not json"))
+    }
+
 }

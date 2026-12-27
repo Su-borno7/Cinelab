@@ -118,6 +118,7 @@ fun DesktopPlayerScreen(
     onNextEpisode: (String, String) -> Unit = { _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     rememberProgress: Boolean = true,
+    isBackupAttempt: Boolean = false,
     onExtractionFinished: ((Boolean, Long) -> Unit)? = null,
     tryBackupSource: (suspend () -> Boolean)? = null,
     onBack: () -> Unit
@@ -133,7 +134,7 @@ fun DesktopPlayerScreen(
     var currentLinkIndex by remember { mutableIntStateOf(0) }
     var isExtracting by remember { mutableStateOf(true) }
     var extractionError by remember { mutableStateOf<String?>(null) }
-    var tryingBackupSource by remember { mutableStateOf(false) }
+    var tryingBackupSource by remember { mutableStateOf(isBackupAttempt) }
 
     // Player state
     var isPlaying by remember { mutableStateOf(false) }
@@ -192,7 +193,9 @@ fun DesktopPlayerScreen(
         
         val start = SystemClock.elapsedRealtime()
         val extractedLinks = try {
-            withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
+            if (tryBackupSource != null) kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
+            } else withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         onExtractionFinished?.invoke(!extractedLinks.isNullOrEmpty(), SystemClock.elapsedRealtime() - start)
 
