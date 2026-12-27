@@ -6473,6 +6473,29 @@ const goBack = () => {
 $('#tb-back').addEventListener('click', goBack);
 $('#tb-min').addEventListener('click', () => api.window.minimize());
 $('#tb-close').addEventListener('click', () => api.window.close());
+const REPORT_ISSUE_URL = 'https://github.com/Su-borno7/Cinelab/issues/new';
+$('#tb-report').addEventListener('click', async () => {
+  let url = REPORT_ISSUE_URL;
+  try {
+    const info = await api.appInfo();
+    const body = [
+      '## What happened?',
+      '',
+      '',
+      '## Steps to reproduce',
+      '1. ',
+      '',
+      '## What did you expect?',
+      '',
+      '',
+      '## Build',
+      `- Cinelab Desktop ${info.version} (${info.platform})`,
+      `- Electron ${info.electron}`,
+    ].join('\n');
+    url += `?labels=bug&title=${encodeURIComponent('desktop: ')}&body=${encodeURIComponent(body)}`;
+  } catch { /* open a plain issue form if app info is unavailable */ }
+  try { api.openExternal(url); } catch { /* ignore */ }
+});
 const maxBtn = $('#tb-max');
 maxBtn.addEventListener('click', async () => {
   await api.window.toggleMaximize();

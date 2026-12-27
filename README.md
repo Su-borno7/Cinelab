@@ -4,7 +4,7 @@
 
 <sub>The Cinelab wordmark — flat cinema-red on dark, like the app you know.</sub>
 
-**Cinelab is a free and open-source media centre** for Android (including Android TV) and PC, built around the
+**Cinelab is a free and open-source media centre** for PC (Windows & Linux), built around the
 community extension ecosystem (CloudStream-compatible). It plays movies, TV series and
 anime from community extensions, with no account and no subscription.
 
@@ -14,6 +14,11 @@ third-party, GPL-compatible `.cs3` packages that you install explicitly. See
 
 > Cinelab is an independent project and is **not affiliated with or endorsed by** the
 > CloudStream project or its authors.
+
+> **Android — in development.** The Android version of Cinelab (phones, tablets and
+> Android TV) is currently in development and will be available soon. We kindly ask our
+> users to cooperate with us and bear with this period — thank you for your patience.
+> The [Windows & Linux desktop app](#cinelab-for-pc-desktop--bridge) is available today.
 
 ## Project layout
 

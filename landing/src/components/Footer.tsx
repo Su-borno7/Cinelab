@@ -1,4 +1,4 @@
-import { ArrowUp, Code2, Heart, Rss, Star } from "lucide-react";
+import { ArrowUp, Bug, Code2, Heart, Rss, Star } from "lucide-react";
 import { Logo } from "./Navbar";
 
 const columns = [
@@ -108,6 +108,15 @@ export default function Footer() {
             Made with <Heart className="h-4 w-4 fill-accent-500 text-accent-500" aria-hidden="true" /> by
             viewers, for viewers
           </p>
+          <a
+            href="https://github.com/Su-borno7/Cinelab/issues/new"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors duration-300 hover:text-lamp-400"
+          >
+            <Bug className="h-4 w-4" aria-hidden="true" />
+            Report a problem
+          </a>
           <a
             href="#top"
             className="glass group flex items-center gap-2 rounded-full py-2 pl-4 pr-2 text-sm font-medium text-paper/90 transition-all duration-300 hover:border-lamp-400/40 hover:text-lamp-400"

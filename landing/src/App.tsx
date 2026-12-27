@@ -1,3 +1,4 @@
+import AndroidNotice from "./components/AndroidNotice";
 import Navbar from "./components/Navbar";
 import Hero from "./components/Hero";
 import DeviceShowcase from "./components/DeviceShowcase";
@@ -20,6 +21,7 @@ export default function App() {
       >
         Skip to content
       </a>
+      <AndroidNotice />
       <Navbar />
       <main id="main" tabIndex={-1}>
         <Hero />

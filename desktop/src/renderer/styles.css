@@ -122,6 +122,8 @@ input, select, textarea { font-family: inherit; }
 .nav-item.active::after { transform: scaleX(1); }
 .tb-back { -webkit-app-region: no-drag; }
 .topbar-right { display: flex; align-items: center; gap: 10px; height: 100%; -webkit-app-region: no-drag; }
+.nav-report { padding: 0 12px; color: var(--text-faint); }
+.nav-report:hover { color: var(--text); }
 .nav-settings { padding: 0 12px; }
 .nav-settings span { display: none; }
 @media (min-width: 1240px) { .nav-settings span { display: inline; } }

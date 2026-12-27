@@ -133,7 +133,7 @@ export default function Hero() {
       id="top"
       ref={sectionRef}
       onMouseMove={handleMouse}
-      className="grain relative overflow-hidden pb-16 pt-28 sm:pt-36 lg:pb-24"
+      className="grain relative overflow-hidden pb-16 pt-10 sm:pt-14 lg:pb-24 lg:pt-16"
       aria-label="Cinelab introduction"
     >
       {/* ambient background: projector beam + warm glow */}
