@@ -40,12 +40,13 @@ internal object UpdateSession {
 internal fun UpdatePromptHost(
     isPlayer: Boolean,
     snackbar: SnackbarHostState,
+    checkerOverride: AppUpdateChecker? = null,
     content: @Composable (onManualCheck: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { PreferenceManager.getDefaultSharedPreferences(context.applicationContext) }
-    val checker = remember { AppUpdateChecker() }
+    val checker = remember(checkerOverride) { checkerOverride ?: AppUpdateChecker() }
     var inFlight by remember { mutableStateOf(false) }
     var manualRequested by remember { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<UpdateRelease?>(null) }

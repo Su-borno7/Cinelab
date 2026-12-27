@@ -4,6 +4,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -154,6 +157,47 @@ class DesktopPlayerPlaybackTest {
             }
         } finally {
             rule.activityRule.scenario.onActivity { it.requestedOrientation = original }
+        }
+    }
+
+    @Test fun updatePromptWaitsForPlayerAndSkipStillAllowsManualCheck() {
+        val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(rule.activity.applicationContext)
+        val key = "cinelab_skipped_update_version"
+        val previous = preferences.getString(key, null)
+        val requests = java.util.concurrent.atomic.AtomicInteger()
+        val checker = com.cinelab.ui.updates.AppUpdateChecker {
+            requests.incrementAndGet()
+            """[{"tag_name":"android-v999.0.0","body":"Release notes","assets":[]}]"""
+        }
+        try {
+            preferences.edit().remove(key).commit()
+            rule.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    var player by remember { mutableStateOf(true) }
+                    CinelabTheme {
+                        com.cinelab.ui.updates.UpdatePromptHost(player, remember { SnackbarHostState() }, checker) { check ->
+                            Column {
+                                TextButton(onClick = check) { Text("Check updates") }
+                                TextButton(onClick = { player = false }) { Text("Leave player") }
+                            }
+                        }
+                    }
+                }
+            }
+            rule.onNodeWithText("Check updates").performClick()
+            rule.waitUntil(10_000) { requests.get() > 0 }
+            rule.waitForIdle()
+            assertTrue(rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isEmpty())
+            rule.onNodeWithText("Leave player").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Made With Love 💙 By SUBORNO").assertExists()
+            rule.onNodeWithText("Skip version").performClick()
+            assertEquals("999.0.0", preferences.getString(key, null))
+            rule.onNodeWithText("Check updates").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Later").performClick()
+        } finally {
+            preferences.edit().apply { if (previous == null) remove(key) else putString(key, previous) }.commit()
         }
     }
 
