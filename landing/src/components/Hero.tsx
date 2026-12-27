@@ -57,9 +57,9 @@ export default function Hero() {
 
             <Reveal delay={200}>
               <p className="mt-6 max-w-md text-lg leading-relaxed text-muted">
-                Cinelab is the free, open-source media centre for your PC — Windows &amp; Linux,
-                ready to download today. Add community extensions once and your films, series and
-                anime play beautifully,{" "}
+                Cinelab is the free, open-source media centre for PC and phone — Windows, Linux
+                &amp; Android, ready to download today. Add community extensions once and your films,
+                series and anime play beautifully,{" "}
                 <span className="font-medium text-paper">everywhere.</span>
               </p>
             </Reveal>

@@ -8,7 +8,7 @@ const included = [
   "CloudStream-compatible extension catalog",
   "4K HDR streaming & offline downloads",
   "Subtitles in 30+ languages",
-  "Windows & Linux apps today — Android in development",
+  "Windows, Linux & Android apps today",
   "Lifetime updates — always free",
 ];
 

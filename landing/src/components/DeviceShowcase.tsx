@@ -183,13 +183,13 @@ const frames = [
   {
     icon: Smartphone,
     title: "Android",
-    detail: "In development — coming soon",
-    body: "Touch-first browsing, downloads and the in-app updater. The Android build is being rebuilt right now.",
+    detail: "Phones & TV — available today",
+    body: "Touch-first browsing, downloads and the in-app updater — one APK for phones, tablets and Android TV.",
   },
   {
     icon: Tv,
     title: "Android TV",
-    detail: "In development — coming soon",
+    detail: "Available today — same APK",
     body: "The same APK ships a TV banner and remote-friendly layouts for the living room.",
   },
   {

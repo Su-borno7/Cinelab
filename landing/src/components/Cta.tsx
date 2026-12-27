@@ -3,7 +3,6 @@ import {
   AppWindow,
   BadgeCheck,
   Download,
-  Hourglass,
   ListPlus,
   MonitorDown,
   Play,
@@ -22,12 +21,14 @@ const DESKTOP_WINDOWS_URL =
   "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-win-x64.exe";
 const DESKTOP_LINUX_URL =
   "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-linux-x86_64.AppImage";
-const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=15";
+const ANDROID_APK_URL =
+  "https://github.com/Su-borno7/Cinelab/releases/download/android-v1.0.62/Cinelab-1.0.62-android.apk";
+const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=25";
 
 type LiveAsset = { v?: string; size?: string; url?: string };
 
 function useReleases() {
-  const [live, setLive] = useState<{ windows?: LiveAsset; linux?: LiveAsset }>({});
+  const [live, setLive] = useState<{ windows?: LiveAsset; linux?: LiveAsset; android?: LiveAsset }>({});
   useEffect(() => {
     let cancelled = false;
     fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } })
@@ -37,16 +38,19 @@ function useReleases() {
         const find = (prefix: string) =>
           rels.find((r) => !r.prerelease && typeof r.tag_name === "string" && r.tag_name.startsWith(prefix));
         const desktopRel = find("desktop-v");
+        const androidRel = find("android-v");
         const fmt = (b?: number) => (typeof b === "number" ? `${(b / 1048576).toFixed(1)} MB` : undefined);
         const pick = (rel: { assets?: { name?: string; browser_download_url?: string; size?: number }[] } | undefined, ext: string) =>
           (rel?.assets || []).find((a) => String(a?.name || "").toLowerCase().endsWith(ext));
         const exe = pick(desktopRel, ".exe");
         const appImage = pick(desktopRel, ".appimage");
+        const apk = pick(androidRel, ".apk");
         const ver = (tag?: string, prefix?: string) =>
           typeof tag === "string" && prefix && tag.startsWith(prefix) ? tag.slice(prefix.length) : undefined;
         setLive({
           windows: exe ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(exe.size), url: exe.browser_download_url } : undefined,
           linux: appImage ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(appImage.size), url: appImage.browser_download_url } : undefined,
+          android: apk ? { v: ver(androidRel!.tag_name, "android-v"), size: fmt(apk.size), url: apk.browser_download_url } : undefined,
         });
       })
       .catch(() => undefined); // offline/rate-limited → pinned fallbacks below
@@ -93,6 +97,10 @@ export default function Cta() {
       href: l?.url ?? p.href,
       detail: l ? `${l.v ? `v${l.v} · ` : ""}${l.size ?? p.fallback}` : p.fallback,
     };
+  };
+  const androidMeta = {
+    href: live.android?.url ?? ANDROID_APK_URL,
+    detail: live.android ? `${live.android.v ? `v${live.android.v} · ` : ""}${live.android.size ?? "APK"}` : "APK",
   };
   return (
     <section id="download" className="relative overflow-x-hidden scroll-mt-28 py-16 sm:py-20" aria-label="Download Cinelab">
@@ -153,31 +161,36 @@ export default function Cta() {
           })}
         </div>
 
-        {/* ── Android — muted, horizontal, in development ── */}
+        {/* ── Android — one APK for phones, tablets & Android TV ── */}
         <div
-          className="mx-auto mt-4 flex max-w-4xl flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line/70 bg-ink-900 px-5 py-4"
-          aria-label="Android availability"
+          className="mx-auto mt-4 flex max-w-4xl flex-wrap items-center gap-x-5 gap-y-4 rounded-2xl border border-line bg-ink-800 px-5 py-4 sm:flex-nowrap"
+          aria-label="Download for Android"
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-line bg-ink-800">
-            <Smartphone className="h-5 w-5 text-muted" aria-hidden="true" />
+          <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-accent-500/30 bg-accent-500/10">
+            <Smartphone className="h-7 w-7 text-accent-400" aria-hidden="true" />
           </span>
-          <span className="min-w-0 flex-1 basis-52">
-            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-paper/85">
+          <span className="min-w-0 flex-1 basis-56">
+            <span className="flex flex-wrap items-center gap-2 text-base font-extrabold text-paper">
               Android
-              <span className="tc rounded-sm border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-muted">
-                In development
+              <span className="tc rounded-sm border border-accent-500/40 bg-accent-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.16em] text-accent-400">
+                Phones &amp; TV
               </span>
             </span>
             <span className="mt-0.5 block text-xs leading-relaxed text-muted">
-              Phones &amp; Android TV are being rebuilt — the Windows &amp; Linux builds are ready today.
+              One APK for phones, tablets and Android TV — sideload it from GitHub Releases.
+            </span>
+            <span className="mt-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted">
+              <MonitorDown className="h-3.5 w-3.5" aria-hidden="true" /> {androidMeta.detail} · Free
             </span>
           </span>
-          <span
-            aria-disabled="true"
-            className="inline-flex shrink-0 cursor-not-allowed items-center gap-2 rounded-full border border-line px-4 py-2 text-xs font-semibold text-muted"
+          <a
+            href={androidMeta.href}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-full bg-accent-500 px-6 py-3.5 text-sm font-semibold text-white transition-all duration-300 hover:bg-accent-400 active:scale-[0.98] sm:w-auto"
           >
-            <Hourglass className="h-3.5 w-3.5" aria-hidden="true" /> Coming soon
-          </span>
+            <Download className="h-4 w-4" aria-hidden="true" /> Download for Android
+          </a>
         </div>
 
         {/* ── install strip — three compact horizontal steps ── */}

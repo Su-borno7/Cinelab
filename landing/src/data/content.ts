@@ -45,7 +45,7 @@ export const darkPosters = posters.filter(
 
 export const stats = [
   { value: 0, suffix: "", label: "Ads, trackers & telemetry", decimals: 0 },
-  { value: 2, suffix: "", label: "Native platforms — Windows & Linux", decimals: 0 },
+  { value: 3, suffix: "", label: "Native platforms — Windows, Linux & Android", decimals: 0 },
   { value: 100, suffix: "%", label: "Open source (GPL-3.0)", decimals: 0 },
   { value: 100, suffix: "%", label: "Free forever — no account", decimals: 0 },
 ];
@@ -112,7 +112,7 @@ export const faqs = [
   },
   {
     q: "Which devices can I watch on?",
-    a: "Today: Windows 10/11 PCs and Linux (AppImage) — both ready to download. The Android version for phones, tablets and Android TV is in development and will be available soon; we kindly ask for your cooperation and patience in the meantime. Fire TV sideloading and store listings will follow the Android release. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
+    a: "Today: Windows 10/11 PCs (installer), Linux (AppImage, x86_64) and Android — one APK for phones, tablets and Android TV, sideloaded straight from GitHub Releases. Fire TV sideloading and store listings will follow the Android release. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
   },
   {
     q: "Where does the content come from?",
