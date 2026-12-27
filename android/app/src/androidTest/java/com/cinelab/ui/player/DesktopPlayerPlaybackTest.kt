@@ -309,9 +309,11 @@ class DesktopPlayerPlaybackTest {
                 }
             }
             rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+            readPlayer { it.pause(); it.seekTo(12_000); true }
+            rule.waitUntil(10_000) { readPlayer { it.currentPosition >= 12_000 } }
             rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             rule.onNodeWithText("Player closed").assertExists()
-            rule.waitUntil(10_000) { (CinelabBridge.getWatchProgress(url, "test")?.first ?: 0L) > 0L }
+            rule.waitUntil(10_000) { (CinelabBridge.getWatchProgress(url, "test")?.first ?: 0L) >= 12_000L }
         } finally {
             preferences.edit().apply { if (existed) putBoolean("remember_pos", oldValue) else remove("remember_pos") }.commit()
         }

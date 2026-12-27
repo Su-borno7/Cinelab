@@ -729,13 +729,16 @@ fun DesktopPlayerScreen(
                 videoMediaSource
             }
             
+            // Read history on IO before starting this source, so an old read cannot seek a new source.
+            val savedProgress = withContext(Dispatchers.IO) {
+                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true))
+                    CinelabBridge.getWatchProgress(providerUrl, providerName) else null
+            }
             exoPlayer.setMediaSource(mergedSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
 
             // Restore saved watch position (continue watching)
-            val savedProgress = if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true))
-                CinelabBridge.getWatchProgress(providerUrl, providerName) else null
             if (savedProgress != null) {
                 val (savedPos, savedDur) = savedProgress
                 // Only restore if position is meaningful and not near the end (> 95% watched = start over)
