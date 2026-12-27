@@ -22,6 +22,7 @@ import com.cinelab.ui.components.GhostButton
 import com.cinelab.ui.player.WindowStateManager
 import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private const val SKIPPED_VERSION_KEY = "cinelab_skipped_update_version"
@@ -52,12 +53,18 @@ internal fun UpdatePromptHost(
     var pendingRelease by remember { mutableStateOf<UpdateRelease?>(null) }
     var pendingMessage by remember { mutableStateOf<String?>(null) }
     var safeToShow by remember { mutableStateOf(false) }
+    var deferredCheck by remember { mutableStateOf(false) }
+    var checkJob by remember { mutableStateOf<Job?>(null) }
 
     fun startCheck(manual: Boolean) {
         if (manual) manualRequested = true
+        if (isPlayer || !safeToShow) {
+            deferredCheck = true
+            return
+        }
         if (inFlight) return
         inFlight = true
-        scope.launch {
+        checkJob = scope.launch {
             try {
                 val result = checker.check(CinelabBridge.getAppVersion(context))
                 val isManual = manualRequested
@@ -80,14 +87,25 @@ internal fun UpdatePromptHost(
     // Wait for the first frame so startup and playback are never blocked by I/O.
     LaunchedEffect(Unit) {
         withFrameNanos { }
-        if (UpdateSession.beginAutomaticCheck()) startCheck(false)
+        if (UpdateSession.beginAutomaticCheck()) deferredCheck = true
     }
-    // Navigation transitions can leave an outgoing player composed briefly after its route changes.
+    // Cancel a running HTTP call on player entry; retry only after player disposal.
     LaunchedEffect(isPlayer) {
         safeToShow = false
-        if (!isPlayer) {
+        if (isPlayer) {
+            if (inFlight) {
+                deferredCheck = true
+                checkJob?.cancel()
+            }
+        } else {
             while (WindowStateManager.isPlayerActive()) delay(100)
             safeToShow = true
+        }
+    }
+    LaunchedEffect(safeToShow, isPlayer, inFlight, deferredCheck) {
+        if (safeToShow && !isPlayer && !inFlight && deferredCheck) {
+            deferredCheck = false
+            startCheck(false)
         }
     }
     LaunchedEffect(pendingMessage, safeToShow, isPlayer) {

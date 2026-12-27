@@ -185,10 +185,11 @@ class DesktopPlayerPlaybackTest {
                 }
             }
             rule.onNodeWithText("Check updates").performClick()
-            rule.waitUntil(10_000) { requests.get() > 0 }
             rule.waitForIdle()
+            assertEquals("checks must wait until playback ends", 0, requests.get())
             assertTrue(rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isEmpty())
             rule.onNodeWithText("Leave player").performClick()
+            rule.waitUntil(10_000) { requests.get() > 0 }
             rule.waitUntil(10_000) { rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Made With Love 💙 By SUBORNO").assertExists()
             rule.onNodeWithText("Skip version").performClick()

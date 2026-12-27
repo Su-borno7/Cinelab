@@ -4,9 +4,16 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.net.URI
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.util.concurrent.TimeUnit
 
 internal const val RELEASES_PAGE = "https://github.com/Su-borno7/Cinelab/releases"
@@ -74,9 +81,9 @@ internal fun selectLatestUpdate(json: String, current: String): UpdateCheckResul
     } catch (_: Exception) { UpdateCheckResult.Failed }
 }
 
-internal class AppUpdateChecker(private val fetch: () -> String = ::fetchReleases) {
+internal class AppUpdateChecker(private val fetch: (() -> String)? = null) {
     suspend fun check(current: String): UpdateCheckResult = withContext(Dispatchers.IO) {
-        try { selectLatestUpdate(fetch(), current) }
+        try { selectLatestUpdate(if (fetch != null) fetch.invoke() else fetchReleases(), current) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { UpdateCheckResult.Failed }
     }
@@ -88,23 +95,37 @@ private val updateHttpClient = OkHttpClient.Builder()
     .followSslRedirects(false)
     .build()
 
-private fun fetchReleases(): String {
+private suspend fun fetchReleases(): String = suspendCancellableCoroutine { continuation ->
     val request = Request.Builder().url(API_URL)
         .header("Accept", "application/vnd.github+json")
         .header("User-Agent", "Cinelab-Android").build()
-    updateHttpClient.newCall(request).execute().use { response ->
-        check(response.isSuccessful)
-        val body = response.body ?: error("Empty response")
-        return body.charStream().use { reader ->
-            val output = StringBuilder()
-            val buffer = CharArray(4096)
-            while (true) {
-                val count = reader.read(buffer)
-                if (count < 0) break
-                check(output.length + count <= MAX_RESPONSE_CHARS)
-                output.append(buffer, 0, count)
-            }
-            output.toString()
+    val call = updateHttpClient.newCall(request)
+    continuation.invokeOnCancellation { call.cancel() }
+    call.enqueue(object : Callback {
+        override fun onFailure(call: Call, error: IOException) {
+            if (continuation.isActive) continuation.resumeWithException(error)
         }
-    }
+        override fun onResponse(call: Call, response: Response) {
+            try {
+                val body = response.use {
+                    check(it.isSuccessful)
+                    val reader = (it.body ?: error("Empty response")).charStream()
+                    reader.use {
+                        val output = StringBuilder()
+                        val buffer = CharArray(4096)
+                        while (true) {
+                            val count = it.read(buffer)
+                            if (count < 0) break
+                            check(output.length + count <= MAX_RESPONSE_CHARS)
+                            output.append(buffer, 0, count)
+                        }
+                        output.toString()
+                    }
+                }
+                if (continuation.isActive) continuation.resume(body)
+            } catch (error: Exception) {
+                if (continuation.isActive) continuation.resumeWithException(error)
+            }
+        }
+    })
 }
