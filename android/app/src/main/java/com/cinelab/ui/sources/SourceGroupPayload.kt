@@ -12,7 +12,7 @@ internal const val SOURCE_EPISODE_STATE = "cinelab_source_episode"
 /** Small saved-state payload scoped to this navigation entry, not a global URL cache. */
 internal fun SearchSourceGroup.toPayload(): String {
     val list = JSONArray()
-    sources.take(30).forEach { item ->
+    sources.forEach { item ->
         if (!item.providerName.isNullOrBlank() && !item.providerUrl.isNullOrBlank()) {
             list.put(JSONObject().put("name", item.providerName).put("url", item.providerUrl))
         }
@@ -26,7 +26,7 @@ internal fun parseSourceGroup(value: String?): SourceGroupPayload? = try {
     if (value.isNullOrBlank() || value.length > 100_000) null else {
         val obj = JSONObject(value)
         val array = obj.getJSONArray("sources")
-        val sources = (0 until minOf(array.length(), 30)).mapNotNull { index ->
+        val sources = (0 until array.length()).mapNotNull { index ->
             val entry = array.optJSONObject(index) ?: return@mapNotNull null
             val name = entry.optString("name")
             val url = entry.optString("url")

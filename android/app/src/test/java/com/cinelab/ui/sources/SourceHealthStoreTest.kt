@@ -42,4 +42,14 @@ class SourceHealthStoreTest {
         assertEquals(null, parseSourceGroup("not json"))
     }
 
+    @Test fun `group payload retains more than thirty matching providers`() {
+        val results = (1..35).map { index ->
+            com.cinelab.ui.components.PosterItem("$index", "Title", null, typeLabel = "Movie",
+                providerName = "Provider $index", providerUrl = "https://example.test/$index")
+        }
+        val group = groupSearchResults(results).single()
+        assertEquals(35, group.sourceCount)
+        assertEquals(35, parseSourceGroup(group.toPayload())!!.sources.size)
+    }
+
 }
