@@ -195,9 +195,13 @@ fun DetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
+                    openPlayer(CinelabDestination.Player.createRoute(
+                        providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
+                })
                 if ((group?.sources?.size ?: 0) > 1) {
                     Box {
-                        GhostButton(text = "Source: $providerName", onClick = { sourceMenuOpen = true })
+                        GhostButton(text = "Source: $providerName", modifier = Modifier.widthIn(max = 190.dp), onClick = { sourceMenuOpen = true })
                         DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }) {
                             rankSources(group!!.sources, { it.name }, healthStore::health, healthStore.preferred(group.key)).forEach { source ->
                                 DropdownMenuItem(text = { Text(source.name) }, onClick = {
@@ -209,10 +213,6 @@ fun DetailScreen(
                         }
                     }
                 }
-                AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
-                    openPlayer(CinelabDestination.Player.createRoute(
-                        providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
-                })
                 IconButton(modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.surface2).border(1.dp, colors.accent.copy(alpha = 0.25f), RoundedCornerShape(50)), onClick = { showLibraryDialog = true }, enabled = detailState.value != null) {
                     Icon(if (isInLibrary) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
                         contentDescription = if (isInLibrary) "Bookmarked" else "Bookmark", tint = colors.text)

@@ -379,7 +379,7 @@ private fun HeroBanner(
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         com.cinelab.ui.components.AccentButton("▶ Play", onClick = { onPlay(item) })
-                        com.cinelab.ui.components.GhostButton("More info", onClick = { onInfo(item) })
+                        com.cinelab.ui.components.GhostButton("More info", onDark = true, onClick = { onInfo(item) })
                     }
                 }
             }

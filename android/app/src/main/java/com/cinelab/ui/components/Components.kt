@@ -354,6 +354,7 @@ fun GhostButton(
     small: Boolean = false,
     enabled: Boolean = true,
     destructive: Boolean = false,
+    onDark: Boolean = false,
 ) {
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(50)
@@ -364,8 +365,8 @@ fun GhostButton(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(if (pressed) colors.accent.copy(alpha = 0.22f) else colors.surface2)
-            .border(1.dp, if (destructive) colors.accent.copy(alpha = 0.7f) else colors.accent.copy(alpha = 0.25f), shape)
+            .background(if (pressed) colors.accent.copy(alpha = 0.35f) else if (onDark) Color(0xC51B1517) else colors.surface2)
+            .border(1.dp, if (destructive) colors.accent.copy(alpha = 0.7f) else colors.accent.copy(alpha = 0.35f), shape)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (small) 12.dp else 17.dp,
@@ -377,7 +378,9 @@ fun GhostButton(
             text = text,
             fontSize = if (small) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
-            color = if (!enabled) colors.textFaint else if (destructive) colors.accent else colors.text,
+            color = if (!enabled) colors.textFaint else if (destructive) colors.accent else if (onDark) Color.White else colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             letterSpacing = 0.3.sp,
         )
     }
