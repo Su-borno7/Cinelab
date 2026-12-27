@@ -194,8 +194,8 @@ fun DownloadsScreen(navController: NavHostController) {
                         letterSpacing = 1.6.sp,
                     )
                 }
-                TextButton(enabled = !operationRunning && downloads.any { it.status == DownloadStatus.DONE },
-                    onClick = { clearConfirmation = true }) { Text("Clear finished") }
+                GhostButton(text = "Clear finished", enabled = !operationRunning && downloads.any { it.status == DownloadStatus.DONE },
+                    onClick = { clearConfirmation = true }, destructive = true)
             }
         }
 
@@ -382,13 +382,13 @@ private fun DownloadRow(
         }
         Column {
             if (item.isVerifiedComplete && onCancel == null) {
-                TextButton(onClick = onPlay) { Text("Play offline") }
+                AccentButton(text = "Play offline", onClick = onPlay)
             }
             if (onCancel != null) {
-                TextButton(onClick = onCancel) { Text("Cancel") }
+                GhostButton(text = "Cancel", onClick = onCancel, destructive = true)
             }
-            if (onRetry != null) TextButton(onClick = onRetry) { Text("Retry") }
-            if (onRemove != null) TextButton(onClick = onRemove) { Text("Remove") }
+            if (onRetry != null) AccentButton(text = "Retry", onClick = onRetry)
+            if (onRemove != null) GhostButton(text = "Remove", onClick = onRemove, destructive = true)
         }
     }
 }

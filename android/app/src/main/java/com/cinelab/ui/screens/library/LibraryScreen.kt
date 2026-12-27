@@ -223,7 +223,7 @@ fun LibraryScreen(navController: NavHostController) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Lists", modifier = Modifier.weight(1f), color = colors.text, fontWeight = FontWeight.Bold)
-                    TextButton(enabled = !isLoading && listError == null, onClick = { editingCollection = null; showNameDialog = true }) { Text("New list") }
+                    AccentButton(text = "New list", enabled = !isLoading && listError == null, onClick = { editingCollection = null; showNameDialog = true })
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.cinelab.ui.components.FilterChip(label = "All", selected = selectedCollectionId == null, onClick = { selectedCollectionId = null })
@@ -234,13 +234,13 @@ fun LibraryScreen(navController: NavHostController) {
                 }
                 collections.firstOrNull { it.id == selectedCollectionId }?.let { selected ->
                     Row {
-                        TextButton(onClick = { editingCollection = selected; showNameDialog = true }) { Text("Rename") }
-                        TextButton(onClick = { deletingCollection = selected }) { Text("Delete") }
+                        GhostButton(text = "Rename", onClick = { editingCollection = selected; showNameDialog = true })
+                        GhostButton(text = "Delete", onClick = { deletingCollection = selected }, destructive = true)
                     }
                 }
                 listError?.let {
                     Text(it, color = MaterialTheme.colorScheme.error)
-                    TextButton(onClick = { refreshKey++ }) { Text("Retry") }
+                    AccentButton(text = "Retry", onClick = { refreshKey++ })
                 }
             }
         }

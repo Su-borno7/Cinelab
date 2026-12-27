@@ -378,13 +378,8 @@ private fun HeroBanner(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Button(onClick = { onPlay(item) }, shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.accent, contentColor = colors.accentContrast),
-                            contentPadding = PaddingValues(horizontal = 20.dp)) { Text("▶ Play", fontWeight = FontWeight.Bold) }
-                        OutlinedButton(onClick = { onInfo(item) }, shape = RoundedCornerShape(99.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
-                            contentPadding = PaddingValues(horizontal = 16.dp)) { Text("More info") }
+                        com.cinelab.ui.components.AccentButton("▶ Play", onClick = { onPlay(item) })
+                        com.cinelab.ui.components.GhostButton("More info", onClick = { onInfo(item) })
                     }
                 }
             }

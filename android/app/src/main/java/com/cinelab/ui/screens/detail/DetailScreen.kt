@@ -197,7 +197,7 @@ fun DetailScreen(
             ) {
                 if ((group?.sources?.size ?: 0) > 1) {
                     Box {
-                        TextButton(onClick = { sourceMenuOpen = true }) { Text("Source: $providerName") }
+                        GhostButton(text = "Source: $providerName", onClick = { sourceMenuOpen = true })
                         DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }) {
                             rankSources(group!!.sources, { it.name }, healthStore::health, healthStore.preferred(group.key)).forEach { source ->
                                 DropdownMenuItem(text = { Text(source.name) }, onClick = {
@@ -213,12 +213,12 @@ fun DetailScreen(
                     openPlayer(CinelabDestination.Player.createRoute(
                         providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
                 })
-                IconButton(onClick = { showLibraryDialog = true }, enabled = detailState.value != null) {
+                IconButton(modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.surface2).border(1.dp, colors.accent.copy(alpha = 0.25f), RoundedCornerShape(50)), onClick = { showLibraryDialog = true }, enabled = detailState.value != null) {
                     Icon(if (isInLibrary) CinelabIcons.Bookmark else CinelabIcons.BookmarkBorder,
                         contentDescription = if (isInLibrary) "Bookmarked" else "Bookmark", tint = colors.text)
                 }
-                TextButton(onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) { Text("Lists") }
-                IconButton(onClick = { downloadEpisodeUrl = null; showDownloadDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
+                GhostButton(text = "Lists", onClick = { showListsDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank())
+                IconButton(modifier = Modifier.clip(RoundedCornerShape(50)).background(colors.surface2).border(1.dp, colors.accent.copy(alpha = 0.25f), RoundedCornerShape(50)), onClick = { downloadEpisodeUrl = null; showDownloadDialog = true }, enabled = detailState.value != null && providerName.isNotBlank() && providerUrl.isNotBlank()) {
                     Icon(CinelabIcons.Download, contentDescription = "Download", tint = colors.text)
                 }
             }

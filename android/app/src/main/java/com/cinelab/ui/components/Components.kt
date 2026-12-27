@@ -4,6 +4,10 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -318,12 +322,14 @@ fun AccentButton(
 ) {
     val colors = LocalCinelabColors.current
 
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm))
-            .background(if (enabled) colors.accent else colors.surface3)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clip(RoundedCornerShape(50))
+            .background(if (!enabled) colors.surface3 else if (pressed) colors.accent.copy(alpha = 0.72f) else colors.accent)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(horizontal = 17.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -331,7 +337,7 @@ fun AccentButton(
             text = text,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
-            color = if (enabled) colors.accentContrast else colors.textFaint,
+            color = if (enabled) Color.White else colors.textFaint,
             letterSpacing = 0.3.sp,
         )
     }
@@ -346,17 +352,21 @@ fun GhostButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     small: Boolean = false,
+    enabled: Boolean = true,
+    destructive: Boolean = false,
 ) {
     val colors = LocalCinelabColors.current
-    val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadiusSm)
+    val shape = RoundedCornerShape(50)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
 
     Box(
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clip(shape)
-            .background(colors.surface2)
-            .border(1.dp, colors.border, shape)
-            .clickable(onClick = onClick)
+            .background(if (pressed) colors.accent.copy(alpha = 0.22f) else colors.surface2)
+            .border(1.dp, if (destructive) colors.accent.copy(alpha = 0.7f) else colors.accent.copy(alpha = 0.25f), shape)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .padding(
                 horizontal = if (small) 12.dp else 17.dp,
                 vertical = if (small) 6.dp else 10.dp,
@@ -367,7 +377,7 @@ fun GhostButton(
             text = text,
             fontSize = if (small) 11.sp else 12.sp,
             fontWeight = FontWeight.Bold,
-            color = colors.text,
+            color = if (!enabled) colors.textFaint else if (destructive) colors.accent else colors.text,
             letterSpacing = 0.3.sp,
         )
     }

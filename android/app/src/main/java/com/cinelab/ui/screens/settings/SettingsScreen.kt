@@ -147,15 +147,15 @@ fun SettingsScreen(
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
                 SettingsRow(label = "Skip intro duration", hint = "Used by the player’s manual skip button") {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(onClick = {
+                        GhostButton(text = "−", small = true, onClick = {
                             skipIntroSeconds = (skipIntroSeconds - 5).coerceAtLeast(5)
                             playerPreferences.skipIntroSeconds = skipIntroSeconds
-                        }) { Text("−") }
+                        })
                         Text("${skipIntroSeconds}s", color = colors.text)
-                        TextButton(onClick = {
+                        GhostButton(text = "+", small = true, onClick = {
                             skipIntroSeconds = (skipIntroSeconds + 5).coerceAtMost(300)
                             playerPreferences.skipIntroSeconds = skipIntroSeconds
-                        }) { Text("+") }
+                        })
                     }
                 }
                 SettingsRow(label = "Quality and autoplay", hint = "Not available yet") { UnavailableSetting() }
@@ -170,16 +170,16 @@ fun SettingsScreen(
         item(key = "subtitles") {
             SettingsCard(title = "SUBTITLES", subtitle = "Subtitle appearance") {
                 SettingsRow(label = "Subtitle size", hint = "Tap to change") {
-                    TextButton(onClick = {
+                    GhostButton(text = subtitleSize.label, small = true, onClick = {
                         subtitleSize = SubtitleSize.entries[(subtitleSize.ordinal + 1) % SubtitleSize.entries.size]
                         playerPreferences.subtitleSize = subtitleSize
-                    }) { Text(subtitleSize.label) }
+                    })
                 }
                 SettingsRow(label = "Subtitle colour", hint = "Tap to change") {
-                    TextButton(onClick = {
+                    GhostButton(text = subtitleColor.label, small = true, onClick = {
                         subtitleColor = SubtitleColor.entries[(subtitleColor.ordinal + 1) % SubtitleColor.entries.size]
                         playerPreferences.subtitleColor = subtitleColor
-                    }) { Text(subtitleColor.label) }
+                    })
                 }
             }
         }
