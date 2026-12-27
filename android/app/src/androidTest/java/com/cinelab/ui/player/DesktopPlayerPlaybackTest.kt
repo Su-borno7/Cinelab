@@ -219,7 +219,7 @@ class DesktopPlayerPlaybackTest {
         rule.onNodeWithText("Add URL").performClick()
         rule.onNodeWithText("SRT or VTT URL").performTextInput("not a URL")
         rule.onNodeWithText("Add", substring = false).performClick()
-        rule.onNodeWithText("Enter a valid HTTP or HTTPS URL.").assertExists()
+        assertTrue(rule.onAllNodesWithText("Enter a valid HTTP or HTTPS URL.").fetchSemanticsNodes().isNotEmpty())
         rule.onNodeWithText("SRT or VTT URL").performTextClearance()
         rule.onNodeWithText("SRT or VTT URL").performTextInput(server.url("/missing.vtt").toString())
         rule.onNodeWithText("Add", substring = false).performClick()
