@@ -84,7 +84,7 @@ const desktopPlatforms = [
 
 // Compact horizontal install strip — three steps, one line each.
 const steps = [
-  { icon: Download, title: "Get the build", desc: "Windows or Linux — nothing else required." },
+  { icon: Download, title: "Get the build", desc: "Windows, Linux or Android — nothing else required." },
   { icon: ListPlus, title: "Add an extension repo", desc: "Paste a community .cs3 repo URL. Opt-in." },
   { icon: Play, title: "Press play", desc: "Subtitles, resume and downloads included." },
 ];
