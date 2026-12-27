@@ -552,6 +552,30 @@ test('movie detail Play resolves links and opens the player overlay', async () =
   assert.ok(doc.querySelectorAll('#player-video track').length >= 1);
 });
 
+test('source list escapes extension-supplied quality strings (no HTML injection)', async () => {
+  const { window, fake } = await boot({
+    links: [{
+      source: 'TestHost', name: 'Test host', url: 'https://cdn.example.com/video.m3u8',
+      referer: null, quality: '720<img src=x onerror=window.__pwned=1>', headers: {}, type: 'M3U8',
+      isM3u8: true, isDash: false, audioTracks: [],
+    }],
+  });
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playBtn, 'play button exists');
+  playBtn.click();
+  await flush();
+  doc.querySelector('#player-panel-toggle').click();
+  await flush();
+  const panel = doc.querySelector('#player-sources-list');
+  assert.ok(panel, 'sources panel exists');
+  assert.equal(panel.querySelector('img'), null, 'no img element may be injected via quality');
+  assert.equal(window.__pwned, undefined, 'no handler may fire');
+  assert.match(panel.textContent, /720<img src=x onerror=window\.__pwned=1>/, 'quality text is rendered inertly');
+});
+
 test('unified results: two providers with the same title merge into one card with an N-sources chip, and filter chips narrow client-side', async () => {
   const { window, fake } = await boot();
   const doc = window.document;

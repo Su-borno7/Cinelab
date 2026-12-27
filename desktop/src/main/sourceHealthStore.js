@@ -12,11 +12,13 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { Store } = require('./store');
+const { Store, isUnsafeKey } = require('./store');
 
 const MAX_COUNT = 1000; // per-provider counter cap (matches Android MAX_COUNT)
 const MAX_LOAD_MS = 120000; // clamp for a single observation
 const MAX_CACHE_ENTRIES = 300; // last-working entries cap (matches Android)
+const MAX_PROVIDER_LEN = 200; // provider/internalName length cap
+const MAX_CACHE_KEY_LEN = 512; // last-working cache key cap
 
 class SourceHealthStore {
   constructor(dir) {
@@ -31,6 +33,7 @@ class SourceHealthStore {
     const entries = {};
     if (raw && typeof raw === 'object') {
       for (const [provider, entry] of Object.entries(raw)) {
+        if (isUnsafeKey(provider)) continue;
         const e = normalizeEntry(entry);
         if (e) entries[provider] = e;
       }
@@ -47,6 +50,7 @@ class SourceHealthStore {
     const entries = {};
     if (raw && typeof raw === 'object') {
       for (const [key, provider] of Object.entries(raw)) {
+        if (isUnsafeKey(key) || isUnsafeKey(provider)) continue;
         if (typeof provider === 'string' && provider) entries[key] = provider;
       }
     }
@@ -54,8 +58,8 @@ class SourceHealthStore {
   }
 
   recordSuccess(provider, loadMs) {
-    const name = String(provider || '').trim();
-    if (!name) return this.readHealth();
+    const name = String(provider || '').trim().slice(0, MAX_PROVIDER_LEN);
+    if (!name || isUnsafeKey(name)) return this.readHealth();
     const entries = this.readHealth();
     const prev = entries[name] || { successes: 0, failures: 0, totalLoadMs: 0 };
     const clamped = Number.isFinite(loadMs) ? Math.min(Math.max(Math.trunc(loadMs), 0), MAX_LOAD_MS) : 0;
@@ -69,8 +73,8 @@ class SourceHealthStore {
   }
 
   recordFailure(provider) {
-    const name = String(provider || '').trim();
-    if (!name) return this.readHealth();
+    const name = String(provider || '').trim().slice(0, MAX_PROVIDER_LEN);
+    if (!name || isUnsafeKey(name)) return this.readHealth();
     const entries = this.readHealth();
     const prev = entries[name] || { successes: 0, failures: 0, totalLoadMs: 0 };
     entries[name] = {
@@ -83,15 +87,15 @@ class SourceHealthStore {
   }
 
   cachedLastWorking(cacheKey) {
-    const key = String(cacheKey || '');
-    if (!key) return null;
+    const key = String(cacheKey || '').slice(0, MAX_CACHE_KEY_LEN);
+    if (!key || isUnsafeKey(key)) return null;
     return this.readLastWorking()[key] || null;
   }
 
   cacheLastWorking(cacheKey, provider) {
-    const key = String(cacheKey || '');
-    const name = String(provider || '').trim();
-    if (!key || !name) return this.readLastWorking();
+    const key = String(cacheKey || '').slice(0, MAX_CACHE_KEY_LEN);
+    const name = String(provider || '').trim().slice(0, MAX_PROVIDER_LEN);
+    if (!key || !name || isUnsafeKey(key) || isUnsafeKey(name)) return this.readLastWorking();
     const entries = this.readLastWorking();
     // refresh recency: delete before re-insert (insertion order = LRU)
     delete entries[key];

@@ -3360,7 +3360,7 @@ function renderPlayerSources() {
     const btn = el('button', `source-item${player.current === link ? ' active' : ''}`);
     const kind = link.isM3u8 ? 'HLS' : link.isDash ? 'DASH' : (link.type || 'VIDEO');
     btn.innerHTML = `<span class="link-kind ${link.isM3u8 ? 'm3u8' : ''}">${escapeHtml(String(kind))}</span>`
-      + `<span style="min-width:0"><strong>${escapeHtml(link.name || `Source ${i + 1}`)}</strong><small>${escapeHtml(link.source || '')}${link.quality ? ` · ${link.quality}p` : ''}</small></span>`;
+      + `<span style="min-width:0"><strong>${escapeHtml(link.name || `Source ${i + 1}`)}</strong><small>${escapeHtml(link.source || '')}${link.quality ? ` · ${escapeHtml(String(link.quality))}p` : ''}</small></span>`;
     btn.onclick = () => { player.seekRecoveryUsed = false; attachSource(link); };
     list.appendChild(btn);
   });

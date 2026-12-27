@@ -141,3 +141,26 @@ test('cacheKeyOf is what the renderer uses for titles', () => {
   assert.equal(cacheKeyOf('Blade Runner 2049'), 'c:blade runner');
   assert.equal(cacheKeyOf('1917'), 'c:1917');
 });
+
+test('store refuses prototype-hostile provider/cache keys instead of polluting objects', () => {
+  const store = new SourceHealthStore(tmpStoreDir());
+  const health = store.recordSuccess('__proto__', 100);
+  assert.equal(Object.keys(health).length, 0, 'no entry is written for __proto__');
+  assert.equal({}.successes, undefined, 'Object.prototype untouched');
+  store.recordFailure('constructor');
+  assert.equal(Object.keys(store.readHealth()).length, 0);
+  store.cacheLastWorking('__proto__', 'RepoA');
+  store.cacheLastWorking('c:ok', '__proto__');
+  assert.equal(store.cachedLastWorking('c:ok'), null);
+  assert.equal(store.cachedLastWorking('__proto__'), null);
+  assert.equal({}.x, undefined, 'no prototype pollution from cache writes');
+});
+
+test('store caps oversized provider and cache keys', () => {
+  const store = new SourceHealthStore(tmpStoreDir());
+  const hugeName = 'P'.repeat(5000);
+  const health = store.recordSuccess(hugeName, 10);
+  assert.equal(Object.keys(health)[0].length, 200);
+  store.cacheLastWorking('k'.repeat(5000), 'RepoA');
+  assert.equal(Object.keys(store.readLastWorking())[0].length, 512);
+});

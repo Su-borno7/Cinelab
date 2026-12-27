@@ -134,7 +134,7 @@ function createWindow() {
     height: 900,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#68A7DE',
+    backgroundColor: '#000000',
     frame: false,
     title: 'Cinelab',
     show: false,

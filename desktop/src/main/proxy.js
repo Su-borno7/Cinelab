@@ -323,7 +323,7 @@ class MediaProxy {
     if (url.pathname === '/media') return this._serveMedia(req, res, url);
     if (url.pathname === '/local') return this._serveLocal(req, res, url);
     if (url.pathname === '/transcode') return this._serveTranscode(req, res, url);
-    if (url.pathname === '/ping') { res.writeHead(200, { 'Access-Control-Allow-Origin': '*' }); return res.end('ok'); }
+    if (url.pathname === '/ping') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
     res.writeHead(404); res.end('not found');
   }
 
