@@ -730,10 +730,13 @@ fun DesktopPlayerScreen(
             }
             
             // Read history on IO before starting this source, so an old read cannot seek a new source.
-            val savedProgress = withContext(Dispatchers.IO) {
-                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true))
-                    CinelabBridge.getWatchProgress(providerUrl, providerName) else null
-            }
+            val savedProgress = if (rememberProgress) {
+                PlayerProgressSaver.awaitPendingSaves()
+                withContext(Dispatchers.IO) {
+                    if (CinelabBridge.getPref(context, "remember_pos", true))
+                        CinelabBridge.getWatchProgress(providerUrl, providerName) else null
+                }
+            } else null
             exoPlayer.setMediaSource(mergedSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
