@@ -68,7 +68,10 @@ fun DetailScreen(
     val scope = rememberCoroutineScope()
     val healthStore = remember(context) { SourceHealthStore(context) }
     val group = remember(groupPayload) { parseSourceGroup(groupPayload) }
-    val original = remember(initialProviderName, initialProviderUrl) { ProviderSource(initialProviderName, initialProviderUrl) }
+    val original = remember(initialProviderName, initialProviderUrl, group) {
+        group?.sources?.firstOrNull { it.name == healthStore.preferred(group.key) }
+            ?: ProviderSource(initialProviderName, initialProviderUrl)
+    }
     var requestedSource by remember(original) { mutableStateOf(original) }
     var activeSource by remember(original) { mutableStateOf(original) }
     val providerName = activeSource.name
@@ -102,9 +105,9 @@ fun DetailScreen(
                 fallbackStatus = if (index > 0) "Trying backup source…" else null
             }) { source ->
                 val start = android.os.SystemClock.elapsedRealtime()
-                val value = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                val value = if ((group?.sources?.size ?: 0) > 1) kotlinx.coroutines.withTimeoutOrNull(10_000L) {
                     withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, source.name, source.url) }
-                }
+                } else withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, source.name, source.url) }
                 healthStore.record(source.name, value != null, android.os.SystemClock.elapsedRealtime() - start)
                 value
             }

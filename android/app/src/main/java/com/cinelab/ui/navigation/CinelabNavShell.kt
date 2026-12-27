@@ -250,7 +250,7 @@ fun CinelabNavShell(
                 val season = backStack.savedStateHandle.get<String>(com.cinelab.ui.sources.SOURCE_SEASON_STATE)
                 val episode = backStack.savedStateHandle.get<Int>(com.cinelab.ui.sources.SOURCE_EPISODE_STATE)
                 val tried = backStack.savedStateHandle.get<ArrayList<String>>(com.cinelab.ui.sources.SOURCE_TRIED_STATE).orEmpty()
-                val backupResolver: (suspend () -> Boolean)? = if (sourceGroup == null) null else suspend {
+                val backupResolver: (suspend () -> Boolean)? = if (sourceGroup == null || sourceGroup.sources.size < 2) null else suspend {
                         val alreadyTried = (tried + providerName).distinct()
                         val ordered = com.cinelab.ui.sources.rankSources(
                             sourceGroup.sources.filterNot { it.name in alreadyTried }, { it.name }, health::health, null)
@@ -295,9 +295,16 @@ fun CinelabNavShell(
                         health.record(providerName, success, elapsed)
                     },
                     tryBackupSource = backupResolver,
-                    onNextEpisode = { url, nextTitle ->
+                    onNextEpisode = { url, nextTitle, nextSeason, nextNumber ->
                         navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }
+                        }
+                        if (groupPayload != null && nextSeason != null && nextNumber != null) {
+                            navController.currentBackStackEntry?.savedStateHandle?.apply {
+                                set(com.cinelab.ui.sources.SOURCE_GROUP_STATE, groupPayload)
+                                set(com.cinelab.ui.sources.SOURCE_SEASON_STATE, nextSeason)
+                                set(com.cinelab.ui.sources.SOURCE_EPISODE_STATE, nextNumber)
+                            }
                         }
                     },
                     onBack = { navController.popBackStack() }

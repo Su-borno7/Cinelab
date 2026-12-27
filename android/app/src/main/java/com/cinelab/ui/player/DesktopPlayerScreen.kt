@@ -115,7 +115,7 @@ fun DesktopPlayerScreen(
     isEpisode: Boolean = false,
     parentUrl: String = "",
     posterUrl: String = "",
-    onNextEpisode: (String, String) -> Unit = { _, _ -> },
+    onNextEpisode: (String, String, String?, Int?) -> Unit = { _, _, _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     rememberProgress: Boolean = true,
     isBackupAttempt: Boolean = false,
@@ -174,13 +174,17 @@ fun DesktopPlayerScreen(
     // so we match by URI instead of trackType.
     var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<Pair<String, String>?>(null) }
+    data class NextEpisode(val url: String, val title: String, val season: String?, val number: Int)
+    var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<NextEpisode?>(null) }
     LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode) {
         next = null
         if (isEpisode && parentUrl.isNotEmpty()) {
             val detail = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, parentUrl) }
             val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
-            if (episode?.url != null) next = episode.url to "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}"
+            if (episode?.url != null) {
+                val season = detail?.seasons?.firstOrNull { row -> row.episodes.any { it.url == episode.url } }?.name
+                next = NextEpisode(episode.url, "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}", season, episode.number)
+            }
         }
     }
 
@@ -1208,8 +1212,8 @@ fun DesktopPlayerScreen(
                         }
                     }
 
-                    next?.let { (url, nextTitle) ->
-                        TextButton(onClick = { onNextEpisode(url, nextTitle) }) {
+                    next?.let { episode ->
+                        TextButton(onClick = { onNextEpisode(episode.url, episode.title, episode.season, episode.number) }) {
                             Text("Next episode", color = Color.White, fontSize = 11.sp)
                         }
                     }
