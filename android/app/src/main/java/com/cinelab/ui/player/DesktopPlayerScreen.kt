@@ -987,10 +987,12 @@ fun DesktopPlayerScreen(
     ) {
         // Extracting state
         if (isExtracting) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
-                    Text("Finding sources...", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+            if (!isInPip) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
+                        Text("Finding sources...", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                    }
                 }
             }
             return
@@ -998,12 +1000,14 @@ fun DesktopPlayerScreen(
 
         // Extraction error
         if (extractionError != null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
-                    Text(text = extractionError!!, color = Color.White, fontSize = 16.sp)
-                    Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
-                        Text("Go Back")
+            if (!isInPip) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
+                        Text(text = extractionError!!, color = Color.White, fontSize = 16.sp)
+                        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
+                            Text("Go Back")
+                        }
                     }
                 }
             }
