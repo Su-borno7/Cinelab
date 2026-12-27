@@ -23,3 +23,10 @@ internal suspend fun <T : Any> firstSuccessfulSource(
     }
     return null
 }
+
+/** Never guess an episode from another provider if season/episode mapping is ambiguous. */
+internal fun backupEpisodeUrl(detail: com.cinelab.ui.screens.detail.DetailData, season: String, episode: Int): String? {
+    if (season.isBlank() || episode <= 0) return null
+    val matchedSeason = detail.seasons.filter { it.name.equals(season, ignoreCase = true) }.singleOrNull() ?: return null
+    return matchedSeason.episodes.filter { it.number == episode && !it.url.isNullOrBlank() }.singleOrNull()?.url
+}

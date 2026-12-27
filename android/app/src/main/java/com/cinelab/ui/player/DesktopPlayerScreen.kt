@@ -118,6 +118,8 @@ fun DesktopPlayerScreen(
     onNextEpisode: (String, String) -> Unit = { _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     rememberProgress: Boolean = true,
+    onExtractionFinished: ((Boolean, Long) -> Unit)? = null,
+    tryBackupSource: (suspend () -> Boolean)? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -131,6 +133,7 @@ fun DesktopPlayerScreen(
     var currentLinkIndex by remember { mutableIntStateOf(0) }
     var isExtracting by remember { mutableStateOf(true) }
     var extractionError by remember { mutableStateOf<String?>(null) }
+    var tryingBackupSource by remember { mutableStateOf(false) }
 
     // Player state
     var isPlaying by remember { mutableStateOf(false) }
@@ -187,13 +190,20 @@ fun DesktopPlayerScreen(
         isExtracting = true
         extractionError = null
         
-        val extractedLinks = withContext(Dispatchers.IO) {
-            linkExtractor.extract(providerName, providerUrl, isEpisode)
-        }
-        
+        val start = SystemClock.elapsedRealtime()
+        val extractedLinks = try {
+            withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        onExtractionFinished?.invoke(!extractedLinks.isNullOrEmpty(), SystemClock.elapsedRealtime() - start)
+
         if (extractedLinks.isNullOrEmpty()) {
-            extractionError = "No playable sources found"
-            isExtracting = false
+            tryingBackupSource = true
+            val navigated = tryBackupSource?.invoke() == true
+            if (!navigated) {
+                extractionError = "No playable sources found"
+                isExtracting = false
+                tryingBackupSource = false
+            }
         } else {
             links = extractedLinks.sortedByDescending { it.quality }
             currentLinkIndex = 0
@@ -1070,7 +1080,7 @@ fun DesktopPlayerScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
-                        Text("Finding sources...", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
+                        Text(if (tryingBackupSource) "Trying backup source…" else "Finding sources...", color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
                     }
                 }
             }

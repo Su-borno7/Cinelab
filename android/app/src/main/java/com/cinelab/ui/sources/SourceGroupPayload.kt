@@ -5,6 +5,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal const val SOURCE_GROUP_STATE = "cinelab_source_group"
+internal const val SOURCE_TRIED_STATE = "cinelab_source_tried"
+internal const val SOURCE_SEASON_STATE = "cinelab_source_season"
+internal const val SOURCE_EPISODE_STATE = "cinelab_source_episode"
 
 /** Small saved-state payload scoped to this navigation entry, not a global URL cache. */
 internal fun SearchSourceGroup.toPayload(): String {

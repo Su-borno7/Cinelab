@@ -244,6 +244,12 @@ fun CinelabNavShell(
                 val parentUrl = try { CinelabDestination.Player.decodeUrl(parentArg) } catch (_: Exception) { "" }
                 val posterArg = backStack.arguments?.getString("posterUrl") ?: "~"
                 val posterUrl = try { CinelabDestination.Player.decodeUrl(posterArg) } catch (_: Exception) { "" }
+                val groupPayload = backStack.savedStateHandle.get<String>(com.cinelab.ui.sources.SOURCE_GROUP_STATE)
+                val sourceGroup = remember(groupPayload) { com.cinelab.ui.sources.parseSourceGroup(groupPayload) }
+                val health = remember(context) { com.cinelab.ui.sources.SourceHealthStore(context) }
+                val season = backStack.savedStateHandle.get<String>(com.cinelab.ui.sources.SOURCE_SEASON_STATE)
+                val episode = backStack.savedStateHandle.get<Int>(com.cinelab.ui.sources.SOURCE_EPISODE_STATE)
+                val tried = backStack.savedStateHandle.get<ArrayList<String>>(com.cinelab.ui.sources.SOURCE_TRIED_STATE).orEmpty()
                 DesktopPlayerScreen(
                     providerName = providerName,
                     providerUrl = providerUrl,
@@ -251,6 +257,37 @@ fun CinelabNavShell(
                     isEpisode = isEpisode,
                     parentUrl = parentUrl,
                     posterUrl = posterUrl,
+                    onExtractionFinished = if (sourceGroup == null) null else { success, elapsed ->
+                        health.record(providerName, success, elapsed)
+                    },
+                    tryBackupSource = if (sourceGroup == null) null else backup@{
+                        val alreadyTried = (tried + providerName).distinct()
+                        val ordered = com.cinelab.ui.sources.rankSources(
+                            sourceGroup.sources.filterNot { it.name in alreadyTried }, { it.name }, health::health, null)
+                        for (source in ordered) {
+                            val backupUrl = if (!isEpisode) source.url else {
+                                if (season == null || episode == null) continue
+                                val detail = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    com.cinelab.ui.bridge.CinelabBridge.loadDetail(context, source.name, source.url)
+                                }
+                                detail?.let { com.cinelab.ui.sources.backupEpisodeUrl(it, season, episode) } ?: continue
+                            }
+                            navController.navigate(CinelabDestination.Player.createRoute(
+                                source.name, backupUrl, title, isEpisode, if (isEpisode) source.url else "", posterUrl)) {
+                                popUpTo(CinelabDestination.Player.route) { inclusive = true }
+                            }
+                            navController.currentBackStackEntry?.savedStateHandle?.apply {
+                                set(com.cinelab.ui.sources.SOURCE_GROUP_STATE, groupPayload)
+                                set(com.cinelab.ui.sources.SOURCE_TRIED_STATE, ArrayList(alreadyTried))
+                                if (season != null && episode != null) {
+                                    set(com.cinelab.ui.sources.SOURCE_SEASON_STATE, season)
+                                    set(com.cinelab.ui.sources.SOURCE_EPISODE_STATE, episode)
+                                }
+                            }
+                            return@backup true
+                        }
+                        false
+                    },
                     onNextEpisode = { url, nextTitle ->
                         navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }

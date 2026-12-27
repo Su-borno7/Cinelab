@@ -140,6 +140,19 @@ fun DetailScreen(
     val collectionStore = remember(context) { CollectionStore(context) }
     val snackbarHostState = LocalSnackbarHost.current
 
+    fun openPlayer(route: String, season: String? = null, episode: Int? = null) {
+        navController.navigate(route)
+        if (group != null && groupPayload != null) {
+            navController.currentBackStackEntry?.savedStateHandle?.apply {
+                set(SOURCE_GROUP_STATE, groupPayload)
+                if (season != null && episode != null) {
+                    set(SOURCE_SEASON_STATE, season)
+                    set(SOURCE_EPISODE_STATE, episode)
+                }
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -184,7 +197,7 @@ fun DetailScreen(
                     }
                 }
                 AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
-                    navController.navigate(CinelabDestination.Player.createRoute(
+                    openPlayer(CinelabDestination.Player.createRoute(
                         providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
                 })
                 IconButton(onClick = { showLibraryDialog = true }, enabled = detailState.value != null) {
@@ -258,10 +271,11 @@ fun DetailScreen(
                 onDownload = if (ep.url != null) ({ downloadEpisodeUrl = ep.url; showDownloadDialog = true }) else null,
                 onClick = episodeClick@{
                     val episodeData = ep.url ?: return@episodeClick
-                    navController.navigate(CinelabDestination.Player.createRoute(
+                    openPlayer(CinelabDestination.Player.createRoute(
                         providerName = providerName, providerUrl = episodeData,
                         title = "${detailState.value?.title.orEmpty()} - ${ep.title?.takeIf { it.isNotBlank() } ?: "Episode ${ep.number}"}",
-                        isEpisode = true, parentUrl = providerUrl, posterUrl = detailState.value?.posterUrl.orEmpty()))
+                        isEpisode = true, parentUrl = providerUrl, posterUrl = detailState.value?.posterUrl.orEmpty()),
+                        season = detailState.value?.seasons?.getOrNull(selectedSeason)?.name, episode = ep.number)
                 },
             )
         }
