@@ -9,6 +9,8 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
@@ -225,6 +227,64 @@ fun DesktopPlayerScreen(
         ExoPlayer.Builder(context, renderers)
             .setTrackSelector(trackSelector)
             .build()
+    }
+
+    // Session files are parsed independently of provider tracks so adding one does
+    // not rebuild the video source or disturb audio selection and playback state.
+    var sessionTracks by remember { mutableStateOf(SessionSubtitleTracks()) }
+    val sessionSubtitles = remember { mutableStateMapOf<Long, LoadedSessionSubtitle>() }
+    var selectedSessionSubtitle by remember { mutableStateOf<Long?>(null) }
+    var sessionOffsetUs by remember { mutableLongStateOf(0L) }
+    var subtitleInputError by remember { mutableStateOf<String?>(null) }
+    var showSubtitleUrlDialog by remember { mutableStateOf(false) }
+    var subtitleUrlInput by remember { mutableStateOf("") }
+    var subtitleLoading by remember { mutableStateOf(false) }
+    val subtitleViewRef = remember { arrayOfNulls<androidx.media3.ui.SubtitleView>(1) }
+
+    fun addSessionSubtitle(address: String) {
+        if (subtitleLoading) return
+        subtitleInputError = null
+        subtitleLoading = true
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { loadSessionSubtitle(context, address) }
+                result.fold(onSuccess = { loaded ->
+                    val id = sessionTracks.nextId
+                    sessionSubtitles[id] = loaded
+                    sessionTracks = sessionTracks.add(loaded.uri, loaded.label, loaded.mimeType)
+                    selectedSessionSubtitle = id
+                    selectedTrackFormatId = null
+                    trackSelector.parameters = trackSelector.buildUponParameters()
+                        .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+                    showSubtitleUrlDialog = false
+                    subtitleUrlInput = ""
+                }, onFailure = {
+                    subtitleInputError = "Could not load subtitle. Check the address or choose a valid SRT or VTT file."
+                })
+            } finally {
+                subtitleLoading = false
+            }
+        }
+    }
+
+    val subtitleDocumentPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        (activity as? com.cinelab.ui.CinelabActivity)?.subtitlePickerOpen = false
+        activity?.let { if (WindowStateManager.isPlayerActive()) setPlayerAutoPip(it, true) }
+        if (uri != null) addSessionSubtitle(uri.toString())
+    }
+
+    // Resolve cues by playback position, not wall-clock delay: seeks, pause, speed
+    // and offset changes all query the same decoded subtitle timeline.
+    LaunchedEffect(selectedSessionSubtitle, sessionOffsetUs) {
+        val selected = selectedSessionSubtitle ?: return@LaunchedEffect
+        val subtitle = sessionSubtitles[selected]?.subtitle ?: return@LaunchedEffect
+        while (true) {
+            val positionUs = exoPlayer.currentPosition.coerceAtLeast(0L) * 1000L
+            val cues = sessionCuesAt(subtitle, positionUs, sessionOffsetUs)
+            subtitleViewRef[0]?.setCues(cues)
+            delay(50)
+        }
     }
 
     // Function to query actual Media3 subtitle tracks
@@ -692,8 +752,8 @@ fun DesktopPlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, isPlaying, showAudioPanel) {
-        if (showControls && isPlaying && !showAudioPanel) {
+    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel, showSubtitleUrlDialog) {
+        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel && !showSubtitleUrlDialog) {
             delay(4000)
             showControls = false
         }
@@ -980,6 +1040,25 @@ fun DesktopPlayerScreen(
         }
     }
 
+    if (showSubtitleUrlDialog && !isInPip) {
+        AlertDialog(
+            onDismissRequest = { if (!subtitleLoading) showSubtitleUrlDialog = false },
+            title = { Text("Add subtitle URL") },
+            text = {
+                Column {
+                    OutlinedTextField(value = subtitleUrlInput, onValueChange = { subtitleUrlInput = it; subtitleInputError = null },
+                        label = { Text("SRT or VTT URL") }, singleLine = true)
+                    subtitleInputError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { TextButton(enabled = !subtitleLoading, onClick = {
+                if (!validSubtitleUrl(subtitleUrlInput)) subtitleInputError = "Enter a valid HTTP or HTTPS URL."
+                else addSessionSubtitle(subtitleUrlInput.trim())
+            }) { Text(if (subtitleLoading) "Loading…" else "Add") } },
+            dismissButton = { TextButton(enabled = !subtitleLoading, onClick = { showSubtitleUrlDialog = false }) { Text("Cancel") } },
+        )
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -1028,6 +1107,7 @@ fun DesktopPlayerScreen(
                     // Ensure the subtitle view is visible and configured.
                     // PlayerView creates a SubtitleView by default, but we set
                     // a transparent background and some padding for readability.
+                    subtitleViewRef[0] = subtitleView
                     subtitleView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     subtitleView?.setPadding(16, 0, 16, 48)
                     subtitleView?.setApplyEmbeddedStyles(false)
@@ -1150,7 +1230,7 @@ fun DesktopPlayerScreen(
                     }
 
                     // Subtitles button
-                    if (media3SubtitleTracks.isNotEmpty()) {
+                    run {
                         TextButton(
                             onClick = { 
                                 showSubtitlesPanel = !showSubtitlesPanel
@@ -1160,7 +1240,8 @@ fun DesktopPlayerScreen(
                         ) {
                             // Derive label from snapshot using displayLabel (includes numbered suffix)
                             val selectedTrack = media3SubtitleTracks.find { it.isSelected }
-                            val subtitleLabel = if (selectedTrack == null) "Subtitles: Off" 
+                            val subtitleLabel = if (selectedSessionSubtitle != null) "Subtitles: File"
+                                               else if (selectedTrack == null) "Subtitles: Off"
                                                else "Subtitles: ${selectedTrack.displayLabel}"
                             Text(subtitleLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         }
@@ -1251,12 +1332,66 @@ fun DesktopPlayerScreen(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text("Subtitles", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                item {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        TextButton(enabled = !subtitleLoading, onClick = {
+                                            subtitleInputError = null
+                                            (activity as? com.cinelab.ui.CinelabActivity)?.subtitlePickerOpen = true
+                                            activity?.let { setPlayerAutoPip(it, false) }
+                                            try {
+                                                subtitleDocumentPicker.launch(arrayOf("*/*"))
+                                            } catch (_: android.content.ActivityNotFoundException) {
+                                                (activity as? com.cinelab.ui.CinelabActivity)?.subtitlePickerOpen = false
+                                                activity?.let { setPlayerAutoPip(it, true) }
+                                                subtitleInputError = "No document picker is available."
+                                            }
+                                        }) { Text("Add file", color = Color.White) }
+                                        TextButton(enabled = !subtitleLoading, onClick = {
+                                            subtitleInputError = null
+                                            showSubtitleUrlDialog = true
+                                        }) { Text("Add URL", color = Color.White) }
+                                    }
+                                    if (subtitleLoading) Text("Loading subtitle…", color = Color.White)
+                                    subtitleInputError?.let { Text(it, color = Color(0xFFFFA2A2), fontSize = 12.sp) }
+                                }
+                                if (selectedSessionSubtitle != null) item {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(onClick = { sessionOffsetUs = (sessionOffsetUs - 500_000L).coerceAtLeast(-30_000_000L) }) { Text("−0.5s") }
+                                        Text("File offset: ${sessionOffsetUs / 1_000_000f}s", color = Color.White, fontSize = 11.sp)
+                                        TextButton(onClick = { sessionOffsetUs = (sessionOffsetUs + 500_000L).coerceAtMost(30_000_000L) }) { Text("+0.5s") }
+                                    }
+                                }
+                                items(sessionTracks.tracks.size) { sessionIndex ->
+                                    val session = sessionTracks.tracks[sessionIndex]
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(modifier = Modifier.weight(1f), onClick = {
+                                            selectedSessionSubtitle = session.id
+                                            selectedTrackFormatId = null
+                                            trackSelector.parameters = trackSelector.buildUponParameters()
+                                                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                                                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+                                        }) {
+                                            Text((if (selectedSessionSubtitle == session.id) "✓ " else "") + session.label,
+                                                color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                        TextButton(onClick = {
+                                            if (selectedSessionSubtitle == session.id) {
+                                                selectedSessionSubtitle = null
+                                                subtitleViewRef[0]?.setCues(emptyList())
+                                            }
+                                            sessionSubtitles.remove(session.id)
+                                            sessionTracks = sessionTracks.remove(session.id)
+                                        }) { Text("Remove") }
+                                    }
+                                }
                                 // "Off" option
                                 item {
                                     // Derive selected state from whether any text track is actually selected
-                                    val isSelected = !isAnyTextTrackSelected()
+                                    val isSelected = selectedSessionSubtitle == null && !isAnyTextTrackSelected()
                                     Surface(
                                         onClick = {
+                                            selectedSessionSubtitle = null
+                                            subtitleViewRef[0]?.setCues(emptyList())
                                             selectedTrackFormatId = null
                                             // Disable all subtitle tracks by clearing overrides and disabling track type
                                             trackSelector.parameters = trackSelector.buildUponParameters()
@@ -1292,7 +1427,9 @@ fun DesktopPlayerScreen(
                                             val tracks = exoPlayer.currentTracks
                                             val group = tracks.groups.firstOrNull { it.mediaTrackGroup === track.mediaTrackGroup }
                                             if (group != null && group.type == androidx.media3.common.C.TRACK_TYPE_TEXT && track.trackIndex in 0 until group.length) {
-                                                // Apply the override
+                                                // Switch away from the independent session track before enabling Media3 text.
+                                                selectedSessionSubtitle = null
+                                                subtitleViewRef[0]?.setCues(emptyList())
                                                 val override = TrackSelectionOverride(
                                                     track.mediaTrackGroup,
                                                     listOf(track.trackIndex)

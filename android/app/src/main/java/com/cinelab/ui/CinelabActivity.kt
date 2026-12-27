@@ -38,6 +38,8 @@ class CinelabActivity : AppCompatActivity() {
         val pluginsInitialized: StateFlow<Boolean> = _pluginsInitialized.asStateFlow()
     }
 
+    internal var subtitlePickerOpen: Boolean = false
+
     var playerInPictureInPicture by mutableStateOf(false)
         private set
 
@@ -50,7 +52,7 @@ class CinelabActivity : AppCompatActivity() {
         super.onUserLeaveHint()
         // API 31+ uses auto-enter for the gesture transition. Older versions need
         // an explicit request while the player owns the activity.
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S && !subtitlePickerOpen) {
             com.cinelab.ui.player.enterPlayerPip(this)
         }
     }

@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -203,6 +205,36 @@ class DesktopPlayerPlaybackTest {
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.onNodeWithText("Player closed").assertExists()
     }
+    @Test fun sessionSubtitleUrlCanBeAddedAndRemovedWithoutRestartingVideo() {
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                DesktopPlayerScreen("test", "session-subtitles", "Test", linkExtractor = extractor, onBack = {})
+            } }
+        }
+        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+        openSubtitles()
+        rule.onNodeWithText("Add URL").performClick()
+        rule.onNodeWithText("SRT or VTT URL").performTextInput("not a URL")
+        rule.onNodeWithText("Add", substring = false).performClick()
+        rule.onNodeWithText("Enter a valid HTTP or HTTPS URL.").assertExists()
+        rule.onNodeWithText("SRT or VTT URL").performTextClearance()
+        rule.onNodeWithText("SRT or VTT URL").performTextInput(server.url("/missing.vtt").toString())
+        rule.onNodeWithText("Add", substring = false).performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Could not load subtitle.", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("SRT or VTT URL").performTextClearance()
+        rule.onNodeWithText("SRT or VTT URL").performTextInput(server.url("/valid.vtt").toString())
+        val before = currentPosition()
+        rule.onNodeWithText("Add", substring = false).performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Subtitles: File").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue("adding subtitles must not restart video", currentPosition() >= before - 500)
+        rule.onNodeWithText("Remove").performScrollTo().performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Subtitles: Off").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(readPlayer { it.playerError == null })
+    }
+
     @Test fun chunkedUnknownLengthDownloadClosesAndIsConfirmed() {
         val context = rule.activity.applicationContext
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
