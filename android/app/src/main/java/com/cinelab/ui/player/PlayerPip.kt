@@ -24,7 +24,10 @@ internal fun enterPlayerPip(activity: Activity): Boolean {
     if (!canEnterPlayerPip(Build.VERSION.SDK_INT, supportsPlayerPip(activity), WindowStateManager.isPlayerActive())) return false
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            activity.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+            val params = PictureInPictureParams.Builder()
+            // Keep gesture auto-entry armed after returning from manual PiP.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.setAutoEnterEnabled(true)
+            activity.enterPictureInPictureMode(params.build())
         } else false
     } catch (_: IllegalStateException) { false }
       catch (_: IllegalArgumentException) { false }
