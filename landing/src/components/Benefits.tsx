@@ -66,9 +66,9 @@ export default function Benefits() {
               </p>
             </Reveal>
             <Reveal delay={100}>
-              <h2 className="mt-4 font-display text-3xl font-semibold leading-[1.1] tracking-tight text-paper sm:text-[2.6rem]">
+              <h2 className="mt-4 font-display text-3xl font-extrabold leading-[1.1] tracking-tight text-paper sm:text-[2.6rem]">
                 All of the cinema.{" "}
-                <span className="font-light italic text-accent-400">None of the nonsense.</span>
+                <span className="font-accent font-light italic text-accent-400">None of the nonsense.</span>
               </h2>
             </Reveal>
             <Reveal delay={200}>
@@ -86,7 +86,7 @@ export default function Benefits() {
                       <Check className="h-4 w-4 text-white" strokeWidth={3} />
                     </span>
                     <div>
-                      <h3 className="font-display text-base font-semibold text-paper">{b.title}</h3>
+                      <h3 className="font-display text-base font-extrabold text-paper">{b.title}</h3>
                       <p className="mt-0.5 text-sm leading-relaxed text-muted">{b.text}</p>
                     </div>
                   </div>

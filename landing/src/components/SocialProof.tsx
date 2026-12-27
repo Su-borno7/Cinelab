@@ -36,7 +36,7 @@ function PosterCard({ img, title, rating }: { img: string; title: string; rating
         <Star className="h-2.5 w-2.5 fill-white text-accent-400" />
         {rating.toFixed(1)}
       </span>
-      <p className="absolute inset-x-2.5 bottom-2 truncate font-display text-[13px] font-semibold text-paper">
+      <p className="absolute inset-x-2.5 bottom-2 truncate font-display text-[13px] font-extrabold text-paper">
         {title}
       </p>
     </article>
@@ -81,8 +81,8 @@ export default function SocialProof() {
         <Reveal className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div>
-              <h2 className="mt-3 font-display text-3xl font-semibold leading-[1.08] tracking-tight text-paper sm:text-4xl">
-                Fresh off the <span className="font-light italic text-accent-400">contact sheet</span>
+              <h2 className="mt-3 font-display text-3xl font-extrabold leading-[1.08] tracking-tight text-paper sm:text-4xl">
+                Fresh off the <span className="font-accent font-light italic text-accent-400">contact sheet</span>
               </h2>
             </div>
             <p className="max-w-sm text-sm leading-relaxed text-muted">

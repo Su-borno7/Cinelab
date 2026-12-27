@@ -31,7 +31,7 @@ function FaqItem({
         aria-controls={`faq-panel-${index}`}
         className="flex w-full items-center justify-between gap-4 px-6 py-5 text-left"
       >
-        <span className="font-display text-base font-semibold text-paper sm:text-lg">{q}</span>
+        <span className="font-display text-base font-extrabold text-paper sm:text-lg">{q}</span>
         <span
           className={cn(
             "flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line transition-all duration-500",
@@ -65,9 +65,9 @@ export default function Faq() {
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-[1fr_1.4fr] lg:gap-16">
           <div>
             <Reveal delay={100}>
-              <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-paper sm:text-[2.6rem] sm:leading-[1.12]">
+              <h2 className="mt-4 font-display text-3xl font-extrabold tracking-tight text-paper sm:text-[2.6rem] sm:leading-[1.12]">
                 Questions,{" "}
-                <span className="font-light italic text-accent-400">answered honestly</span>
+                <span className="font-accent font-light italic text-accent-400">answered honestly</span>
               </h2>
             </Reveal>
             <Reveal delay={200}>
@@ -87,7 +87,7 @@ export default function Faq() {
                   <MessageCircle className="h-5 w-5 text-white" />
                 </span>
                 <span className="flex-1">
-                  <span className="block font-display text-sm font-semibold text-white">Still curious?</span>
+                  <span className="block font-display text-sm font-extrabold text-white">Still curious?</span>
                   <span className="block text-sm text-muted">
                     Ask the community on GitHub.
                   </span>

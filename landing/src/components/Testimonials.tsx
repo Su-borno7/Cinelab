@@ -26,7 +26,7 @@ export default function Testimonials() {
           title={
             <>
               Viewers of every age,{" "}
-              <span className="font-light italic text-accent-400">one verdict</span>
+              <span className="font-accent font-light italic text-accent-400">one verdict</span>
             </>
           }
           sub="Six illustrative stories from the viewers Cinelab is built for — we don't invent voices of real Cinelab users."
@@ -54,7 +54,7 @@ export default function Testimonials() {
                     {t.initials}
                   </span>
                   <span>
-                    <span className="block font-display text-sm font-semibold text-paper">{t.name}</span>
+                    <span className="block font-display text-sm font-extrabold text-paper">{t.name}</span>
                     <span className="block text-xs text-muted">{t.role}</span>
                   </span>
                 </figcaption>

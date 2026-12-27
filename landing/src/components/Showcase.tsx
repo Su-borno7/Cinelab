@@ -41,7 +41,7 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
         <p className="tc text-[9px] font-medium uppercase text-accent-400">
           {poster.categoryLabel}
         </p>
-        <h3 className="mt-1 font-display text-lg font-semibold leading-tight text-paper">{poster.title}</h3>
+        <h3 className="mt-1 font-display text-lg font-extrabold leading-tight text-paper">{poster.title}</h3>
         <div className="mt-1.5 flex items-center justify-between text-xs text-muted">
           <span>
             {poster.year} · {poster.genre}
@@ -71,7 +71,7 @@ export default function Showcase() {
         <SectionHeading
           title={
             <>
-              One library, <span className="font-light italic text-accent-400">every mood</span>
+              One library, <span className="font-accent font-light italic text-accent-400">every mood</span>
             </>
           }
           sub="Blockbusters, binge-worthy sagas, beloved anime and family favourites — beautifully organised the moment you add your sources."
@@ -124,7 +124,7 @@ export default function Showcase() {
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-accent-500 transition-transform duration-500 group-hover:scale-110 group-hover:-rotate-6">
               <Plus className="h-7 w-7 text-white" />
             </span>
-            <p className="font-display text-lg font-semibold text-paper">Endless more titles</p>
+            <p className="font-display text-lg font-extrabold text-paper">Endless more titles</p>
             <p className="text-sm leading-relaxed text-muted">
               Every source you add, in one gorgeous library.
             </p>

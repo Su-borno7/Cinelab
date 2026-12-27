@@ -5,10 +5,18 @@ import { cn } from "../utils/cn";
 
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
-    <a href="#top" className="group flex items-center" aria-label="Cinelab home">
+    <a href="#top" className="group flex items-center gap-2.5" aria-label="Cinelab home">
+      <img
+        src="cinelab-icon.png"
+        alt=""
+        width={36}
+        height={36}
+        className="h-9 w-9 rounded-[10px] ring-1 ring-white/15 transition-transform duration-300 group-hover:scale-[1.06]"
+      />
       {!compact && (
-        <span className="font-display text-[1.6rem] font-extrabold leading-none tracking-tight text-[#ff6b6b] transition-transform duration-300 group-hover:scale-[1.05]">
-          CINELAB
+        <span className="font-display text-[1.35rem] font-extrabold leading-none tracking-[-0.02em] transition-transform duration-300 group-hover:scale-[1.03]">
+          <span className="text-paper">CINE</span>
+          <span className="text-accent-500">LAB</span>
         </span>
       )}
     </a>

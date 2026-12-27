@@ -32,7 +32,7 @@ export default function Pricing() {
           title={
             <>
               One plan. Everything.{" "}
-              <span className="font-light italic text-accent-400">Free forever.</span>
+              <span className="font-accent font-light italic text-accent-400">Free forever.</span>
             </>
           }
           sub="No premium tier, no feature gates, no trial that expires mid-season. Cinelab is free as in freedom — for everyone, always."
@@ -42,8 +42,8 @@ export default function Pricing() {
           {/* The old way */}
           <Reveal delay={150} className="order-2 lg:order-1">
             <article className="flex h-full flex-col rounded-[1.75rem] border border-line bg-ink-900/50 p-7 opacity-80">
-              <h3 className="font-display text-base font-semibold text-muted">Typical streamers</h3>
-              <p className="mt-4 font-display text-4xl font-semibold text-paper">
+              <h3 className="font-display text-base font-extrabold text-muted">Typical streamers</h3>
+              <p className="mt-4 font-display text-4xl font-extrabold text-paper">
                 $191<span className="text-base font-medium text-muted"> / year</span>
               </p>
               <p className="mt-1.5 text-sm text-muted">…and rising, per service.</p>
@@ -69,7 +69,7 @@ export default function Pricing() {
                 <Sparkles className="h-3 w-3" /> Everything included
               </span>
               <h3 className="tc relative text-[11px] font-medium uppercase text-accent-400">Cinelab</h3>
-              <p className="relative mt-4 font-display text-5xl font-semibold text-paper">
+              <p className="relative mt-4 font-display text-5xl font-extrabold text-paper">
                 $0<span className="text-2xl text-accent-400"> forever</span>
               </p>
               <p className="relative mt-1.5 text-sm text-muted">No card. No account. No catch.</p>
@@ -98,7 +98,7 @@ export default function Pricing() {
               <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 bg-accent-500/10">
                 <Heart className="h-5 w-5 text-accent-400" />
               </span>
-              <h3 className="mt-4 font-display text-base font-semibold text-white">Support open source</h3>
+              <h3 className="mt-4 font-display text-base font-extrabold text-white">Support open source</h3>
               <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">
                 Cinelab is built in the open by volunteers. A GitHub star, a kind review or a
                 small donation keeps the projectors running — entirely optional, forever

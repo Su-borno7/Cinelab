@@ -23,7 +23,7 @@ function SectionHeading({
   return (
     <div className="mx-auto max-w-3xl">
       <Reveal>
-        <h2 className="font-display text-[2.1rem] font-semibold leading-[1.06] tracking-tight text-paper sm:text-[2.75rem]">
+        <h2 className="font-display text-[2.1rem] font-extrabold leading-[1.06] tracking-tight text-paper sm:text-[2.75rem]">
           {title}
         </h2>
       </Reveal>
@@ -42,7 +42,7 @@ const iconShell =
   "flex h-11 w-11 items-center justify-center rounded-lg border border-accent-500/40 bg-accent-500/10 text-accent-400 transition-transform duration-500 group-hover:-rotate-3 group-hover:scale-105";
 const iconShellSoft =
   "flex h-11 w-11 items-center justify-center rounded-lg border border-white/20 bg-accent-500/10 text-accent-400 transition-transform duration-500 group-hover:-rotate-3 group-hover:scale-105";
-const cardTitle = "mt-5 font-display text-xl font-semibold leading-snug text-paper sm:text-2xl";
+const cardTitle = "mt-5 font-display text-xl font-extrabold leading-snug text-paper sm:text-2xl";
 const cardBody = "mt-2.5 leading-relaxed text-muted";
 
 export default function Features() {
@@ -118,7 +118,7 @@ export default function Features() {
                   { n: "0", l: "Sign-ups" },
                 ].map((s) => (
                   <div key={s.l} className="rounded-xl border border-line bg-ink-900 py-3">
-                    <p className="font-display text-2xl font-semibold text-paper">{s.n}</p>
+                    <p className="font-display text-2xl font-extrabold text-paper">{s.n}</p>
                     <p className="tc mt-0.5 text-[10px] font-medium uppercase text-muted">{s.l}</p>
                   </div>
                 ))}
@@ -211,7 +211,7 @@ export default function Features() {
                 </div>
                 <div className="flex-1">
                   <div className="flex items-baseline justify-between gap-4">
-                    <h3 className="font-display text-xl font-semibold leading-snug text-paper sm:text-2xl">
+                    <h3 className="font-display text-xl font-extrabold leading-snug text-paper sm:text-2xl">
                       Every screen you own
                     </h3>
                   </div>
