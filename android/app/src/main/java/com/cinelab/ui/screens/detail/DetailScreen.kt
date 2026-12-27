@@ -69,8 +69,9 @@ fun DetailScreen(
     val healthStore = remember(context) { SourceHealthStore(context) }
     val group = remember(groupPayload) { parseSourceGroup(groupPayload) }
     val original = remember(initialProviderName, initialProviderUrl, group) {
-        group?.sources?.firstOrNull { it.name == healthStore.preferred(group.key) }
-            ?: ProviderSource(initialProviderName, initialProviderUrl)
+        group?.let { candidateGroup ->
+            candidateGroup.sources.firstOrNull { it.name == healthStore.preferred(candidateGroup.key) }
+        } ?: ProviderSource(initialProviderName, initialProviderUrl)
     }
     var requestedSource by remember(original) { mutableStateOf(original) }
     var activeSource by remember(original) { mutableStateOf(original) }
