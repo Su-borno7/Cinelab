@@ -33,6 +33,7 @@ import com.cinelab.ui.theme.LocalCinelabColors
 fun SettingsScreen(
     navController: NavHostController,
     onThemeChanged: (com.cinelab.ui.theme.CinelabThemeMode, Int) -> Unit = { _, _ -> },
+    onCheckForUpdates: () -> Unit = {},
 ) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
@@ -250,18 +251,13 @@ fun SettingsScreen(
                 SettingsRow(label = "Check for updates", hint = "v${CinelabBridge.getAppVersion(context)}") {
                     GhostButton(
                         text = "Check now",
-                        onClick = {
-                            try {
-                                val currentVersion = CinelabBridge.getAppVersion(context)
-                                android.widget.Toast.makeText(context, "Current version: $currentVersion\nOpening releases page...", android.widget.Toast.LENGTH_LONG).show()
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Su-borno7/Cinelab/releases"))
-                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                context.startActivity(intent)
-                            } catch (_: Exception) { }
-                        },
+                        onClick = onCheckForUpdates,
                         small = true,
                     )
                 }
+
+                Text(com.cinelab.ui.updates.UPDATE_CREDIT, color = colors.accent,
+                    fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 12.dp))
 
                 SettingsRow(label = "Repository", hint = "Su-borno7/Cinelab") {
                     Box(

@@ -158,6 +158,11 @@ fun CinelabNavShell(
     // Shared snackbar host — any screen can show messages through LocalSnackbarHost
     val snackbarHostState = remember { SnackbarHostState() }
 
+    com.cinelab.ui.updates.UpdatePromptHost(
+        isPlayer = currentDestination?.route == CinelabDestination.Player.route ||
+            currentDestination?.route == CinelabDestination.OfflinePlayer.route,
+        snackbar = snackbarHostState,
+    ) { requestUpdateCheck ->
     CompositionLocalProvider(LocalSnackbarHost provides snackbarHostState) {
     Scaffold(
         topBar = {
@@ -199,7 +204,7 @@ fun CinelabNavShell(
             composable(CinelabDestination.Library.route) { LibraryScreen(navController) }
             composable(CinelabDestination.Downloads.route) { DownloadsScreen(navController) }
             composable(CinelabDestination.Extensions.route) { ExtensionsScreen(navController) }
-            composable(CinelabDestination.Settings.route) { SettingsScreen(navController, onThemeChanged) }
+            composable(CinelabDestination.Settings.route) { SettingsScreen(navController, onThemeChanged, requestUpdateCheck) }
             composable(CinelabDestination.Detail.route) { backStack ->
                 val nameArg = backStack.arguments?.getString("providerName") ?: ""
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
@@ -316,6 +321,7 @@ fun CinelabNavShell(
         }
     }
     } // end CompositionLocalProvider
+    } // end UpdatePromptHost
 }
 
 /**
