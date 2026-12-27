@@ -52,4 +52,13 @@ class SourceHealthStoreTest {
         assertEquals(35, parseSourceGroup(group.toPayload())!!.sources.size)
     }
 
+    @Test fun `ranking reads each provider health once per update`() {
+        val reads = mutableMapOf<String, Int>()
+        rankSources(listOf("A", "B", "A", "C"), { it }, { name ->
+            reads[name] = (reads[name] ?: 0) + 1
+            SourceHealth()
+        }, null)
+        assertEquals(mapOf("A" to 1, "B" to 1, "C" to 1), reads)
+    }
+
 }

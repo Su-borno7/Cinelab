@@ -15,10 +15,18 @@ internal data class SourceHealth(val successes: Int = 0, val failures: Int = 0, 
 }
 
 /** Preferred source leads, then measured health, then latency; stable input order breaks ties. */
-internal fun <T> rankSources(sources: List<T>, provider: (T) -> String, health: (String) -> SourceHealth, preferred: String?): List<T> =
-    sources.sortedWith(compareByDescending<T> { provider(it) == preferred }
-        .thenByDescending { health(provider(it)).score }
-        .thenBy { health(provider(it)).latencyMs ?: Long.MAX_VALUE })
+internal fun <T> rankSources(sources: List<T>, provider: (T) -> String, health: (String) -> SourceHealth, preferred: String?): List<T> {
+    // Snapshot each provider once so concurrent search completions cannot change
+    // comparator results midway through sorting a progressive update.
+    val snapshot = mutableMapOf<String, SourceHealth>()
+    val ranked = sources.map { source ->
+        val name = provider(source)
+        Triple(source, name, snapshot.getOrPut(name) { health(name) })
+    }
+    return ranked.sortedWith(compareByDescending<Triple<T, String, SourceHealth>> { it.second == preferred }
+        .thenByDescending { it.third.score }
+        .thenBy { it.third.latencyMs ?: Long.MAX_VALUE }).map { it.first }
+}
 
 internal class SourceHealthStore(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences("cinelab_source_health", Context.MODE_PRIVATE)
