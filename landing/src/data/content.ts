@@ -45,9 +45,9 @@ export const darkPosters = posters.filter(
 
 export const stats = [
   { value: 0, suffix: "", label: "Ads, trackers & telemetry", decimals: 0 },
-  { value: 3, suffix: "", label: "Native platforms", decimals: 0 },
+  { value: 2, suffix: "", label: "Native platforms — Windows & Linux", decimals: 0 },
   { value: 100, suffix: "%", label: "Open source (GPL-3.0)", decimals: 0 },
-  { value: 7, suffix: ".0+", label: "Android 7.0+ and up", decimals: 0 },
+  { value: 100, suffix: "%", label: "Free forever — no account", decimals: 0 },
 ];
 
 export const testimonials = [
@@ -112,7 +112,7 @@ export const faqs = [
   },
   {
     q: "Which devices can I watch on?",
-    a: "Cinelab runs on Android phones and tablets (Android 7.0+), including Android TV — the same APK declares the leanback launcher, TV banner and D-pad/remote-friendly TV layouts. Fire TV can sideload the same APK, but Cinelab is not in the Play Store or Amazon Appstore yet. It also runs on Windows 10/11 PCs and Linux via AppImage. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
+    a: "Today: Windows 10/11 PCs and Linux (AppImage) — both ready to download. The Android version for phones, tablets and Android TV is in development and will be available soon; we kindly ask for your cooperation and patience in the meantime. Fire TV sideloading and store listings will follow the Android release. The interface is designed to feel native on every screen, from a pocket-sized phone to a living-room display.",
   },
   {
     q: "Where does the content come from?",

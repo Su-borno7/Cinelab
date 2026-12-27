@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Clapperboard,
   Download,
+  Hourglass,
   ListPlus,
   MonitorDown,
   Play,
@@ -29,7 +30,7 @@ const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?pe
 type LiveAsset = { v?: string; size?: string; url?: string };
 
 function useReleases() {
-  const [live, setLive] = useState<{ android?: LiveAsset; windows?: LiveAsset; linux?: LiveAsset }>({});
+  const [live, setLive] = useState<{ windows?: LiveAsset; linux?: LiveAsset }>({});
   useEffect(() => {
     let cancelled = false;
     fetch(RELEASES_API, { headers: { Accept: "application/vnd.github+json" } })
@@ -38,18 +39,15 @@ function useReleases() {
         if (cancelled || !Array.isArray(rels)) return;
         const find = (prefix: string) =>
           rels.find((r) => !r.prerelease && typeof r.tag_name === "string" && r.tag_name.startsWith(prefix));
-        const androidRel = find("android-v");
         const desktopRel = find("desktop-v");
         const fmt = (b?: number) => (typeof b === "number" ? `${(b / 1048576).toFixed(1)} MB` : undefined);
         const pick = (rel: { assets?: { name?: string; browser_download_url?: string; size?: number }[] } | undefined, ext: string) =>
           (rel?.assets || []).find((a) => String(a?.name || "").toLowerCase().endsWith(ext));
-        const apk = pick(androidRel, ".apk");
         const exe = pick(desktopRel, ".exe");
         const appImage = pick(desktopRel, ".appimage");
         const ver = (tag?: string, prefix?: string) =>
           typeof tag === "string" && prefix && tag.startsWith(prefix) ? tag.slice(prefix.length) : undefined;
         setLive({
-          android: apk ? { v: ver(androidRel!.tag_name, "android-v"), size: fmt(apk.size), url: "download/Cinelab-latest.apk" } : undefined,
           windows: exe ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(exe.size), url: exe.browser_download_url } : undefined,
           linux: appImage ? { v: ver(desktopRel!.tag_name, "desktop-v"), size: fmt(appImage.size), url: appImage.browser_download_url } : undefined,
         });
@@ -66,12 +64,13 @@ const platforms = [
   {
     icon: Smartphone,
     name: "Android",
-    badge: "Recommended for phones",
-    desc: "One APK for phones, tablets & Android TV, Android 7.0+. D-pad/remote-friendly TV layouts included; in-app updater keeps you current automatically.",
-    fallback: "APK",
-    href: "download/Cinelab-latest.apk",
-    cta: "Download APK",
-    primary: true,
+    badge: "In development",
+    desc: "The Android app is being rebuilt and will be available soon. We kindly ask for your cooperation and patience — the Windows & Linux builds are ready today.",
+    fallback: "Coming soon",
+    href: null as string | null,
+    cta: "Coming soon",
+    primary: false,
+    soon: true,
   },
   {
     icon: AppWindow,
@@ -81,7 +80,8 @@ const platforms = [
     fallback: "NSIS · x64",
     href: DESKTOP_WINDOWS_URL,
     cta: "Download for Windows",
-    primary: false,
+    primary: true,
+    soon: false,
   },
   {
     icon: Terminal,
@@ -92,6 +92,7 @@ const platforms = [
     href: DESKTOP_LINUX_URL,
     cta: "Download for Linux",
     primary: false,
+    soon: false,
   },
 ];
 
@@ -107,7 +108,7 @@ const steps = [
   {
     icon: Download,
     title: "1. Get the build",
-    desc: "Pick Android, Windows or Linux below and install it — nothing else is required. The same Android APK also runs on Android TV.",
+    desc: "Pick Windows or Linux below and install it — nothing else is required. The Android version (phones & TV) is in development and will be available soon.",
   },
   {
     icon: ListPlus,
@@ -124,8 +125,10 @@ const steps = [
 export default function Cta() {
   const live = useReleases();
   const metaFor = (p: (typeof platforms)[number]) => {
-    const l = p.name === "Android" ? live.android : p.name === "Windows" ? live.windows : live.linux;
+    if (p.soon) return { soon: true, href: null as string | null, detail: "Coming soon" };
+    const l = p.name === "Windows" ? live.windows : live.linux;
     return {
+      soon: false,
       href: l?.url ?? p.href,
       detail: l ? `${l.v ? `v${l.v} · ` : ""}${l.size ?? p.fallback}` : p.fallback,
     };
@@ -196,7 +199,7 @@ export default function Cta() {
 
             <div className="relative mx-auto mt-10 grid grid-cols-1 max-w-4xl gap-4 sm:grid-cols-3">
               {platforms.map((p, i) => {
-                const { href, detail } = metaFor(p);
+                const { href, detail, soon } = metaFor(p);
                 return (
                 <Reveal key={p.name} delay={i * 120}>
                   <article className="card-glow flex h-full flex-col rounded-[1.6rem] border border-line bg-ink-950/90 p-6">
@@ -211,18 +214,27 @@ export default function Cta() {
                     <p className="mt-4 flex items-center gap-1.5 text-xs font-medium text-muted">
                       <MonitorDown className="h-3.5 w-3.5" /> {detail} · Free
                     </p>
-                    <a
-                      href={href}
-                      target="_blank"
-                      rel="noreferrer"
-                      className={
-                        p.primary
-                          ? "mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-accent-500 px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-accent-400 active:scale-[0.98]"
-                          : "mt-4 inline-flex items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-paper transition-all duration-300 hover:border-lamp-400/45 hover:text-lamp-400 active:scale-[0.98]"
-                      }
-                    >
-                      <Download className="h-4 w-4" /> {p.cta}
-                    </a>
+                    {soon ? (
+                      <span
+                        aria-disabled="true"
+                        className="mt-4 inline-flex cursor-not-allowed items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-muted"
+                      >
+                        <Hourglass className="h-4 w-4" aria-hidden="true" /> Coming soon
+                      </span>
+                    ) : (
+                      <a
+                        href={href ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className={
+                          p.primary
+                            ? "mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-accent-500 px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-accent-400 active:scale-[0.98]"
+                            : "mt-4 inline-flex items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-paper transition-all duration-300 hover:border-lamp-400/45 hover:text-lamp-400 active:scale-[0.98]"
+                        }
+                      >
+                        <Download className="h-4 w-4" /> {p.cta}
+                      </a>
+                    )}
                   </article>
                 </Reveal>
                 );
@@ -234,7 +246,7 @@ export default function Cta() {
                 <span className="flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-lamp-400" /> Signed, open-source builds
                 </span>
-                <span>Android TV-ready</span>
+                <span>Windows &amp; Linux — ready today</span>
                 <span>Always the latest version from GitHub Releases</span>
                 <span>No account needed — ever</span>
               </p>

@@ -216,9 +216,9 @@ export default function Features() {
                     </h3>
                   </div>
                   <p className="mt-1.5 max-w-xl leading-relaxed text-muted">
-                    Pocket, desk or living room — one app, natively at home on Android phones
-                    &amp; Android TV, Windows and Linux. Installs in under a minute and weighs
-                    ~72&nbsp;MB.
+                    Pocket, desk or living room — one app, at home on Windows &amp; Linux today (Android for
+                    phones &amp; TV is in development, arriving soon). Installs in under a minute
+                    and weighs ~72&nbsp;MB.
                   </p>
                 </div>
                 <a

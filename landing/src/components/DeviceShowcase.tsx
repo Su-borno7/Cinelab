@@ -167,19 +167,19 @@ const frames = [
   {
     icon: Smartphone,
     title: "Android",
-    detail: "Phones & tablets · Android 7.0+",
-    body: "Touch-first browsing, downloads and the in-app updater.",
+    detail: "In development — coming soon",
+    body: "Touch-first browsing, downloads and the in-app updater. The Android build is being rebuilt right now.",
   },
   {
     icon: Tv,
     title: "Android TV",
-    detail: "Leanback launcher · D-pad ready",
+    detail: "In development — coming soon",
     body: "The same APK ships a TV banner and remote-friendly layouts for the living room.",
   },
   {
     icon: Monitor,
     title: "PC",
-    detail: "Windows & Linux",
+    detail: "Windows & Linux — available today",
     body: "Keyboard navigation, desktop playback and the full extension manager.",
   },
 ];

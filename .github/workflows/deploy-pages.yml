@@ -1,15 +1,12 @@
 name: Deploy website (GitHub Pages)
 
 # Publishes website/ to https://su-borno7.github.io/Cinelab/ on every push
-# that touches the site, and after each Android release publishes (the
-# release workflow dispatches this workflow with the release tag).
+# that touches the site.
 #
-# Before deploying, the latest stable android-v* release's APK is copied to
-# website/download/Cinelab-latest.apk so the site's "Download APK" button can
-# serve the file directly instead of sending visitors to the GitHub releases
-# page. The APK is NOT committed to the repo; it is staged at deploy time.
-# If staging fails the deploy fails and Pages keeps serving the previous,
-# working site.
+# NOTE: no APK is staged into the artifact anymore. The Android version is
+# in development and the site no longer offers or serves an Android
+# download, so shipping website/download/Cinelab-latest.apk would keep a
+# stale build reachable. Deploys publish website/ exactly as committed.
 
 on:
   push:
@@ -41,23 +38,6 @@ jobs:
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
-
-      - name: Stage latest Android APK for the site
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p website/download
-          # 100 (API max): desktop-v1.0.x releases are cut far more often than android-v*,
-          # and a 20-row window no longer reaches the latest stable Android release.
-          TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select(.prerelease == false and (.tag_name | startswith("android-v")))][0].tag_name // ""')
-          if [ -z "$TAG" ]; then
-            echo "No stable android-v* release found; refusing to deploy a site whose APK link would 404."
-            exit 1
-          fi
-          echo "Staging APK from release $TAG"
-          gh release download "$TAG" --pattern '*.apk' --output website/download/Cinelab-latest.apk --clobber
-          ls -la website/download/
 
       - name: Upload site artifact
         uses: actions/upload-pages-artifact@v5
