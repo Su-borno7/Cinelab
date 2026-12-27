@@ -104,4 +104,25 @@ class HomeViewModelTest {
         assertEquals(2, calls)
     }
 
+    @Test fun `failure uses cached rows until invalidated then reports error`() = runTest(dispatcher) {
+        val row = HomeRow("Cached", "provider", emptyList())
+        var calls = 0
+        val vm = HomeViewModel(HomeContentLoader { _, _ ->
+            if (++calls == 1) CinelabBridge.HomeLoadResult.Success(listOf(row), emptyList(), 1)
+            else CinelabBridge.HomeLoadResult.Failure("offline")
+        }, dispatcher)
+        val context = RuntimeEnvironment.getApplication()
+        vm.loadHomeContent(context)
+        advanceUntilIdle()
+        vm.loadHomeContent(context, forceRefresh = true)
+        advanceUntilIdle()
+        val fallback = vm.homeState.value as HomeState.Success
+        assertEquals(listOf(row), fallback.rows)
+        assertTrue(fallback.error.orEmpty().contains("offline"))
+        vm.invalidateCache()
+        vm.loadHomeContent(context)
+        advanceUntilIdle()
+        assertTrue(vm.homeState.value is HomeState.Error)
+    }
+
 }

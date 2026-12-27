@@ -74,11 +74,12 @@ class HomeViewModel(
         // Check cache first
         val now = System.currentTimeMillis()
         val cacheAge = now - cacheTimestamp
-        val cacheValid = cachedData != null && cacheAge < CACHE_TTL_MS
+        val cached = cachedData
+        val cacheValid = cached != null && cacheAge < CACHE_TTL_MS
         
-        if (cacheValid && !forceRefresh) {
+        if (cacheValid && !forceRefresh && cached != null) {
             // Return cached data immediately
-            val (rows, heroes) = cachedData!!
+            val (rows, heroes) = cached
             _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false)
             
             // Refresh in background if cache is getting old (> 2 minutes)
@@ -89,8 +90,8 @@ class HomeViewModel(
         }
         
         // Show cached data while loading if available
-        if (cachedData != null) {
-            val (rows, heroes) = cachedData!!
+        if (cached != null) {
+            val (rows, heroes) = cached
             _homeState.value = HomeState.Success(rows, heroes, isRefreshing = true)
         } else {
             _homeState.value = HomeState.Loading
@@ -124,8 +125,9 @@ class HomeViewModel(
                     is CinelabBridge.HomeLoadResult.Partial -> {
                         android.util.Log.w("HomeViewModel", "Partial load: ${result.completedProviders}/${result.totalProviders} providers, ${result.rows.size} rows")
                         // If we have cached data and partial results are worse, keep cache
-                        if (result.rows.isEmpty() && cachedData != null) {
-                            val (cachedRows, cachedHeroes) = cachedData!!
+                        val cached = cachedData
+                        if (result.rows.isEmpty() && cached != null) {
+                            val (cachedRows, cachedHeroes) = cached
                             _homeState.value = HomeState.Success(
                                 cachedRows,
                                 cachedHeroes,
@@ -147,8 +149,9 @@ class HomeViewModel(
                     is CinelabBridge.HomeLoadResult.Failure -> {
                         android.util.Log.e("HomeViewModel", "Load failed: ${result.error}")
                         // If we have cached data, keep showing it with error
-                        if (cachedData != null) {
-                            val (rows, heroes) = cachedData!!
+                        val cached = cachedData
+                        if (cached != null) {
+                            val (rows, heroes) = cached
                             _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false, error = "Load failed, showing cached: ${result.error}")
                         } else {
                             _homeState.value = HomeState.Error(result.error)
@@ -162,8 +165,9 @@ class HomeViewModel(
                 android.util.Log.e("HomeViewModel", "Failed to load home content: $sanitizedMessage")
                 
                 // If we have cached data, keep showing it with error
-                if (cachedData != null) {
-                    val (rows, heroes) = cachedData!!
+                val cached = cachedData
+                if (cached != null) {
+                    val (rows, heroes) = cached
                     _homeState.value = HomeState.Success(rows, heroes, isRefreshing = false, error = "Failed to refresh content")
                 } else {
                     _homeState.value = HomeState.Error("Failed to load content. Please try again.")
