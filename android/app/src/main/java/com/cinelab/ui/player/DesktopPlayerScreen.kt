@@ -731,7 +731,6 @@ fun DesktopPlayerScreen(
             
             // Read history on IO before starting this source, so an old read cannot seek a new source.
             val savedProgress = if (rememberProgress) {
-                PlayerProgressSaver.awaitPendingSaves()
                 withContext(Dispatchers.IO) {
                     if (CinelabBridge.getPref(context, "remember_pos", true))
                         CinelabBridge.getWatchProgress(providerUrl, providerName) else null
