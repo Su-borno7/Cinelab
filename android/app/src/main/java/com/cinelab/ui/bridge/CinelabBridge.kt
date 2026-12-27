@@ -438,8 +438,10 @@ object CinelabBridge {
                 val itemsSoFar = mutableListOf<PosterItem>()
                 var completed = 0
                 onProgress?.invoke(SearchProgress(emptyList(), 0, providers.size))
+                val healthStore = com.cinelab.ui.sources.SourceHealthStore(context)
                 val deferredResults = providers.map { api ->
                     async(Dispatchers.IO) {
+                        val started = android.os.SystemClock.elapsedRealtime()
                         val result = semaphore.withPermit {
                             try {
                                 val items = withTimeout(perProviderTimeoutMs) {
@@ -454,6 +456,12 @@ object CinelabBridge {
                                                 typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
                                                 providerName = api.name,
                                                 providerUrl = sr.url,
+                                                year = when (sr) {
+                                                    is com.lagradost.cloudstream3.MovieSearchResponse -> sr.year
+                                                    is com.lagradost.cloudstream3.TvSeriesSearchResponse -> sr.year
+                                                    is com.lagradost.cloudstream3.AnimeSearchResponse -> sr.year
+                                                    else -> null
+                                                }?.toString(),
                                             )
                                         }
                                     } else {
@@ -472,6 +480,8 @@ object CinelabBridge {
                             }
                         }
                         currentCoroutineContext().ensureActive()
+                        healthStore.record(api.name, !result.failed && !result.timedOut,
+                            android.os.SystemClock.elapsedRealtime() - started)
                         synchronized(progressLock) {
                             itemsSoFar.addAll(result.items)
                             completed++

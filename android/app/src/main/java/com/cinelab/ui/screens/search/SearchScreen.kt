@@ -26,6 +26,7 @@ import com.cinelab.ui.components.*
 import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import com.cinelab.ui.theme.CinelabIcons
+import com.cinelab.ui.sources.*
 
 @Composable
 fun SearchScreen(navController: NavHostController) {
@@ -35,9 +36,11 @@ fun SearchScreen(navController: NavHostController) {
     var selectedFilter by remember { mutableStateOf<String?>(null) }
     val focusRequester = remember { FocusRequester() }
     val historyStore = remember(context) { SearchHistory(context) }
+    val healthStore = remember(context) { SourceHealthStore(context) }
     var history by remember(historyStore) { mutableStateOf(historyStore.entries()) }
 
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
+    val resultGroups = remember(searchResults) { groupSearchResults(searchResults) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var searchStatusMessage by remember { mutableStateOf<String?>(null) }
@@ -201,9 +204,9 @@ fun SearchScreen(navController: NavHostController) {
                 text = if (selectedFilter != null) {
                     val fMap = mapOf("Movies" to setOf("movie"), "Series" to setOf("tvseries", "series"), "Anime" to setOf("anime"))
                     val mt = fMap[selectedFilter]
-                    val cnt = if (mt != null) searchResults.count { item -> val l = item.typeLabel?.lowercase() ?: ""; mt.any { l.contains(it) } } else searchResults.size
-                    "$cnt results (filtered from ${searchResults.size})"
-                } else "${searchResults.size} results",
+                    val cnt = if (mt != null) resultGroups.count { group -> val l = group.poster.typeLabel?.lowercase() ?: ""; mt.any { l.contains(it) } } else resultGroups.size
+                    "$cnt results (filtered from ${resultGroups.size})"
+                } else "${resultGroups.size} results",
                 fontSize = 11.sp,
                 color = colors.textFaint,
                 letterSpacing = 0.3.sp,
@@ -255,28 +258,26 @@ fun SearchScreen(navController: NavHostController) {
                     "Anime" to setOf("anime"),
                 )
                 val matchTypes = filterTypeMap[currentFilter]
-                val keyedResults = stableOccurrenceKeys(searchResults) { it.id }
                 val filtered = if (matchTypes != null) {
-                    keyedResults.filter { keyed ->
-                        val label = keyed.value.typeLabel?.lowercase() ?: ""
+                    resultGroups.filter { group ->
+                        val label = group.poster.typeLabel?.lowercase() ?: ""
                         matchTypes.any { label.contains(it) }
                     }
-                } else keyedResults
+                } else resultGroups
 
-                items(filtered, key = { it.key }) { keyed ->
-                    val item = keyed.value
+                items(filtered, key = { it.key.preferenceKey() }) { group ->
+                    val item = rankSources(group.sources, { it.providerName.orEmpty() }, healthStore::health,
+                        healthStore.preferred(group.key)).first()
                     PosterCard(
-                        title = item.title,
-                        posterUrl = item.posterUrl,
+                        title = group.poster.title,
+                        posterUrl = group.poster.posterUrl ?: item.posterUrl,
                         onClick = {
-                            navController.navigate(
-                                CinelabDestination.Detail.createRoute(
-                                    providerName = item.providerName ?: "",
-                                    providerUrl = item.providerUrl ?: ""
-                                )
-                            )
+                            navController.navigate(CinelabDestination.Detail.createRoute(
+                                providerName = item.providerName.orEmpty(), providerUrl = item.providerUrl.orEmpty()))
+                            navController.currentBackStackEntry?.savedStateHandle?.set(SOURCE_GROUP_STATE, group.toPayload())
                         },
-                        typeLabel = item.typeLabel,
+                        typeLabel = group.poster.typeLabel,
+                        sourcesCount = group.sourceCount,
                     )
                 }
             }
