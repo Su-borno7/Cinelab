@@ -31,9 +31,9 @@ export default function AndroidNotice() {
   };
 
   return (
-    <div role="note" aria-label="Android availability notice" className="relative border-b border-lamp-400/25 bg-ink-900">
+    <div role="note" aria-label="Android availability notice" className="relative border-b border-accent-500/40 bg-ink-900">
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:flex-nowrap sm:px-6 lg:px-8">
-        <Clapperboard className="h-4 w-4 shrink-0 text-lamp-400" strokeWidth={1.8} aria-hidden="true" />
+        <Clapperboard className="h-4 w-4 shrink-0 text-accent-400" strokeWidth={1.8} aria-hidden="true" />
         <p className="min-w-0 flex-1 text-[12px] leading-snug text-paper/90">
           <span className="font-semibold text-paper">Android is in development.</span>{" "}
           The Android version will be available soon — we kindly ask for your cooperation and
@@ -41,7 +41,7 @@ export default function AndroidNotice() {
         </p>
         <a
           href="#download"
-          className="group inline-flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-semibold text-lamp-400 transition-colors duration-300 hover:text-lamp-200"
+          className="group inline-flex shrink-0 items-center gap-1.5 rounded-full py-1 text-[12px] font-semibold text-accent-400 transition-colors duration-300 hover:text-accent-300"
         >
           Get the desktop app
           <ArrowRight className="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5" aria-hidden="true" />

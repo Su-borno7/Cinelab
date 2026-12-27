@@ -49,7 +49,7 @@ function RepoRow({ repo }: { repo: RepoLink }) {
           <span className="truncate">{repo.name}</span>
           {repo.verified ? (
             <CheckCircle2
-              className="h-3.5 w-3.5 shrink-0 text-lamp-400"
+              className="h-3.5 w-3.5 shrink-0 text-accent-400"
               aria-label="Verified in the desktop catalogue"
             />
           ) : null}
@@ -64,8 +64,8 @@ function RepoRow({ repo }: { repo: RepoLink }) {
         aria-label={`Copy repository URL ${shortUrl}`}
         className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wide transition-all duration-200 ${
           copied
-            ? "border-lamp-400/40 bg-lamp-400/10 text-lamp-200"
-            : "border-accent-500/40 bg-accent-500/10 text-accent-400 hover:bg-accent-500/15 hover:text-[#ffb3b3]"
+            ? "border-white/20 bg-accent-500/10 text-accent-300"
+            : "border-accent-500/40 bg-accent-500/10 text-accent-400 hover:bg-accent-500/15 hover:text-accent-300"
         }`}
       >
         {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}

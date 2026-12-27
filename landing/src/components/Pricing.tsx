@@ -32,7 +32,7 @@ export default function Pricing() {
           title={
             <>
               One plan. Everything.{" "}
-              <span className="font-light italic text-lamp-400">Free forever.</span>
+              <span className="font-light italic text-accent-400">Free forever.</span>
             </>
           }
           sub="No premium tier, no feature gates, no trial that expires mid-season. Cinelab is free as in freedom — for everyone, always."
@@ -68,16 +68,16 @@ export default function Pricing() {
               <span className="tc absolute right-5 top-5 flex items-center gap-1 rounded-sm border border-accent-500/50 bg-accent-500/90 px-3 py-1 text-[10px] font-medium uppercase text-white">
                 <Sparkles className="h-3 w-3" /> Everything included
               </span>
-              <h3 className="tc relative text-[11px] font-medium uppercase text-lamp-400">Cinelab</h3>
+              <h3 className="tc relative text-[11px] font-medium uppercase text-accent-400">Cinelab</h3>
               <p className="relative mt-4 font-display text-5xl font-semibold text-paper">
-                $0<span className="text-2xl text-lamp-400"> forever</span>
+                $0<span className="text-2xl text-accent-400"> forever</span>
               </p>
               <p className="relative mt-1.5 text-sm text-muted">No card. No account. No catch.</p>
               <ul className="relative mt-6 flex-1 space-y-3">
                 {included.map((item) => (
                   <li key={item} className="flex items-start gap-2.5 text-sm text-paper/90">
-                    <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-lamp-400/15">
-                      <Check className="h-3 w-3 text-lamp-400" strokeWidth={3.5} />
+                    <span className="mt-0.5 flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full bg-accent-500/15">
+                      <Check className="h-3 w-3 text-accent-400" strokeWidth={3.5} />
                     </span>
                     {item}
                   </li>
@@ -95,8 +95,8 @@ export default function Pricing() {
           {/* Support */}
           <Reveal delay={250} className="order-3">
             <article className="flex h-full flex-col rounded-[1.75rem] border border-line bg-ink-900/50 p-7">
-              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-lamp-400/35 bg-lamp-400/10">
-                <Heart className="h-5 w-5 text-lamp-400" />
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/20 bg-accent-500/10">
+                <Heart className="h-5 w-5 text-accent-400" />
               </span>
               <h3 className="mt-4 font-display text-base font-semibold text-white">Support open source</h3>
               <p className="mt-2 flex-1 text-sm leading-relaxed text-muted">
@@ -108,9 +108,9 @@ export default function Pricing() {
                 href="https://github.com/Su-borno7/Cinelab"
                 target="_blank"
                 rel="noreferrer"
-                className="glass mt-6 inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white transition-all duration-300 hover:border-lamp-400/40 active:scale-[0.98]"
+                className="glass mt-6 inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold text-white transition-all duration-300 hover:border-white/20 active:scale-[0.98]"
               >
-                <Star className="h-4 w-4 text-lamp-400" /> Star on GitHub
+                <Star className="h-4 w-4 text-accent-400" /> Star on GitHub
               </a>
             </article>
           </Reveal>

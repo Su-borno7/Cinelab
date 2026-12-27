@@ -1,8 +1,9 @@
 @import "tailwindcss";
 
 /* ============================================================
-   CINELAB — "The Screening Room" design system
-   Warm film-lab neutrals + one brand red + one tungsten lamp.
+   CINELAB — black / white / red
+   True projector black page, crisp white typography, one
+   signature cinema red reserved for action and emphasis.
    Display: Fraunces (filmic editorial serif) · Body: Inter ·
    Annotations: IBM Plex Mono (timecode, spec, frame numbers)
    ============================================================ */
@@ -12,18 +13,14 @@
   --font-accent: "Fraunces", ui-serif, Georgia, serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-ink-950: #100f0d;   /* warm projector-black page */
-  --color-ink-900: #161411;   /* raised surface */
-  --color-ink-800: #1e1b17;   /* card surface */
-  --color-ink-700: #2a2721;   /* deepest border/hairline strong */
+  --color-ink-950: #000000;   /* projector black page */
+  --color-ink-900: #0f0f0f;   /* raised surface */
+  --color-ink-800: #171717;   /* card surface */
+  --color-ink-700: #262626;   /* deepest border/hairline strong */
 
-  --color-line: #2b2822;      /* warm hairline */
-  --color-paper: #ece3d2;     /* projector-cream text */
-  --color-muted: #a89e8d;     /* warm secondary text (AA on ink) */
-
-  --color-lamp-200: #f2cf8f;  /* tungsten lamp — soft */
-  --color-lamp-400: #e2b35f;  /* tungsten lamp — primary accent */
-  --color-lamp-600: #b8863b;  /* tungsten lamp — deep */
+  --color-line: #262626;      /* neutral hairline */
+  --color-paper: #ffffff;     /* crisp white text */
+  --color-muted: #a3a3a3;     /* neutral secondary text (AA on black) */
 
   --color-accent-300: #ff5f57;
   --color-accent-400: #f5313b;
@@ -61,7 +58,7 @@
 
 html {
   scroll-behavior: smooth;
-  background-color: #100f0d;
+  background-color: #000000;
   overflow-x: hidden;
 }
 @supports (overflow: clip) {
@@ -69,8 +66,8 @@ html {
 }
 
 body {
-  background-color: #100f0d;
-  color: #ece3d2;
+  background-color: #000000;
+  color: #ffffff;
   font-family: "Inter", ui-sans-serif, system-ui, "Helvetica Neue", sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -82,21 +79,21 @@ body {
 }
 
 ::selection {
-  background: rgba(229, 9, 20, 0.45);
+  background: rgba(229, 9, 20, 0.55);
   color: #ffffff;
 }
 
 ::-webkit-scrollbar { width: 10px; }
-::-webkit-scrollbar-track { background: #100f0d; }
+::-webkit-scrollbar-track { background: #000000; }
 ::-webkit-scrollbar-thumb {
-  background: #3a352d;
+  background: #2f2f2f;
   border-radius: 999px;
-  border: 2px solid #100f0d;
+  border: 2px solid #000000;
 }
-::-webkit-scrollbar-thumb:hover { background: #b8863b; }
+::-webkit-scrollbar-thumb:hover { background: #e50914; }
 
 :focus-visible {
-  outline: 2px solid #e2b35f;
+  outline: 2px solid #f5313b;
   outline-offset: 3px;
   border-radius: 4px;
 }
@@ -136,25 +133,25 @@ html.js .reveal {
   position: relative;
   height: 26px;
   background:
-    radial-gradient(circle at center, #100f0d 3.1px, rgba(236,227,210,0.16) 3.4px, transparent 4.4px) 0 50% / 34px 9px repeat-x,
-    linear-gradient(#2b2822, #2b2822) 0 50% / 100% 1px no-repeat;
+    radial-gradient(circle at center, #000000 3.1px, rgba(255,255,255,0.18) 3.4px, transparent 4.4px) 0 50% / 34px 9px repeat-x,
+    linear-gradient(#262626, #262626) 0 50% / 100% 1px no-repeat;
 }
 
 /* Ambient projector glow — warm, low, never a neon ball */
 .glow-soft {
-  background: radial-gradient(closest-side, rgba(226, 179, 95, 0.17) 0%, rgba(229, 9, 20, 0.08) 52%, transparent 78%) !important;
+  background: radial-gradient(closest-side, rgba(255, 255, 255, 0.09) 0%, rgba(229, 9, 20, 0.16) 52%, transparent 78%) !important;
 }
 
 /* Projector beam wedge — sits behind the hero poster wall */
 .beam {
-  background: linear-gradient(100deg, rgba(242, 207, 143, 0.22) 0%, rgba(242, 207, 143, 0.07) 42%, transparent 78%);
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 42%, transparent 78%);
   clip-path: polygon(0 34%, 100% 0, 100% 100%, 0 66%);
   filter: blur(2px);
 }
 
 .glass {
-  background: rgba(22, 20, 17, 0.82);
-  border: 1px solid rgba(236, 227, 210, 0.1);
+  background: rgba(15, 15, 15, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 /* Film grain (SVG noise), slightly stronger for the editorial look */
@@ -176,13 +173,13 @@ html.js .reveal {
 }
 .card-glow:hover {
   transform: translateY(-3px);
-  border-color: rgba(226, 179, 95, 0.38);
-  background: #211e19;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: #1a1a1a;
 }
 
-/* Accent words: solid lamp only — never background-clip:text */
+/* Accent words: solid red only — never background-clip:text */
 /* Legacy alias kept for prerender-resolved inline styles */
-.text-gradient { color: #e2b35f; }
+.text-gradient { color: #ff5f57; }
 
 .pop-in { animation: pop-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both; }
 

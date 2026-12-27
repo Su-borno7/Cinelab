@@ -61,14 +61,14 @@ export default function Benefits() {
           {/* Copy side */}
           <div className="order-1 lg:order-2">
             <Reveal>
-              <p className="tc text-[11px] font-medium uppercase text-lamp-400">
+              <p className="tc text-[11px] font-medium uppercase text-accent-400">
                 The Cinelab difference
               </p>
             </Reveal>
             <Reveal delay={100}>
               <h2 className="mt-4 font-display text-3xl font-semibold leading-[1.1] tracking-tight text-paper sm:text-[2.6rem]">
                 All of the cinema.{" "}
-                <span className="font-light italic text-lamp-400">None of the nonsense.</span>
+                <span className="font-light italic text-accent-400">None of the nonsense.</span>
               </h2>
             </Reveal>
             <Reveal delay={200}>
@@ -113,7 +113,7 @@ export default function Benefits() {
               >
                 <span className="font-medium text-paper/90">{row.label}</span>
                 <span className="flex items-center gap-1.5 font-semibold text-paper">
-                  <Check className="h-4 w-4 shrink-0 text-lamp-400" strokeWidth={3} />
+                  <Check className="h-4 w-4 shrink-0 text-accent-400" strokeWidth={3} />
                   <span className="leading-tight">{row.cinelab}</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-muted/80">

@@ -74,7 +74,7 @@ function TvFrame() {
             </div>
 
             <div className="flex items-center justify-between text-[7px] text-muted/70 sm:text-[8px]">
-              <span className="flex items-center gap-1"><span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" /> Extensions ready</span>
+              <span className="flex items-center gap-1"><span className="inline-block h-1.5 w-1.5 rounded-full bg-white" /> Extensions ready</span>
               <span>OK Play · Back Exit</span>
             </div>
           </div>
@@ -101,9 +101,9 @@ function PcFrame() {
         {/* title bar */}
         <div className="relative flex h-8 items-center border-b border-black/60 bg-ink-900 px-3">
           <div className="flex gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#ff5f57]" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#febc2e]" />
-            <span className="h-2.5 w-2.5 rounded-full bg-[#28c840]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#e50914]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#ffffff]" />
+            <span className="h-2.5 w-2.5 rounded-full bg-[#404040]" />
           </div>
           <p className="absolute left-1/2 -translate-x-1/2 text-[9px] font-medium text-muted">Cinelab — Desktop</p>
         </div>
@@ -194,7 +194,7 @@ export default function DeviceShowcase() {
       <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <Reveal className="mx-auto max-w-3xl text-center">
           <h2 className="mt-3 font-display text-3xl font-semibold tracking-tight text-paper sm:text-5xl">
-            Pocket, TV or <span className="font-light italic text-lamp-400">PC.</span>
+            Pocket, TV or <span className="font-light italic text-accent-400">PC.</span>
           </h2>
           <p className="mt-4 text-base leading-relaxed text-muted sm:text-lg">
             Same library, same watch progress, same extensions — rendered for touch, D-pad and desktop.
@@ -208,7 +208,7 @@ export default function DeviceShowcase() {
               <p className="inline-flex items-center gap-2 font-display text-lg font-semibold text-paper">
                 <Smartphone className="h-5 w-5 text-accent-400" /> Android
               </p>
-              <p className="mt-1 tc text-[10px] font-medium uppercase text-lamp-400">{frames[0].detail}</p>
+              <p className="mt-1 tc text-[10px] font-medium uppercase text-accent-400">{frames[0].detail}</p>
               <p className="mx-auto mt-2 max-w-[17rem] text-sm leading-relaxed text-muted">{frames[0].body}</p>
             </div>
           </Reveal>
@@ -219,7 +219,7 @@ export default function DeviceShowcase() {
               <p className="inline-flex items-center gap-2 font-display text-lg font-semibold text-paper">
                 <Tv className="h-5 w-5 text-accent-400" /> Android TV
               </p>
-              <p className="mt-1 tc text-[10px] font-medium uppercase text-lamp-400">{frames[1].detail}</p>
+              <p className="mt-1 tc text-[10px] font-medium uppercase text-accent-400">{frames[1].detail}</p>
               <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">{frames[1].body}</p>
             </div>
           </Reveal>
@@ -230,7 +230,7 @@ export default function DeviceShowcase() {
               <p className="inline-flex items-center gap-2 font-display text-lg font-semibold text-paper">
                 <Monitor className="h-5 w-5 text-accent-400" /> PC
               </p>
-              <p className="mt-1 tc text-[10px] font-medium uppercase text-lamp-400">{frames[2].detail}</p>
+              <p className="mt-1 tc text-[10px] font-medium uppercase text-accent-400">{frames[2].detail}</p>
               <p className="mx-auto mt-2 max-w-[17rem] text-sm leading-relaxed text-muted">{frames[2].body}</p>
             </div>
           </Reveal>

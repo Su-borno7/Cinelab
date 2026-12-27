@@ -57,7 +57,7 @@ export default function Footer() {
                   target="_blank"
                   rel="noreferrer"
                   aria-label={s.label}
-                  className="glass flex h-10 w-10 items-center justify-center rounded-full text-paper/90 transition-all duration-300 hover:-translate-y-0.5 hover:border-lamp-400/40 hover:text-lamp-400"
+                  className="glass flex h-10 w-10 items-center justify-center rounded-full text-paper/90 transition-all duration-300 hover:-translate-y-0.5 hover:border-white/20 hover:text-accent-400"
                 >
                   <s.icon className="h-4.5 w-4.5" />
                 </a>
@@ -76,7 +76,7 @@ export default function Footer() {
                     <li key={link.label}>
                       <a
                         href={link.href}
-                        className="text-sm text-muted transition-colors duration-300 hover:text-lamp-400"
+                        className="text-sm text-muted transition-colors duration-300 hover:text-accent-400"
                       >
                         {link.label}
                       </a>
@@ -112,14 +112,14 @@ export default function Footer() {
             href="https://github.com/Su-borno7/Cinelab/issues/new"
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors duration-300 hover:text-lamp-400"
+            className="inline-flex items-center gap-2 text-sm font-medium text-muted transition-colors duration-300 hover:text-accent-400"
           >
             <Bug className="h-4 w-4" aria-hidden="true" />
             Report a problem
           </a>
           <a
             href="#top"
-            className="glass group flex items-center gap-2 rounded-full py-2 pl-4 pr-2 text-sm font-medium text-paper/90 transition-all duration-300 hover:border-lamp-400/40 hover:text-lamp-400"
+            className="glass group flex items-center gap-2 rounded-full py-2 pl-4 pr-2 text-sm font-medium text-paper/90 transition-all duration-300 hover:border-white/20 hover:text-accent-400"
           >
             Back to top
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 transition-transform duration-300 group-hover:-translate-y-0.5">

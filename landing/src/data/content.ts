@@ -81,7 +81,7 @@ export const testimonials = [
     name: "Priya Sharma",
     role: "Mom of three · Mumbai",
     initials: "PS",
-    hue: "from-lamp-400 to-lamp-600",
+    hue: "from-white/35 to-white/15",
   },
   {
     quote:
@@ -89,7 +89,7 @@ export const testimonials = [
     name: "Jonas Weber",
     role: "Software engineer · Berlin",
     initials: "JW",
-    hue: "from-emerald-700 to-emerald-500",
+    hue: "from-neutral-600 to-neutral-800",
   },
   {
     quote:

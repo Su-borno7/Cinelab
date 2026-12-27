@@ -21,7 +21,7 @@ function FaqItem({
     <div
       className={cn(
         "overflow-hidden rounded-3xl border transition-colors duration-500",
-        open ? "border-lamp-400/35 bg-ink-800" : "border-line bg-ink-900/50 hover:bg-ink-800",
+        open ? "border-white/20 bg-ink-800" : "border-line bg-ink-900/50 hover:bg-ink-800",
       )}
     >
       <button
@@ -67,7 +67,7 @@ export default function Faq() {
             <Reveal delay={100}>
               <h2 className="mt-4 font-display text-3xl font-semibold tracking-tight text-paper sm:text-[2.6rem] sm:leading-[1.12]">
                 Questions,{" "}
-                <span className="font-light italic text-lamp-400">answered honestly</span>
+                <span className="font-light italic text-accent-400">answered honestly</span>
               </h2>
             </Reveal>
             <Reveal delay={200}>
@@ -92,7 +92,7 @@ export default function Faq() {
                     Ask the community on GitHub.
                   </span>
                 </span>
-                <ArrowUpRight className="h-5 w-5 shrink-0 text-muted transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-lamp-400" />
+                <ArrowUpRight className="h-5 w-5 shrink-0 text-muted transition-transform duration-300 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-accent-400" />
               </a>
             </Reveal>
           </div>

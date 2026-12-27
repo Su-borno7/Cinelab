@@ -155,7 +155,7 @@ export default function Hero() {
               <h1 className="mt-6 font-display text-[3.1rem] font-semibold leading-[1.0] tracking-tight text-paper sm:text-6xl lg:text-[4.4rem]">
                 Cinema,
                 <br />
-                <span className="font-light italic text-lamp-400">minus the crowd.</span>
+                <span className="font-light italic text-accent-400">minus the crowd.</span>
               </h1>
             </Reveal>
 
@@ -181,7 +181,7 @@ export default function Hero() {
                   href="https://github.com/Su-borno7/Cinelab"
                   target="_blank"
                   rel="noreferrer"
-                  className="group inline-flex items-center gap-2.5 rounded-full border border-line px-6 py-3.5 text-base font-semibold text-paper transition-all duration-300 hover:border-lamp-400/50 hover:text-lamp-400 active:scale-[0.98]"
+                  className="group inline-flex items-center gap-2.5 rounded-full border border-line px-6 py-3.5 text-base font-semibold text-paper transition-all duration-300 hover:border-accent-500/60 hover:text-accent-400 active:scale-[0.98]"
                 >
                   <Code2 className="h-5 w-5" />
                   View on GitHub
@@ -193,7 +193,7 @@ export default function Hero() {
               <ul className="tc mt-8 flex flex-wrap gap-x-5 gap-y-2 text-[11px] font-medium uppercase text-muted">
                 {["No account", "No subscription", "No ads", "GPL-3.0"].map((chip) => (
                   <li key={chip} className="flex items-center gap-1.5">
-                    <Check className="h-3.5 w-3.5 text-lamp-400" strokeWidth={3} /> {chip}
+                    <Check className="h-3.5 w-3.5 text-accent-400" strokeWidth={3} /> {chip}
                   </li>
                 ))}
               </ul>
@@ -248,7 +248,7 @@ export default function Hero() {
               <div key={s.label} className="lg:border-l lg:border-line lg:pl-6 lg:first:border-0 lg:first:pl-0">
                 <dd className="font-display text-3xl font-semibold text-paper sm:text-4xl">
                   <CountUp value={s.value} decimals={s.decimals} />
-                  <span className="text-lamp-400">{s.suffix}</span>
+                  <span className="text-accent-400">{s.suffix}</span>
                 </dd>
                 <dt className="mt-1.5 text-sm text-muted">{s.label}</dt>
               </div>

@@ -18,7 +18,7 @@ type TabId = (typeof tabs)[number]["id"];
 function PosterCard({ poster, index }: { poster: Poster; index: number }) {
   return (
     <article
-      className="pop-in group relative overflow-hidden rounded-2xl border border-line bg-ink-800 focus-within:border-lamp-400/50"
+      className="pop-in group relative overflow-hidden rounded-2xl border border-line bg-ink-800 focus-within:border-accent-500/60"
       style={{ animationDelay: `${index * 70}ms` }}
     >
       <img
@@ -33,12 +33,12 @@ function PosterCard({ poster, index }: { poster: Poster; index: number }) {
         {poster.quality}
       </span>
       <span className="tc absolute right-3 top-3 flex items-center gap-1 rounded-sm border border-white/15 bg-black/65 px-2 py-0.5 text-[9px] font-semibold text-paper">
-        <Star className="h-2.5 w-2.5 fill-lamp-400 text-lamp-400" />
+        <Star className="h-2.5 w-2.5 fill-white text-accent-400" />
         {poster.rating.toFixed(1)}
       </span>
 
       <div className="absolute inset-x-0 bottom-0 p-4">
-        <p className="tc text-[9px] font-medium uppercase text-lamp-400">
+        <p className="tc text-[9px] font-medium uppercase text-accent-400">
           {poster.categoryLabel}
         </p>
         <h3 className="mt-1 font-display text-lg font-semibold leading-tight text-paper">{poster.title}</h3>
@@ -71,7 +71,7 @@ export default function Showcase() {
         <SectionHeading
           title={
             <>
-              One library, <span className="font-light italic text-lamp-400">every mood</span>
+              One library, <span className="font-light italic text-accent-400">every mood</span>
             </>
           }
           sub="Blockbusters, binge-worthy sagas, beloved anime and family favourites — beautifully organised the moment you add your sources."
@@ -97,7 +97,7 @@ export default function Showcase() {
                     "rounded-full px-5 py-2.5 text-sm font-semibold transition-all duration-300 active:scale-95",
                     isActive
                       ? "bg-accent-500 text-white"
-                      : "border border-line bg-ink-800 text-muted hover:border-lamp-400/40 hover:text-paper",
+                      : "border border-line bg-ink-800 text-muted hover:border-white/20 hover:text-paper",
                   )}
                 >
                   {tab.label}

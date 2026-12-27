@@ -8,7 +8,7 @@ function Stars() {
   return (
     <span className="flex items-center gap-0.5" role="img" aria-label="5 out of 5 stars">
       {Array.from({ length: 5 }).map((_, i) => (
-        <Star key={i} className="h-4 w-4 fill-lamp-400 text-lamp-400" />
+        <Star key={i} className="h-4 w-4 fill-white text-accent-400" />
       ))}
     </span>
   );
@@ -26,7 +26,7 @@ export default function Testimonials() {
           title={
             <>
               Viewers of every age,{" "}
-              <span className="font-light italic text-lamp-400">one verdict</span>
+              <span className="font-light italic text-accent-400">one verdict</span>
             </>
           }
           sub="Six illustrative stories from the viewers Cinelab is built for — we don't invent voices of real Cinelab users."
@@ -38,7 +38,7 @@ export default function Testimonials() {
               <figure className="card-glow mb-5 flex break-inside-avoid flex-col rounded-2xl border border-line bg-ink-800 p-7">
                 <div className="flex items-center justify-between">
                   <Stars />
-                  <Quote className="h-5 w-5 text-lamp-400/40" aria-hidden="true" />
+                  <Quote className="h-5 w-5 text-accent-400/40" aria-hidden="true" />
                 </div>
                 <blockquote className="mt-4 flex-1 leading-relaxed text-paper/90">
                   “{t.quote}”

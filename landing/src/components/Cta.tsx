@@ -155,12 +155,12 @@ export default function Cta() {
               />
               <div className="min-w-0">
                 <span className="tc inline-flex items-center gap-2 rounded-sm border border-accent-500/40 bg-accent-500/10 px-3 py-1 text-[10px] font-medium uppercase text-accent-400">
-                  <Star className="h-3 w-3 fill-lamp-400 text-lamp-400" />
+                  <Star className="h-3 w-3 fill-white text-accent-400" />
                   Cinelab at a glance
                 </span>
                 <h2 className="mt-4 font-display text-4xl font-semibold leading-[1.02] tracking-tight text-paper sm:text-5xl">
                   Your cinema is{" "}
-                  <span className="font-light italic text-lamp-400">waiting.</span>
+                  <span className="font-light italic text-accent-400">waiting.</span>
                 </h2>
                 <p className="mt-4 max-w-xl text-base leading-relaxed text-paper/90">
                   Zero setup, no account, no subscription — movies, series and anime streamed from community extensions, in one app.
@@ -186,7 +186,7 @@ export default function Cta() {
                   key={step.title}
                   className="glass flex items-start gap-3 rounded-2xl border border-line/70 p-4"
                 >
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-lamp-400/30 bg-lamp-400/10">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-accent-500/10">
                     <step.icon className="h-4.5 w-4.5 text-accent-400" aria-hidden="true" />
                   </span>
                   <span>
@@ -229,7 +229,7 @@ export default function Cta() {
                         className={
                           p.primary
                             ? "mt-4 inline-flex items-center justify-center gap-2 rounded-full bg-accent-500 px-5 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-accent-400 active:scale-[0.98]"
-                            : "mt-4 inline-flex items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-paper transition-all duration-300 hover:border-lamp-400/45 hover:text-lamp-400 active:scale-[0.98]"
+                            : "mt-4 inline-flex items-center justify-center gap-2 rounded-full border border-line px-5 py-3 text-sm font-semibold text-paper transition-all duration-300 hover:border-white/20 hover:text-accent-400 active:scale-[0.98]"
                         }
                       >
                         <Download className="h-4 w-4" /> {p.cta}
@@ -244,7 +244,7 @@ export default function Cta() {
             <Reveal delay={200}>
               <p className="relative mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center text-xs text-muted">
                 <span className="flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-lamp-400" /> Signed, open-source builds
+                  <ShieldCheck className="h-4 w-4 text-accent-400" /> Signed, open-source builds
                 </span>
                 <span>Windows &amp; Linux — ready today</span>
                 <span>Always the latest version from GitHub Releases</span>

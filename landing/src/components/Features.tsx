@@ -40,8 +40,8 @@ const cardShell =
   "card-glow group h-full overflow-hidden rounded-2xl p-6 sm:p-7";
 const iconShell =
   "flex h-11 w-11 items-center justify-center rounded-lg border border-accent-500/40 bg-accent-500/10 text-accent-400 transition-transform duration-500 group-hover:-rotate-3 group-hover:scale-105";
-const iconShellAmber =
-  "flex h-11 w-11 items-center justify-center rounded-lg border border-lamp-400/35 bg-lamp-400/10 text-lamp-400 transition-transform duration-500 group-hover:-rotate-3 group-hover:scale-105";
+const iconShellSoft =
+  "flex h-11 w-11 items-center justify-center rounded-lg border border-white/20 bg-accent-500/10 text-accent-400 transition-transform duration-500 group-hover:-rotate-3 group-hover:scale-105";
 const cardTitle = "mt-5 font-display text-xl font-semibold leading-snug text-paper sm:text-2xl";
 const cardBody = "mt-2.5 leading-relaxed text-muted";
 
@@ -53,7 +53,7 @@ export default function Features() {
           title={
             <>
               Built for people who{" "}
-              <span className="font-accent font-normal italic text-lamp-400">actually watch.</span>
+              <span className="font-accent font-normal italic text-accent-400">actually watch.</span>
             </>
           }
           sub="Not another locked-down subscription box. Cinelab is a fast, private, endlessly expandable cinema that you own outright."
@@ -85,7 +85,7 @@ export default function Features() {
                   href="https://github.com/recloudstream/cs-repos"
                   target="_blank"
                   rel="noreferrer"
-                  className="font-medium text-paper underline decoration-line underline-offset-2 transition-colors hover:text-lamp-400"
+                  className="font-medium text-paper underline decoration-line underline-offset-2 transition-colors hover:text-accent-400"
                 >
                   github.com/recloudstream/cs-repos
                 </a>
@@ -102,7 +102,7 @@ export default function Features() {
           <Reveal delay={120}>
             <article className={cardShell}>
               <div className="flex items-center justify-between">
-                <div className={iconShellAmber}>
+                <div className={iconShellSoft}>
                   <ShieldCheck className="h-6 w-6" strokeWidth={1.8} />
                 </div>
               </div>
@@ -165,7 +165,7 @@ export default function Features() {
           <Reveal delay={160} className="md:col-span-2">
             <article className={cardShell}>
               <div className="flex items-center justify-between">
-                <div className={iconShellAmber}>
+                <div className={iconShellSoft}>
                   <Layers className="h-6 w-6" strokeWidth={1.8} />
                 </div>
               </div>
@@ -178,21 +178,21 @@ export default function Features() {
               </p>
               <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-hidden="true">
                 <div className="flex items-center gap-3 rounded-xl border border-line bg-ink-900 px-4 py-3.5">
-                  <Gauge className="h-5 w-5 shrink-0 text-lamp-400" strokeWidth={1.8} />
+                  <Gauge className="h-5 w-5 shrink-0 text-accent-400" strokeWidth={1.8} />
                   <div>
                     <p className="text-sm font-semibold text-paper">4K HDR</p>
                     <p className="text-[11px] text-muted">Adaptive quality</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 rounded-xl border border-line bg-ink-900 px-4 py-3.5">
-                  <Captions className="h-5 w-5 shrink-0 text-lamp-400" strokeWidth={1.8} />
+                  <Captions className="h-5 w-5 shrink-0 text-accent-400" strokeWidth={1.8} />
                   <div>
                     <p className="text-sm font-semibold text-paper">30+ languages</p>
                     <p className="text-[11px] text-muted">বাংলা · हिन्दी · English</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 rounded-xl border border-line bg-ink-900 px-4 py-3.5">
-                  <Download className="h-5 w-5 shrink-0 text-lamp-400" strokeWidth={1.8} />
+                  <Download className="h-5 w-5 shrink-0 text-accent-400" strokeWidth={1.8} />
                   <div>
                     <p className="text-sm font-semibold text-paper">Offline mode</p>
                     <p className="text-[11px] text-muted">Watch anywhere</p>
@@ -223,7 +223,7 @@ export default function Features() {
                 </div>
                 <a
                   href="#download"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-full bg-paper px-6 py-3 text-sm font-semibold text-ink-950 transition-all duration-300 hover:bg-lamp-200 active:scale-[0.98]"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-full bg-paper px-6 py-3 text-sm font-semibold text-ink-950 transition-all duration-300 hover:bg-neutral-200 active:scale-[0.98]"
                 >
                   <Download className="h-4 w-4" /> Get the app
                 </a>
