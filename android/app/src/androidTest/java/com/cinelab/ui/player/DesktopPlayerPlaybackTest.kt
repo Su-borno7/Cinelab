@@ -138,11 +138,14 @@ class DesktopPlayerPlaybackTest {
             }
             rule.waitForIdle()
             rule.runOnIdle { second.value = true }
+            rule.waitForIdle()
             rule.runOnIdle { first.value = false }
+            rule.waitForIdle()
             rule.activityRule.scenario.onActivity { activity ->
                 assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
             }
             rule.runOnIdle { second.value = false }
+            rule.waitForIdle()
             rule.activityRule.scenario.onActivity { activity ->
                 assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
             }
