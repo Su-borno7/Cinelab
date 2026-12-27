@@ -283,6 +283,7 @@ fun CinelabNavShell(
                         navigated
                 }
 
+                var nextEpisodeRequested by remember(backStack) { mutableStateOf(false) }
                 DesktopPlayerScreen(
                     providerName = providerName,
                     providerUrl = providerUrl,
@@ -295,7 +296,9 @@ fun CinelabNavShell(
                         health.record(providerName, success, elapsed)
                     },
                     tryBackupSource = backupResolver,
-                    onNextEpisode = { url, nextTitle, nextSeason, nextNumber ->
+                    onNextEpisode = nextEpisode@{ url, nextTitle, nextSeason, nextNumber ->
+                        if (nextEpisodeRequested || navController.currentBackStackEntry != backStack) return@nextEpisode
+                        nextEpisodeRequested = true
                         navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }
                         }
@@ -350,15 +353,11 @@ private fun CinelabTopBar(
             }
             // Compact cinema mark and wordmark share one baseline and leave room for navigation.
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))
-                        .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.55f))))
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(9.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("C", color = colors.accentContrast, fontSize = 19.sp,
-                        fontWeight = FontWeight.Black, letterSpacing = (-1).sp)
-                }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_brand),
+                    contentDescription = "Cinelab logo",
+                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)),
+                )
                 Spacer(Modifier.width(7.dp))
                 Column {
                     Text("CINELAB", color = colors.text, fontSize = 12.sp,

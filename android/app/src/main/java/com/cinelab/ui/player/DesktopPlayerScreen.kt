@@ -894,19 +894,30 @@ fun DesktopPlayerScreen(
         WindowStateManager.onPlayerActive()
         activity?.let { setPlayerAutoPip(it, true) }
         
-        activity?.let { act ->
-            // Capture orientation and cutout mode ONCE before changing them
-            // These don't require insets/controller and must be captured before any changes
-            previousOrientation = act.requestedOrientation
-            
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
-            }
-            
-            // Attempt to capture system UI state (may fail if insets/controller unavailable)
-            initialStateCaptured = captureSystemUIState(act)
+        fun applySnapshot(snapshot: PlayerWindowSnapshot) {
+            previousOrientation = snapshot.orientation
+            previousCutoutMode = snapshot.cutout
+            previousSystemUiVisibility = snapshot.systemUi
+            previousStatusBarVisible = snapshot.status
+            previousNavBarVisible = snapshot.navigation
+            previousCaptionBarVisible = snapshot.caption
+            previousSystemBarsBehavior = snapshot.behavior
+            initialStateCaptured = snapshot.captured
         }
-        
+        activity?.let { act ->
+            val snapshot = WindowStateManager.playerWindow(act).acquire {
+                previousOrientation = act.requestedOrientation
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    previousCutoutMode = act.window.attributes.layoutInDisplayCutoutMode
+                }
+                initialStateCaptured = captureSystemUIState(act)
+                PlayerWindowSnapshot(previousOrientation, previousCutoutMode, previousSystemUiVisibility,
+                    previousStatusBarVisible, previousNavBarVisible, previousCaptionBarVisible,
+                    previousSystemBarsBehavior, initialStateCaptured)
+            }
+            applySnapshot(snapshot)
+        }
+
         // Set landscape immediately when player opens
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
@@ -934,10 +945,13 @@ fun DesktopPlayerScreen(
 
             // Notify manager that player is no longer active
             WindowStateManager.onPlayerInactive()
-            activity?.let { setPlayerAutoPip(it, false) }
             exoPlayer.release()
-            // Restore all previous state when player closes
+            // Overlapping destinations share one snapshot; only the last player restores it.
             activity?.let { act ->
+                val snapshot = WindowStateManager.playerWindow(act).release()
+                if (snapshot == null) return@let
+                setPlayerAutoPip(act, false)
+                applySnapshot(snapshot)
                 // Restore orientation
                 act.requestedOrientation = previousOrientation
                 
@@ -1024,6 +1038,12 @@ fun DesktopPlayerScreen(
                 while (!initialStateCaptured && attempt < maxRetries) {
                     delay(retryDelay)
                     initialStateCaptured = captureSystemUIState(act)
+                    if (initialStateCaptured) {
+                        WindowStateManager.playerWindow(act).update(PlayerWindowSnapshot(
+                            previousOrientation, previousCutoutMode, previousSystemUiVisibility,
+                            previousStatusBarVisible, previousNavBarVisible, previousCaptionBarVisible,
+                            previousSystemBarsBehavior, true))
+                    }
                     retryDelay *= 2
                     attempt++
                 }
@@ -1199,10 +1219,15 @@ fun DesktopPlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    IconButton(onClick = { if (isFullscreen) isFullscreen = false else onBack() }) {
+                    IconButton(onClick = onBack) {
                         Icon(CinelabIcons.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(24.dp))
                     }
 
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_brand),
+                        contentDescription = "Cinelab logo",
+                        modifier = Modifier.size(28.dp),
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         if (title.isNotEmpty()) {
                             Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)

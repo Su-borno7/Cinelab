@@ -120,6 +120,37 @@ class DesktopPlayerPlaybackTest {
         rule.onNodeWithText("Off").assertExists()
     }
 
+    @Test fun overlappingPlayersKeepLandscapeAndRestoreOriginalOrientation() {
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        val first = mutableStateOf(true)
+        val second = mutableStateOf(false)
+        var original = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        try {
+            rule.activityRule.scenario.onActivity { activity ->
+                original = activity.requestedOrientation
+                activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                activity.setContent { CinelabTheme {
+                    if (first.value) DesktopPlayerScreen("test", "first", "First", linkExtractor = extractor, onBack = {})
+                    if (second.value) DesktopPlayerScreen("test", "second", "Second", linkExtractor = extractor, onBack = {})
+                } }
+            }
+            rule.waitForIdle()
+            rule.runOnIdle { second.value = true }
+            rule.runOnIdle { first.value = false }
+            rule.activityRule.scenario.onActivity { activity ->
+                assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, activity.requestedOrientation)
+            }
+            rule.runOnIdle { second.value = false }
+            rule.activityRule.scenario.onActivity { activity ->
+                assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, activity.requestedOrientation)
+            }
+        } finally {
+            rule.activityRule.scenario.onActivity { it.requestedOrientation = original }
+        }
+    }
+
     @Test fun playback_headers_subtitles_and_back_navigation() {
         val url = server.url("/video.mp4").toString()
         val referer = "https://example.test/ref"

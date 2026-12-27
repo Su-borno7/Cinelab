@@ -37,7 +37,11 @@ object WindowStateManager {
         private set
     
     // Flag indicating player is currently active
-    private var playerActive: Boolean = false
+    private var playerCount: Int = 0
+    private val playerWindows = java.util.WeakHashMap<Activity, PlayerWindowLease<PlayerWindowSnapshot>>()
+
+    internal fun playerWindow(activity: Activity): PlayerWindowLease<PlayerWindowSnapshot> =
+        playerWindows.getOrPut(activity) { PlayerWindowLease() }
     
     // Current navigation route (updated by navigation shell)
     private var currentRoute: String? = null
@@ -56,7 +60,7 @@ object WindowStateManager {
      * Call this when the player enters composition.
      */
     fun onPlayerActive() {
-        playerActive = true
+        playerCount++
     }
     
     /**
@@ -64,14 +68,14 @@ object WindowStateManager {
      * Call this when the player exits composition.
      */
     fun onPlayerInactive() {
-        playerActive = false
+        playerCount = (playerCount - 1).coerceAtLeast(0)
     }
     
     /**
      * Check if the player is currently active.
      * Used by navigation shell to avoid interfering with player's window management.
      */
-    fun isPlayerActive(): Boolean = playerActive
+    fun isPlayerActive(): Boolean = playerCount > 0
     
     /**
      * App-owned default window state for when no snapshot exists.
@@ -231,7 +235,7 @@ object WindowStateManager {
     fun checkAndRestore(activity: Activity, route: String? = null): Boolean {
         if (restorationNeeded) {
             // Guard 1: Don't restore if player lifecycle flag is set
-            if (playerActive) {
+            if (isPlayerActive()) {
                 return false // Keep pending, don't interfere with player
             }
             
