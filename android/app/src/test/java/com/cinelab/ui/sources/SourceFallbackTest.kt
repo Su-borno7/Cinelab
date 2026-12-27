@@ -27,7 +27,7 @@ class SourceFallbackTest {
     @Test fun `cancellation does not fall through to another provider`() = runTest {
         var count = 0
         try {
-            firstSuccessfulSource(listOf(ProviderSource("A", "a"), ProviderSource("B", "b"))) {
+            firstSuccessfulSource<String>(listOf(ProviderSource("A", "a"), ProviderSource("B", "b"))) {
                 count++
                 throw CancellationException("cancel")
             }
@@ -35,4 +35,19 @@ class SourceFallbackTest {
         assertEquals(1, count)
         assertTrue(count < 2)
     }
+    @Test fun `episode fallback never guesses across ambiguous seasons or numbers`() {
+        val detail = com.cinelab.ui.screens.detail.DetailData("Show", null, null, null, null, null, null,
+            "Series", null, emptyList(), emptyList(), listOf(
+                com.cinelab.ui.screens.detail.SeasonData("Season 1", listOf(
+                    com.cinelab.ui.screens.detail.EpisodeData(1, "Pilot", false, "episode-one"),
+                    com.cinelab.ui.screens.detail.EpisodeData(2, "Two", false, "episode-two"),
+                )),
+            ), emptyList())
+        assertEquals("episode-two", backupEpisodeUrl(detail, "season 1", 2))
+        assertNull(backupEpisodeUrl(detail, "Season 2", 2))
+        assertNull(backupEpisodeUrl(detail, "Season 1", 0))
+        val duplicate = detail.copy(seasons = detail.seasons + detail.seasons.first())
+        assertNull(backupEpisodeUrl(duplicate, "Season 1", 2))
+    }
+
 }

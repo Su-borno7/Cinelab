@@ -441,8 +441,9 @@ object CinelabBridge {
                 val healthStore = com.cinelab.ui.sources.SourceHealthStore(context)
                 val deferredResults = providers.map { api ->
                     async(Dispatchers.IO) {
-                        val started = android.os.SystemClock.elapsedRealtime()
+                        var started = 0L
                         val result = semaphore.withPermit {
+                            started = android.os.SystemClock.elapsedRealtime()
                             try {
                                 val items = withTimeout(perProviderTimeoutMs) {
                                     val repo = APIRepository(api)

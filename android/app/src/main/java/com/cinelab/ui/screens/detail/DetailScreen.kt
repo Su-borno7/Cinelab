@@ -121,6 +121,9 @@ fun DetailScreen(
         }
     }
     var isInLibrary by remember(providerUrl, providerName) { mutableStateOf(false) }
+    LaunchedEffect(providerUrl, providerName) {
+        isInLibrary = withContext(Dispatchers.IO) { CinelabBridge.isInLibrary(providerUrl, providerName) }
+    }
     DisposableEffect(lifecycleOwner, providerUrl, providerName) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -158,6 +161,10 @@ fun DetailScreen(
             .fillMaxSize()
             .background(colors.background),
     ) {
+        fallbackStatus?.let { status -> item(key = "fallback-status") {
+            Text(status, color = colors.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        } }
+
         // Hero section with backdrop
         item(key = "hero") {
             DetailHero(
@@ -315,10 +322,6 @@ fun DetailScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
-
-        fallbackStatus?.let { status -> item(key = "fallback-status") {
-            Text(status, color = colors.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-        } }
 
         // Loading placeholder
         if (isLoading.value) {
