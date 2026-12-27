@@ -38,6 +38,23 @@ class CinelabActivity : AppCompatActivity() {
         val pluginsInitialized: StateFlow<Boolean> = _pluginsInitialized.asStateFlow()
     }
 
+    var playerInPictureInPicture by mutableStateOf(false)
+        private set
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        playerInPictureInPicture = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // API 31+ uses auto-enter for the gesture transition. Older versions need
+        // an explicit request while the player owns the activity.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+            com.cinelab.ui.player.enterPlayerPip(this)
+        }
+    }
+
     // Theme state — read from SharedPreferences, updated when settings change
     private var themeMode by mutableStateOf(CinelabThemeMode.Netflix)
     private var accentIndex by mutableIntStateOf(0)

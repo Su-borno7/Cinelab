@@ -121,6 +121,7 @@ fun DesktopPlayerScreen(
     val context = LocalContext.current
     val subtitleAppearance = remember(context) { PlayerPreferences(context) }
     val activity = context as? Activity
+    val isInPip = (activity as? com.cinelab.ui.CinelabActivity)?.playerInPictureInPicture == true
     val scope = rememberCoroutineScope()
 
     // Extraction state
@@ -814,6 +815,7 @@ fun DesktopPlayerScreen(
     DisposableEffect(Unit) {
         // Notify manager that player is now active
         WindowStateManager.onPlayerActive()
+        activity?.let { setPlayerAutoPip(it, true) }
         
         activity?.let { act ->
             // Capture orientation and cutout mode ONCE before changing them
@@ -855,6 +857,7 @@ fun DesktopPlayerScreen(
 
             // Notify manager that player is no longer active
             WindowStateManager.onPlayerInactive()
+            activity?.let { setPlayerAutoPip(it, false) }
             exoPlayer.release()
             // Restore all previous state when player closes
             activity?.let { act ->
@@ -951,6 +954,16 @@ fun DesktopPlayerScreen(
         }
     }
 
+    LaunchedEffect(isInPip) {
+        if (isInPip) {
+            showSourcesPanel = false
+            showSubtitlesPanel = false
+            showAudioPanel = false
+        } else {
+            showControls = true
+        }
+    }
+
     BackHandler {
         if (showAudioPanel) {
             showAudioPanel = false
@@ -1028,19 +1041,19 @@ fun DesktopPlayerScreen(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) {
-                    showControls = !showControls
+                    if (!isInPip) showControls = !showControls
                 }
         )
 
         // Loading spinner
-        if (isLoading && !hasError) {
+        if (isLoading && !hasError && !isInPip) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = Color(0xFFE50914), strokeWidth = 4.dp)
             }
         }
 
         // Error state
-        if (hasError) {
+        if (hasError && !isInPip) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
@@ -1054,7 +1067,7 @@ fun DesktopPlayerScreen(
 
         // Controls overlay
         AnimatedVisibility(
-            visible = showControls && !hasError && !isExtracting && extractionError == null,
+            visible = showControls && !isInPip && !hasError && !isExtracting && extractionError == null,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -1102,6 +1115,12 @@ fun DesktopPlayerScreen(
                         TextButton(onClick = { onNextEpisode(url, nextTitle) }) {
                             Text("Next episode", color = Color.White, fontSize = 11.sp)
                         }
+                    }
+
+                    if (activity != null && canEnterPlayerPip(Build.VERSION.SDK_INT, supportsPlayerPip(activity), true)) {
+                        TextButton(onClick = {
+                            if (!enterPlayerPip(activity)) Toast.makeText(context, "Picture-in-picture is unavailable", Toast.LENGTH_SHORT).show()
+                        }) { Text("PiP", color = Color.White, fontSize = 11.sp) }
                     }
 
                     // Sources button
