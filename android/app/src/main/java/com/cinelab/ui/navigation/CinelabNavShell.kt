@@ -250,21 +250,11 @@ fun CinelabNavShell(
                 val season = backStack.savedStateHandle.get<String>(com.cinelab.ui.sources.SOURCE_SEASON_STATE)
                 val episode = backStack.savedStateHandle.get<Int>(com.cinelab.ui.sources.SOURCE_EPISODE_STATE)
                 val tried = backStack.savedStateHandle.get<ArrayList<String>>(com.cinelab.ui.sources.SOURCE_TRIED_STATE).orEmpty()
-                DesktopPlayerScreen(
-                    providerName = providerName,
-                    providerUrl = providerUrl,
-                    title = title,
-                    isEpisode = isEpisode,
-                    parentUrl = parentUrl,
-                    posterUrl = posterUrl,
-                    isBackupAttempt = tried.isNotEmpty(),
-                    onExtractionFinished = if (sourceGroup == null) null else { success, elapsed ->
-                        health.record(providerName, success, elapsed)
-                    },
-                    tryBackupSource = if (sourceGroup == null) null else backup@{
+                val backupResolver: (suspend () -> Boolean)? = if (sourceGroup == null) null else suspend {
                         val alreadyTried = (tried + providerName).distinct()
                         val ordered = com.cinelab.ui.sources.rankSources(
                             sourceGroup.sources.filterNot { it.name in alreadyTried }, { it.name }, health::health, null)
+                        var navigated = false
                         for (source in ordered) {
                             val backupUrl = if (!isEpisode) source.url else {
                                 if (season == null || episode == null) continue
@@ -287,10 +277,24 @@ fun CinelabNavShell(
                                     set(com.cinelab.ui.sources.SOURCE_EPISODE_STATE, episode)
                                 }
                             }
-                            return@backup true
+                            navigated = true
+                            break
                         }
-                        false
+                        navigated
+                }
+
+                DesktopPlayerScreen(
+                    providerName = providerName,
+                    providerUrl = providerUrl,
+                    title = title,
+                    isEpisode = isEpisode,
+                    parentUrl = parentUrl,
+                    posterUrl = posterUrl,
+                    isBackupAttempt = tried.isNotEmpty(),
+                    onExtractionFinished = if (sourceGroup == null) null else { success, elapsed ->
+                        health.record(providerName, success, elapsed)
                     },
+                    tryBackupSource = backupResolver,
                     onNextEpisode = { url, nextTitle ->
                         navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }
