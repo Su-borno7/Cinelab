@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.cinelab.ui.collections.CollectionStore
+import com.cinelab.ui.sources.*
 import com.cinelab.ui.collections.TitleListsDialog
 import com.cinelab.ui.downloads.DownloadPickerDialog
 import com.cinelab.ui.theme.CinelabThemeDefaults
@@ -57,13 +58,24 @@ import kotlinx.coroutines.withContext
 @Composable
 fun DetailScreen(
     navController: NavHostController,
-    providerName: String,
-    providerUrl: String,
+    initialProviderName: String,
+    initialProviderUrl: String,
+    groupPayload: String? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val colors = LocalCinelabColors.current
     val scope = rememberCoroutineScope()
+    val healthStore = remember(context) { SourceHealthStore(context) }
+    val group = remember(groupPayload) { parseSourceGroup(groupPayload) }
+    val original = remember(initialProviderName, initialProviderUrl) { ProviderSource(initialProviderName, initialProviderUrl) }
+    var requestedSource by remember(original) { mutableStateOf(original) }
+    var activeSource by remember(original) { mutableStateOf(original) }
+    val providerName = activeSource.name
+    val providerUrl = activeSource.url
+    var fallbackStatus by remember { mutableStateOf<String?>(null) }
+    var sourceMenuOpen by remember { mutableStateOf(false) }
+    var selectedSeason by remember { mutableIntStateOf(0) }
 
     val detailState = remember { mutableStateOf<DetailData?>(null) }
     val isLoading = remember { mutableStateOf(true) }
@@ -78,24 +90,36 @@ fun DetailScreen(
         }
     }
 
-    // Load detail data from bridge
-    LaunchedEffect(providerName, providerUrl, retryKey) {
+    // Keep the source identity paired with the detail response on every fallback.
+    LaunchedEffect(requestedSource, retryKey, group) {
+        hasError.value = false
+        isLoading.value = true
+        fallbackStatus = null
+        detailState.value = null
         try {
-            hasError.value = false
-            isLoading.value = true
-            val data = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, providerUrl) }
-            detailState.value = data
-            if (data == null) hasError.value = true
+            val order = fallbackOrder(requestedSource, group?.sources.orEmpty(), healthStore::health)
+            val result = firstSuccessfulSource(order, onAttempt = { index, _ ->
+                fallbackStatus = if (index > 0) "Trying backup source…" else null
+            }) { source ->
+                val start = android.os.SystemClock.elapsedRealtime()
+                val value = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, source.name, source.url) }
+                healthStore.record(source.name, value != null, android.os.SystemClock.elapsedRealtime() - start)
+                value
+            }
+            if (result == null) hasError.value = true else {
+                activeSource = result.source
+                selectedSeason = 0
+                detailState.value = result.value
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (e: Exception) {
-            android.util.Log.w("DetailScreen", "Load failed: ${e.javaClass.simpleName}")
+        } catch (_: Exception) {
             hasError.value = true
         } finally {
+            fallbackStatus = null
             isLoading.value = false
         }
     }
-    var selectedSeason by remember { mutableIntStateOf(0) }
     var isInLibrary by remember(providerUrl, providerName) { mutableStateOf(false) }
     DisposableEffect(lifecycleOwner, providerUrl, providerName) {
         val observer = LifecycleEventObserver { _, event ->
@@ -145,6 +169,20 @@ fun DetailScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if ((group?.sources?.size ?: 0) > 1) {
+                    Box {
+                        TextButton(onClick = { sourceMenuOpen = true }) { Text("Source: $providerName") }
+                        DropdownMenu(expanded = sourceMenuOpen, onDismissRequest = { sourceMenuOpen = false }) {
+                            rankSources(group!!.sources, { it.name }, healthStore::health, healthStore.preferred(group.key)).forEach { source ->
+                                DropdownMenuItem(text = { Text(source.name) }, onClick = {
+                                    sourceMenuOpen = false
+                                    healthStore.remember(group.key, source.name)
+                                    if (requestedSource == source) retryKey++ else requestedSource = source
+                                })
+                            }
+                        }
+                    }
+                }
                 AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
                     navController.navigate(CinelabDestination.Player.createRoute(
                         providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
@@ -263,6 +301,10 @@ fun DetailScreen(
                 Spacer(Modifier.height(24.dp))
             }
         }
+
+        fallbackStatus?.let { status -> item(key = "fallback-status") {
+            Text(status, color = colors.text, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        } }
 
         // Loading placeholder
         if (isLoading.value) {

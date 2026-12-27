@@ -205,8 +205,9 @@ fun CinelabNavShell(
                 val urlArg = backStack.arguments?.getString("providerUrl") ?: ""
                 DetailScreen(
                     navController = navController,
-                    providerName = try { CinelabDestination.Detail.decodeName(nameArg) } catch (_: Exception) { nameArg },
-                    providerUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                    initialProviderName = try { CinelabDestination.Detail.decodeName(nameArg) } catch (_: Exception) { nameArg },
+                    initialProviderUrl = try { CinelabDestination.Detail.decodeUrl(urlArg) } catch (_: Exception) { urlArg },
+                    groupPayload = backStack.savedStateHandle.get<String>(com.cinelab.ui.sources.SOURCE_GROUP_STATE),
                 )
             }
             composable(CinelabDestination.OfflinePlayer.route) { backStack ->
