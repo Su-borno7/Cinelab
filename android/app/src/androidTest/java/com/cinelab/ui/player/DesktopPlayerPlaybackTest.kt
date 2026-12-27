@@ -80,6 +80,8 @@ class DesktopPlayerPlaybackTest {
                         MockResponse().addHeader("Content-Type", "text/vtt")
                             .setBody("WEBVTT\n\n00:00:00.000 --> 00:00:30.000\nTest caption\n")
                     }
+                    "/seek.vtt" -> MockResponse().addHeader("Content-Type", "text/vtt")
+                        .setBody("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nFirst cue\n\n00:00:03.000 --> 00:00:04.000\nSecond cue\n")
                     "/missing.vtt" -> { brokenRequested.set(true); MockResponse().setResponseCode(404) }
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -237,6 +239,81 @@ class DesktopPlayerPlaybackTest {
         } finally {
             preferences.subtitleColor = originalColor
             CinelabBridge.setPref(context, "remember_pos", originalRemember)
+        }
+    }
+
+    @Test fun pausedSessionSubtitleUpdatesOnSeekAndOffsetChange() {
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                DesktopPlayerScreen("test", "paused-cues", "Test", linkExtractor = extractor, onBack = {})
+            } }
+        }
+        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY } }
+        readPlayer { it.pause(); it.seekTo(500); true }
+        openSubtitles()
+        rule.onNodeWithText("Add URL").performClick()
+        rule.onNodeWithText("SRT or VTT URL").performTextInput(server.url("/seek.vtt").toString())
+        rule.onNodeWithText("Add", substring = false).performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithText("Subtitles: File").fetchSemanticsNodes().isNotEmpty() }
+
+        fun subtitleTexts(): List<String> {
+            var result = emptyList<String>()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                fun find(view: View): PlayerView? {
+                    if (view is PlayerView) return view
+                    if (view is ViewGroup) for (index in 0 until view.childCount) {
+                        find(view.getChildAt(index))?.let { return it }
+                    }
+                    return null
+                }
+                val subtitleView = find(rule.activity.window.decorView)?.subtitleView
+                if (subtitleView != null) {
+                    // Media3 1.9.3 exposes no public accessor for the rendered SubtitleView cues.
+                    val field = androidx.media3.ui.SubtitleView::class.java.getDeclaredField("cues").apply { isAccessible = true }
+                    @Suppress("UNCHECKED_CAST")
+                    val cues = field.get(subtitleView) as? List<androidx.media3.common.text.Cue>
+                    result = cues.orEmpty().mapNotNull { it.text?.toString() }
+                }
+            }
+            return result
+        }
+        rule.waitUntil(10_000) { "First cue" in subtitleTexts() }
+        readPlayer { it.seekTo(3200); true }
+        rule.waitUntil(10_000) { "Second cue" in subtitleTexts() }
+        rule.onNodeWithText("+0.5s").performScrollTo().performClick()
+        rule.waitUntil(10_000) { subtitleTexts().isEmpty() }
+        assertTrue(readPlayer { !it.isPlaying })
+    }
+
+    @Test fun finalWatchProgressIsSavedAfterPlayerCloses() {
+        val url = "progress-final-${System.nanoTime()}"
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        val context = rule.activity.applicationContext
+        val preferences = androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        val existed = preferences.contains("remember_pos")
+        val oldValue = preferences.getBoolean("remember_pos", true)
+        try {
+            preferences.edit().putBoolean("remember_pos", true).commit()
+            rule.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    var visible by remember { mutableStateOf(true) }
+                    CinelabTheme {
+                        if (visible) DesktopPlayerScreen("test", url, "Test", linkExtractor = extractor,
+                            onBack = { visible = false }) else Text("Player closed")
+                    }
+                }
+            }
+            rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+            rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            rule.onNodeWithText("Player closed").assertExists()
+            rule.waitUntil(10_000) { (CinelabBridge.getWatchProgress(url, "test")?.first ?: 0L) > 0L }
+        } finally {
+            preferences.edit().apply { if (existed) putBoolean("remember_pos", oldValue) else remove("remember_pos") }.commit()
         }
     }
 

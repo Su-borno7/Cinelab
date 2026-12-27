@@ -257,6 +257,7 @@ fun DesktopPlayerScreen(
     val sessionSubtitles = remember { mutableStateMapOf<Long, LoadedSessionSubtitle>() }
     var selectedSessionSubtitle by remember { mutableStateOf<Long?>(null) }
     var sessionOffsetUs by remember { mutableLongStateOf(0L) }
+    var subtitlePositionRevision by remember { mutableLongStateOf(0L) }
     var subtitleInputError by remember { mutableStateOf<String?>(null) }
     var showSubtitleUrlDialog by remember { mutableStateOf(false) }
     var subtitleUrlInput by remember { mutableStateOf("") }
@@ -306,13 +307,14 @@ fun DesktopPlayerScreen(
 
     // Resolve cues by playback position, not wall-clock delay: seeks, pause, speed
     // and offset changes all query the same decoded subtitle timeline.
-    LaunchedEffect(selectedSessionSubtitle, sessionOffsetUs) {
+    LaunchedEffect(selectedSessionSubtitle, sessionOffsetUs, isPlaying, subtitlePositionRevision) {
         val selected = selectedSessionSubtitle ?: return@LaunchedEffect
         val subtitle = sessionSubtitles[selected]?.subtitle ?: return@LaunchedEffect
         while (true) {
             val positionUs = exoPlayer.currentPosition.coerceAtLeast(0L) * 1000L
             val cues = sessionCuesAt(subtitle, positionUs, sessionOffsetUs)
             subtitleViewRef[0]?.setCues(cues)
+            if (!isPlaying) break
             delay(50)
         }
     }
@@ -584,6 +586,10 @@ fun DesktopPlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
             }
+
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+                subtitlePositionRevision++
+            }
             
             override fun onTracksChanged(tracks: Tracks) {
                 updateMedia3SubtitleTracks()
@@ -599,9 +605,11 @@ fun DesktopPlayerScreen(
     
     // Load video when link changes
     LaunchedEffect(currentLinkIndex, links) {
-        if (links.isEmpty()) return@LaunchedEffect
-        
-        val link = links[currentLinkIndex]
+        val link = links.getOrNull(currentLinkIndex)
+        if (link == null) {
+            if (currentLinkIndex != 0) currentLinkIndex = 0
+            return@LaunchedEffect
+        }
         // Log only index, not provider-supplied name (unvalidated data)
         android.util.Log.d("DesktopPlayer", "Playing: source index $currentLinkIndex of ${links.size}")
         
@@ -755,26 +763,14 @@ fun DesktopPlayerScreen(
             duration = exoPlayer.duration.coerceAtLeast(0)
             bufferedPosition = exoPlayer.bufferedPosition
 
-            // Save continue watching progress every 10 seconds (not more often to avoid I/O pressure)
+            // Preference and storage are read on the ordered IO worker, at most once per window.
             val now = SystemClock.elapsedRealtime()
-            if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+            if (rememberProgress && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
                 lastSaveTimeMs = now
-                // Capture values before entering IO dispatcher
-                val savePos = currentPosition
-                val saveDur = duration
-                withContext(Dispatchers.IO) {
-                    CinelabBridge.saveWatchProgress(
-                        providerUrl = providerUrl,
-                        providerName = providerName,
-                        title = title,
-                        posterUrl = posterUrl.takeIf { it.isNotBlank() },
-                        typeLabel = if (isEpisode) "Series" else "Movie",
-                        positionMs = savePos,
-                        durationMs = saveDur,
-                        parentUrl = parentUrl,
-                        isEpisode = isEpisode,
-                    )
-                }
+                PlayerProgressSaver.submit(context, PlayerProgressSnapshot(
+                    providerUrl, providerName, title, posterUrl.takeIf { it.isNotBlank() },
+                    isEpisode, parentUrl, currentPosition, duration,
+                ))
             }
 
             delay(500)
@@ -794,15 +790,13 @@ fun DesktopPlayerScreen(
         activity?.let { act ->
             // Update cutout mode and reapply window attributes
             // Only change if we captured the original value (prevent race with DisposableEffect)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && previousCutoutMode != null) {
-                val attrs = act.window.attributes
-                attrs.layoutInDisplayCutoutMode =
-                    if (isFullscreen) {
-                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
-                    } else {
-                        previousCutoutMode!! // Restore to captured value
-                    }
-                act.window.attributes = attrs
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                previousCutoutMode?.let { cutoutMode ->
+                    val attrs = act.window.attributes
+                    attrs.layoutInDisplayCutoutMode = if (isFullscreen)
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES else cutoutMode
+                    act.window.attributes = attrs
+                }
             }
             
             // Control system UI visibility for immersive mode
@@ -842,9 +836,7 @@ fun DesktopPlayerScreen(
                             }
                         }
                         // Only restore behavior if we captured it
-                        if (canRestoreBehavior) {
-                            controller.systemBarsBehavior = previousSystemBarsBehavior!!
-                        }
+                        previousSystemBarsBehavior?.let { controller.systemBarsBehavior = it }
                     }
                 }
             } else {
@@ -935,25 +927,18 @@ fun DesktopPlayerScreen(
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         
         onDispose {
-            // Save continue watching progress one last time before releasing the player
+            // Capture player state on Main; storage and preferences run after disposal on IO.
             try {
                 val finalPos = exoPlayer.currentPosition
                 val finalDur = exoPlayer.duration.coerceAtLeast(0)
-                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true) && finalPos > 0L) {
-                    CinelabBridge.saveWatchProgress(
-                        providerUrl = providerUrl,
-                        providerName = providerName,
-                        title = title,
-                        posterUrl = posterUrl.takeIf { it.isNotBlank() },
-                        typeLabel = if (isEpisode) "Series" else "Movie",
-                        positionMs = finalPos,
-                        durationMs = finalDur,
-                        parentUrl = parentUrl,
-                        isEpisode = isEpisode,
-                    )
+                if (rememberProgress && finalPos > 0L) {
+                    PlayerProgressSaver.submit(context, PlayerProgressSnapshot(
+                        providerUrl, providerName, title, posterUrl.takeIf { it.isNotBlank() },
+                        isEpisode, parentUrl, finalPos, finalDur,
+                    ))
                 }
             } catch (_: Exception) {
-                // Best-effort save — don't block exit
+                // Best-effort save — don't block exit.
             }
 
             // Notify manager that player is no longer active
@@ -969,10 +954,12 @@ fun DesktopPlayerScreen(
                 act.requestedOrientation = previousOrientation
                 
                 // Restore cutout mode and reapply window attributes (only if captured)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && previousCutoutMode != null) {
-                    val attrs = act.window.attributes
-                    attrs.layoutInDisplayCutoutMode = previousCutoutMode!!
-                    act.window.attributes = attrs
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    previousCutoutMode?.let { cutoutMode ->
+                        val attrs = act.window.attributes
+                        attrs.layoutInDisplayCutoutMode = cutoutMode
+                        act.window.attributes = attrs
+                    }
                 }
                 
                 // Restore system UI state (requires controller availability)
@@ -1131,12 +1118,13 @@ fun DesktopPlayerScreen(
         }
 
         // Extraction error
-        if (extractionError != null) {
+        val currentExtractionError = extractionError
+        if (currentExtractionError != null) {
             if (!isInPip) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
-                        Text(text = extractionError!!, color = Color.White, fontSize = 16.sp)
+                        Text(text = currentExtractionError, color = Color.White, fontSize = 16.sp)
                         Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
                             Text("Go Back")
                         }
@@ -1286,7 +1274,7 @@ fun DesktopPlayerScreen(
                             Text("Sources", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 items(links.size) { index ->
-                                    val link = links[index]
+                                    val link = links.getOrNull(index) ?: return@items
                                     val isSelected = index == currentLinkIndex
                                     Surface(
                                         onClick = {
@@ -1373,7 +1361,7 @@ fun DesktopPlayerScreen(
                                     }
                                 }
                                 items(sessionTracks.tracks.size) { sessionIndex ->
-                                    val session = sessionTracks.tracks[sessionIndex]
+                                    val session = sessionTracks.tracks.getOrNull(sessionIndex) ?: return@items
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(modifier = Modifier.weight(1f), onClick = {
                                             selectedSessionSubtitle = session.id
@@ -1429,7 +1417,7 @@ fun DesktopPlayerScreen(
                                 
                                 // Media3 subtitle tracks (both embedded and external)
                                 items(media3SubtitleTracks.size) { index ->
-                                    val track = media3SubtitleTracks[index]
+                                    val track = media3SubtitleTracks.getOrNull(index) ?: return@items
                                     // Use selection state from snapshot (updated by onTracksChanged)
                                     val isSelected = track.isSelected
                                     Surface(
@@ -1496,7 +1484,7 @@ fun DesktopPlayerScreen(
                             Text("Audio tracks", color = Color.White, fontWeight = FontWeight.Bold)
                             LazyColumn {
                                 items(audioTracks.size) { index ->
-                                    val track = audioTracks[index]
+                                    val track = audioTracks.getOrNull(index) ?: return@items
                                     Surface(onClick = {
                                         val group = exoPlayer.currentTracks.groups.firstOrNull {
                                             it.mediaTrackGroup === track.mediaTrackGroup &&
