@@ -150,6 +150,11 @@ fun DesktopPlayerScreen(
     var isFullscreen by remember { mutableStateOf(true) } // Start in fullscreen (landscape)
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
+    var showSettingsPanel by remember { mutableStateOf(false) }
+    var skipSeconds by remember { mutableIntStateOf(subtitleAppearance.skipIntroSeconds) }
+    var playerSubtitleSize by remember { mutableStateOf(subtitleAppearance.subtitleSize) }
+    var playerSubtitleColor by remember { mutableStateOf(subtitleAppearance.subtitleColor) }
+    var rememberPosition by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
     var showAudioPanel by remember { mutableStateOf(false) }
     var audioTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var previousOrientation by remember { mutableIntStateOf(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
@@ -257,6 +262,14 @@ fun DesktopPlayerScreen(
     var subtitleUrlInput by remember { mutableStateOf("") }
     var subtitleLoading by remember { mutableStateOf(false) }
     val subtitleViewRef = remember { arrayOfNulls<androidx.media3.ui.SubtitleView>(1) }
+    LaunchedEffect(playerSubtitleSize, playerSubtitleColor) {
+        subtitleViewRef[0]?.apply {
+            setFractionalTextSize(playerSubtitleSize.fraction)
+            setStyle(androidx.media3.ui.CaptionStyleCompat(playerSubtitleColor.argb, 0x99000000.toInt(),
+                android.graphics.Color.TRANSPARENT, androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                android.graphics.Color.BLACK, null))
+        }
+    }
 
     fun addSessionSubtitle(address: String) {
         if (subtitleLoading) return
@@ -769,8 +782,8 @@ fun DesktopPlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel, showSubtitleUrlDialog) {
-        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel && !showSubtitleUrlDialog) {
+    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel, showSettingsPanel, showSubtitleUrlDialog) {
+        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel && !showSettingsPanel && !showSubtitleUrlDialog) {
             delay(4000)
             showControls = false
         }
@@ -1053,6 +1066,7 @@ fun DesktopPlayerScreen(
 
     LaunchedEffect(isInPip) {
         if (isInPip) {
+            showSettingsPanel = false
             showSourcesPanel = false
             showSubtitlesPanel = false
             showAudioPanel = false
@@ -1062,7 +1076,9 @@ fun DesktopPlayerScreen(
     }
 
     BackHandler {
-        if (showAudioPanel) {
+        if (showSettingsPanel) {
+            showSettingsPanel = false
+        } else if (showAudioPanel) {
             showAudioPanel = false
         } else if (showSubtitlesPanel) {
             showSubtitlesPanel = false
@@ -1148,9 +1164,9 @@ fun DesktopPlayerScreen(
                     subtitleView?.setBackgroundColor(android.graphics.Color.TRANSPARENT)
                     subtitleView?.setPadding(16, 0, 16, 48)
                     subtitleView?.setApplyEmbeddedStyles(false)
-                    subtitleView?.setFractionalTextSize(subtitleAppearance.subtitleSize.fraction)
+                    subtitleView?.setFractionalTextSize(playerSubtitleSize.fraction)
                     subtitleView?.setStyle(androidx.media3.ui.CaptionStyleCompat(
-                        subtitleAppearance.subtitleColor.argb, 0x99000000.toInt(), android.graphics.Color.TRANSPARENT,
+                        playerSubtitleColor.argb, 0x99000000.toInt(), android.graphics.Color.TRANSPARENT,
                         androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE, android.graphics.Color.BLACK, null
                     ))
                 }
@@ -1192,7 +1208,8 @@ fun DesktopPlayerScreen(
             enter = fadeIn(),
             exit = fadeOut()
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val panelMaxHeight = (maxHeight - 80.dp).coerceAtLeast(96.dp)
                 // Top gradient
                 Box(
                     modifier = Modifier
@@ -1210,100 +1227,52 @@ fun DesktopPlayerScreen(
                         .background(Brush.verticalGradient(colors = listOf(Color.Transparent, Color(0xC7050403))))
                 )
 
-                // Top bar
+                // Header is intentionally limited to navigation and global player actions.
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                        .statusBarsPadding(),
+                    modifier = Modifier.fillMaxWidth().statusBarsPadding().displayCutoutPadding()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(CinelabIcons.ArrowBack, contentDescription = "Back", tint = Color.White, modifier = Modifier.size(24.dp))
-                    }
-
+                    PlayerIconButton(CinelabIcons.ArrowBack, "Back", onClick = onBack)
                     androidx.compose.foundation.Image(
                         painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_brand),
-                        contentDescription = "Cinelab logo",
-                        modifier = Modifier.size(28.dp),
+                        contentDescription = "Cinelab logo", modifier = Modifier.size(28.dp),
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        if (title.isNotEmpty()) {
-                            Text(text = title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        if (subtitle.isNotEmpty()) {
-                            Text(text = subtitle, color = Color.White.copy(alpha = 0.55f), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                        }
+                        Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (subtitle.isNotEmpty()) Text(subtitle, color = Color.LightGray, fontSize = 10.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-
-                    next?.let { episode ->
-                        TextButton(onClick = { onNextEpisode(episode.url, episode.title, episode.season, episode.number) }) {
-                            Text("Next episode", color = Color.White, fontSize = 11.sp)
-                        }
-                    }
-
                     if (activity != null && canEnterPlayerPip(Build.VERSION.SDK_INT, supportsPlayerPip(activity), true)) {
-                        TextButton(onClick = {
+                        PlayerIconButton(CinelabIcons.PiP, "Picture in picture") {
                             if (!enterPlayerPip(activity)) Toast.makeText(context, "Picture-in-picture is unavailable", Toast.LENGTH_SHORT).show()
-                        }) { Text("PiP", color = Color.White, fontSize = 11.sp) }
-                    }
-
-                    // Sources button
-                    if (links.size > 1) {
-                        TextButton(
-                            onClick = { 
-                                showSourcesPanel = !showSourcesPanel
-                                if (showSourcesPanel) { showSubtitlesPanel = false; showAudioPanel = false }
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                        ) {
-                            Text("${links.size} sources", fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                         }
                     }
-                    
-                    if (audioTracks.size > 1) {
-                        TextButton(onClick = {
-                            showAudioPanel = !showAudioPanel
-                            if (showAudioPanel) { showSourcesPanel = false; showSubtitlesPanel = false }
-                        }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
-                            Text("Audio", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-
-                    // Subtitles button
-                    run {
-                        TextButton(
-                            onClick = { 
-                                showSubtitlesPanel = !showSubtitlesPanel
-                                if (showSubtitlesPanel) { showSourcesPanel = false; showAudioPanel = false }
-                            },
-                            colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
-                        ) {
-                            // Derive label from snapshot using displayLabel (includes numbered suffix)
-                            val selectedTrack = media3SubtitleTracks.find { it.isSelected }
-                            val subtitleLabel = if (selectedSessionSubtitle != null) "Subtitles: File"
-                                               else if (selectedTrack == null) "Subtitles: Off"
-                                               else "Subtitles: ${selectedTrack.displayLabel}"
-                            Text(subtitleLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                        }
+                    PlayerIconButton(CinelabIcons.Settings, "Player settings") {
+                        showSettingsPanel = !showSettingsPanel
+                        if (showSettingsPanel) { showSourcesPanel = false; showAudioPanel = false; showSubtitlesPanel = false }
                     }
                 }
 
-                // Manual skip is independent of the provider or title metadata.
-                TextButton(
-                    onClick = {
-                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, subtitleAppearance.skipIntroSeconds))
-                    },
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 16.dp),
-                    colors = ButtonDefaults.textButtonColors(containerColor = Color(0xB8181818), contentColor = Color.White),
-                ) { Text("Skip Intro (+${subtitleAppearance.skipIntroSeconds}s)") }
+                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                    PlayerPill("−10s", onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) })
+                    PlayerIconButton(if (isPlaying) CinelabIcons.Pause else CinelabIcons.PlayArrow,
+                        if (isPlaying) "Pause" else "Play", primary = true) {
+                        if (isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    }
+                    PlayerPill("+10s", onClick = {
+                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, 10))
+                    })
+                }
 
                 // Sources panel
                 AnimatedVisibility(
                     visible = showSourcesPanel,
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
+                        .zIndex(1f).align(Alignment.TopEnd)
                         .padding(top = 70.dp, end = 18.dp),
                     enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
@@ -1376,7 +1345,7 @@ fun DesktopPlayerScreen(
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 item {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        TextButton(enabled = !subtitleLoading, onClick = {
+                                        TextButton(colors = playerPillColors(), shape = RoundedCornerShape(50), enabled = !subtitleLoading, onClick = {
                                             subtitleInputError = null
                                             (activity as? com.cinelab.ui.CinelabActivity)?.subtitlePickerOpen = true
                                             activity?.let { setPlayerAutoPip(it, false) }
@@ -1388,7 +1357,7 @@ fun DesktopPlayerScreen(
                                                 subtitleInputError = "No document picker is available."
                                             }
                                         }) { Text("Add file", color = Color.White) }
-                                        TextButton(enabled = !subtitleLoading, onClick = {
+                                        TextButton(colors = playerPillColors(), shape = RoundedCornerShape(50), enabled = !subtitleLoading, onClick = {
                                             subtitleInputError = null
                                             showSubtitleUrlDialog = true
                                         }) { Text("Add URL", color = Color.White) }
@@ -1398,9 +1367,9 @@ fun DesktopPlayerScreen(
                                 }
                                 if (selectedSessionSubtitle != null) item {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        TextButton(onClick = { sessionOffsetUs = (sessionOffsetUs - 500_000L).coerceAtLeast(-30_000_000L) }) { Text("−0.5s") }
+                                        TextButton(colors = playerPillColors(), shape = RoundedCornerShape(50), onClick = { sessionOffsetUs = (sessionOffsetUs - 500_000L).coerceAtLeast(-30_000_000L) }) { Text("−0.5s") }
                                         Text("File offset: ${sessionOffsetUs / 1_000_000f}s", color = Color.White, fontSize = 11.sp)
-                                        TextButton(onClick = { sessionOffsetUs = (sessionOffsetUs + 500_000L).coerceAtMost(30_000_000L) }) { Text("+0.5s") }
+                                        TextButton(colors = playerPillColors(), shape = RoundedCornerShape(50), onClick = { sessionOffsetUs = (sessionOffsetUs + 500_000L).coerceAtMost(30_000_000L) }) { Text("+0.5s") }
                                     }
                                 }
                                 items(sessionTracks.tracks.size) { sessionIndex ->
@@ -1416,7 +1385,7 @@ fun DesktopPlayerScreen(
                                             Text((if (selectedSessionSubtitle == session.id) "✓ " else "") + session.label,
                                                 color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
-                                        TextButton(onClick = {
+                                        TextButton(colors = playerPillColors(), shape = RoundedCornerShape(50), onClick = {
                                             if (selectedSessionSubtitle == session.id) {
                                                 selectedSessionSubtitle = null
                                                 subtitleViewRef[0]?.setCues(emptyList())
@@ -1551,106 +1520,151 @@ fun DesktopPlayerScreen(
                     }
                 }
 
-                // Bottom controls
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                        .navigationBarsPadding()
+                AnimatedVisibility(
+                    visible = showSettingsPanel,
+                    modifier = Modifier.zIndex(2f).align(Alignment.TopEnd).statusBarsPadding()
+                        .displayCutoutPadding().padding(top = 56.dp, end = 12.dp),
+                    enter = fadeIn(), exit = fadeOut(),
                 ) {
-                    // Seek bar
-                    SeekBar(
-                        currentPosition = currentPosition,
-                        duration = duration,
-                        bufferedPosition = bufferedPosition,
-                        onSeek = { exoPlayer.seekTo(it) }
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    // Control row
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        IconButton(onClick = { if (isPlaying) exoPlayer.pause() else exoPlayer.play() }) {
-                            Icon(
-                                if (isPlaying) CinelabIcons.Pause else CinelabIcons.PlayArrow,
-                                contentDescription = if (isPlaying) "Pause" else "Play",
-                                tint = Color.White,
-                                modifier = Modifier.size(28.dp)
-                            )
+                    Card(modifier = Modifier.width(320.dp).heightIn(max = panelMaxHeight).testTag("player-settings-panel"),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xF21B1516)),
+                        shape = RoundedCornerShape(16.dp)) {
+                        LazyColumn(Modifier.padding(12.dp).testTag("player-settings-list"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item { Text("Player settings", color = Color.White, fontWeight = FontWeight.Bold) }
+                            item {
+                                Text("Playback speed", color = Color.White)
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
+                                        PlayerPill("${speed}×", primary = playbackSpeed == speed) {
+                                            playbackSpeed = speed
+                                            exoPlayer.playbackParameters = PlaybackParameters(speed)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Skip intro: ${skipSeconds}s", modifier = Modifier.weight(1f), color = Color.White)
+                                    PlayerPill("−5s") { skipSeconds = (skipSeconds - 5).coerceAtLeast(5); subtitleAppearance.skipIntroSeconds = skipSeconds }
+                                    PlayerPill("+5s") { skipSeconds = (skipSeconds + 5).coerceAtMost(300); subtitleAppearance.skipIntroSeconds = skipSeconds }
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Subtitle size", modifier = Modifier.weight(1f), color = Color.White)
+                                    PlayerPill(playerSubtitleSize.label) {
+                                        playerSubtitleSize = SubtitleSize.entries[(playerSubtitleSize.ordinal + 1) % SubtitleSize.entries.size]
+                                        subtitleAppearance.subtitleSize = playerSubtitleSize
+                                    }
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Subtitle colour", modifier = Modifier.weight(1f), color = Color.White)
+                                    PlayerPill(playerSubtitleColor.label) {
+                                        playerSubtitleColor = SubtitleColor.entries[(playerSubtitleColor.ordinal + 1) % SubtitleColor.entries.size]
+                                        subtitleAppearance.subtitleColor = playerSubtitleColor
+                                    }
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Remember playback position", modifier = Modifier.weight(1f), color = Color.White)
+                                    Switch(checked = rememberPosition, onCheckedChange = {
+                                        rememberPosition = it; CinelabBridge.setPref(context, "remember_pos", it)
+                                    }, modifier = Modifier.testTag("player-remember-position"))
+                                }
+                            }
+                            item {
+                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    PlayerPill("Subtitles") { showSettingsPanel = false; showSubtitlesPanel = true }
+                                    if (audioTracks.size > 1) PlayerPill("Audio") { showSettingsPanel = false; showAudioPanel = true }
+                                    if (links.size > 1) PlayerPill("Sources") { showSettingsPanel = false; showSourcesPanel = true }
+                                }
+                            }
                         }
+                    }
+                }
 
-                        Text(
-                            text = "${formatTime(currentPosition)} / ${formatTime(duration)}",
-                            color = Color.White,
-                            fontSize = 11.sp,
-                            letterSpacing = 0.5.sp
-                        )
-
-                        Spacer(modifier = Modifier.weight(1f))
-
-                        // Current source indicator
-                        if (links.isNotEmpty()) {
-                            Text(
-                                text = links[currentLinkIndex].name,
-                                color = Color.White.copy(alpha = 0.38f),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.6.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 220.dp)
-                            )
+                // Bottom actions scroll on narrow landscape screens instead of shrinking hit targets.
+                Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    PlayerPill("Skip Intro (+${skipSeconds}s)", modifier = Modifier.align(Alignment.End)) {
+                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, skipSeconds))
+                    }
+                    SeekBar(currentPosition = currentPosition, duration = duration, bufferedPosition = bufferedPosition,
+                        onSeek = { exoPlayer.seekTo(it) })
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(formatTime(currentPosition), color = Color.White, fontSize = 11.sp)
+                        Text(formatTime(duration), color = Color.White, fontSize = 11.sp)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (links.size > 1) PlayerPill("${links.size} sources") {
+                            showSourcesPanel = !showSourcesPanel
+                            if (showSourcesPanel) { showSubtitlesPanel = false; showAudioPanel = false; showSettingsPanel = false }
                         }
-
-                        IconButton(onClick = {
-                            isMuted = !isMuted
-                            exoPlayer.volume = if (isMuted) 0f else volume
-                        }) {
-                            Icon(
-                                if (isMuted) CinelabIcons.VolumeOff else CinelabIcons.VolumeUp,
-                                contentDescription = "Mute",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        if (audioTracks.size > 1) PlayerPill("Audio") {
+                            showAudioPanel = !showAudioPanel
+                            if (showAudioPanel) { showSourcesPanel = false; showSubtitlesPanel = false; showSettingsPanel = false }
                         }
-
-                        Slider(
-                            value = if (isMuted) 0f else volume,
-                            onValueChange = { vol ->
-                                volume = vol
-                                isMuted = vol == 0f
-                                exoPlayer.volume = vol
-                            },
-                            modifier = Modifier.width(84.dp),
-                            colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914))
-                        )
-
-                        TextButton(onClick = {
+                        val selectedTrack = media3SubtitleTracks.find { it.isSelected }
+                        val subtitleLabel = if (selectedSessionSubtitle != null) "Subtitles: File"
+                            else if (selectedTrack == null) "Subtitles: Off" else "Subtitles: ${selectedTrack.displayLabel}"
+                        PlayerPill(subtitleLabel) {
+                            showSubtitlesPanel = !showSubtitlesPanel
+                            if (showSubtitlesPanel) { showSourcesPanel = false; showAudioPanel = false; showSettingsPanel = false }
+                        }
+                        next?.let { episode -> PlayerPill("Next episode", primary = true) {
+                            onNextEpisode(episode.url, episode.title, episode.season, episode.number)
+                        } }
+                        PlayerPill("${playbackSpeed}×") {
                             playbackSpeed = when (playbackSpeed) {
                                 0.5f -> 0.75f; 0.75f -> 1f; 1f -> 1.25f
                                 1.25f -> 1.5f; 1.5f -> 2f; else -> 0.5f
                             }
                             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
-                        }) {
-                            Text(text = "${playbackSpeed}×", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
-
-                        IconButton(onClick = { isFullscreen = !isFullscreen }) {
-                            Icon(
-                                if (isFullscreen) CinelabIcons.FullscreenExit else CinelabIcons.Fullscreen,
-                                contentDescription = "Fullscreen",
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
+                        PlayerIconButton(if (isMuted) CinelabIcons.VolumeOff else CinelabIcons.VolumeUp,
+                            if (isMuted) "Unmute" else "Mute") {
+                            isMuted = !isMuted; exoPlayer.volume = if (isMuted) 0f else volume
+                        }
+                        Slider(value = if (isMuted) 0f else volume, onValueChange = { vol ->
+                            volume = vol; isMuted = vol == 0f; exoPlayer.volume = vol
+                        }, modifier = Modifier.width(84.dp),
+                            colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914)))
+                        PlayerIconButton(if (isFullscreen) CinelabIcons.FullscreenExit else CinelabIcons.Fullscreen, "Fullscreen") {
+                            isFullscreen = !isFullscreen
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun playerPillColors() = ButtonDefaults.textButtonColors(
+    containerColor = Color(0xD82C1C1E), contentColor = Color.White,
+    disabledContainerColor = Color(0x88303030), disabledContentColor = Color.Gray)
+
+@Composable
+private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 48.dp)
+        .border(1.dp, Color(0x80E50914), RoundedCornerShape(50)), shape = RoundedCornerShape(50),
+        colors = if (primary) ButtonDefaults.textButtonColors(containerColor = Color(0xFFE50914), contentColor = Color.White) else playerPillColors(),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+        Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun PlayerIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String,
+    primary: Boolean = false, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(if (primary) 56.dp else 48.dp)
+        .clip(CircleShape).background(if (primary) Color(0xFFE50914) else Color(0xD82C1C1E))
+        .border(1.dp, Color(0x80E50914), CircleShape)) {
+        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(if (primary) 28.dp else 22.dp))
     }
 }
 

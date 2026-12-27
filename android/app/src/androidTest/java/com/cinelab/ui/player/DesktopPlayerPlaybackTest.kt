@@ -12,6 +12,9 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -151,6 +154,44 @@ class DesktopPlayerPlaybackTest {
             }
         } finally {
             rule.activityRule.scenario.onActivity { it.requestedOrientation = original }
+        }
+    }
+
+    @Test fun playerSettingsLowerRowsAreClickableAndBackClosesPanelFirst() {
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        val context = rule.activity.applicationContext
+        val preferences = PlayerPreferences(context)
+        val originalColor = preferences.subtitleColor
+        val originalRemember = CinelabBridge.getPref(context, "remember_pos", true)
+        try {
+            rule.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    var visible by remember { mutableStateOf(true) }
+                    CinelabTheme {
+                        if (visible) DesktopPlayerScreen("test", "settings", "Settings test", linkExtractor = extractor,
+                            onBack = { visible = false }) else Text("Player closed")
+                    }
+                }
+            }
+            rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY } }
+            rule.onNodeWithContentDescription("Player settings").performClick()
+            rule.onNodeWithTag("player-settings-panel").assertExists()
+            rule.onNodeWithTag("player-settings-list").performScrollToNode(hasText("Subtitle colour"))
+            rule.onNodeWithText(originalColor.label).performClick()
+            assertTrue(preferences.subtitleColor != originalColor)
+            rule.onNodeWithTag("player-settings-list").performScrollToNode(hasText("Remember playback position"))
+            rule.onNodeWithTag("player-remember-position").performClick()
+            assertEquals(!originalRemember, CinelabBridge.getPref(context, "remember_pos", true))
+            rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            rule.waitUntil(10_000) { rule.onAllNodesWithText("Player settings").fetchSemanticsNodes().isEmpty() }
+            assertTrue(rule.onAllNodesWithText("Player closed").fetchSemanticsNodes().isEmpty())
+            rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            rule.onNodeWithText("Player closed").assertExists()
+        } finally {
+            preferences.subtitleColor = originalColor
+            CinelabBridge.setPref(context, "remember_pos", originalRemember)
         }
     }
 
