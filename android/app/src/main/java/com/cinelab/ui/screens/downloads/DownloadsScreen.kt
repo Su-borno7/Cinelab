@@ -194,8 +194,7 @@ fun DownloadsScreen(navController: NavHostController) {
                         letterSpacing = 1.6.sp,
                     )
                 }
-                GhostButton(text = "Clear finished", enabled = !operationRunning && downloads.any { it.status == DownloadStatus.DONE },
-                    onClick = { clearConfirmation = true }, destructive = true)
+                DownloadAction("Clear finished", enabled = !operationRunning && downloads.any { it.status == DownloadStatus.DONE }) { clearConfirmation = true }
             }
         }
 
@@ -318,15 +317,15 @@ private fun DownloadRow(
     val colors = LocalCinelabColors.current
     val shape = RoundedCornerShape(CinelabThemeDefaults.cornerRadius)
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, colors.borderSoft, shape)
             .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         // Icon
         Box(
             modifier = Modifier
@@ -380,16 +379,26 @@ private fun DownloadRow(
                 }
             }
         }
-        Column {
-            if (item.isVerifiedComplete && onCancel == null) {
-                AccentButton(text = "Play offline", onClick = onPlay)
-            }
-            if (onCancel != null) {
-                GhostButton(text = "Cancel", onClick = onCancel, destructive = true)
-            }
-            if (onRetry != null) AccentButton(text = "Retry", onClick = onRetry)
-            if (onRemove != null) GhostButton(text = "Remove", onClick = onRemove, destructive = true)
         }
+        if ((item.isVerifiedComplete && onCancel == null) || onCancel != null || onRetry != null || onRemove != null) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (item.isVerifiedComplete && onCancel == null) DownloadAction("Play offline", primary = true, onClick = onPlay)
+                if (onCancel != null) DownloadAction("Cancel", onClick = onCancel)
+                if (onRetry != null) DownloadAction("Retry", primary = true, onClick = onRetry)
+                if (onRemove != null) DownloadAction("Remove", onClick = onRemove)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadAction(text: String, primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    val background = if (primary) Color(0xFFE50914) else Color(0xFF29292D)
+    Box(Modifier.clip(shape).background(background.copy(alpha = if (enabled) 1f else 0.4f))
+        .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 12.dp, vertical = 7.dp)) {
+        Text(text, color = Color.White.copy(alpha = if (enabled) 1f else 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
