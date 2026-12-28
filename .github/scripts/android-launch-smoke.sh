@@ -22,6 +22,9 @@ for line in sys.stdin:
     for known in ("IllegalMergeException", "DecoderInitializationException", "UnrecognizedInputFormatException"):
         if known in line:
             print("known exception " + known)
+    stages = re.search(r"\bTEST_STAGES ([a-z_,]+)", line)
+    if stages:
+        print("TEST_STAGES " + stages.group(1))
     startup = re.search(r"\bTEST_STARTUP (extraction=\d+ requests=\d+ state=-?\d+ items=-?\d+ ready=(?:true|false))", line)
     if startup:
         print("TEST_STARTUP " + startup.group(1))
@@ -59,7 +62,7 @@ for line in sys.stdin:
     if grep -q '^FATAL EXCEPTION' "$out/logcat-sanitized.txt"; then
       echo '::warning::A fatal exception was recorded (process attribution unconfirmed)'
     fi
-    { grep -E '^(PLAYER_STAGE |TEST_STARTUP |TEST_DIAG |player error |known exception )' "$out/logcat-sanitized.txt" || true; head -n 12 "$out/logcat-sanitized.txt"; } | while IFS= read -r line; do
+    { grep -E '^(PLAYER_STAGE |TEST_STAGES |TEST_STARTUP |TEST_DIAG |player error |known exception )' "$out/logcat-sanitized.txt" || true; head -n 12 "$out/logcat-sanitized.txt"; } | while IFS= read -r line; do
       printf '::notice::%s\n' "$line"
     done
   fi
@@ -142,6 +145,9 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
     python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
 import re, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
+    stages = re.search(r"\bTEST_STAGES ([a-z_,]+)", line)
+    if stages:
+        print("TEST_STAGES " + stages.group(1))
     startup = re.search(r"\bTEST_STARTUP (extraction=\d+ requests=\d+ state=-?\d+ items=-?\d+ ready=(?:true|false))", line)
     if startup:
         print("TEST_STARTUP " + startup.group(1))

@@ -58,6 +58,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal object PlayerStartupTrace {
+    private val stages = mutableListOf<String>()
+    @Synchronized fun record(stage: String) { if (stages.size < 100) stages.add(stage) }
+    @Synchronized fun clear() = stages.clear()
+    @Synchronized fun snapshot(): String = stages.joinToString(",").ifEmpty { "none" }
+}
+
 /**
  * Holds Media3 track information for subtitle selection.
  * Uses reference equality for mediaTrackGroup to detect group recreation.
@@ -223,7 +230,7 @@ fun DesktopPlayerScreen(
                 tryingBackupSource = false
             }
         } else {
-            android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE extraction_done")
+            PlayerStartupTrace.record("extract")
             links = extractedLinks.sortedByDescending { it.quality }
             currentLinkIndex = 0
             providerSubtitleTracks = links.first().subtitles
@@ -618,7 +625,7 @@ fun DesktopPlayerScreen(
             if (currentLinkIndex != 0) currentLinkIndex = 0
             return@LaunchedEffect
         }
-        android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE source_effect")
+        PlayerStartupTrace.record("source")
         // Log only index, not provider-supplied name (unvalidated data)
         android.util.Log.d("DesktopPlayer", "Playing: source index $currentLinkIndex of ${links.size}")
         
@@ -739,18 +746,18 @@ fun DesktopPlayerScreen(
             }
             
             // Read history on IO before starting this source, so an old read cannot seek a new source.
-            android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE history_start")
+            PlayerStartupTrace.record("history_start")
             val savedProgress = if (rememberProgress) {
                 withContext(Dispatchers.IO) {
                     if (CinelabBridge.getPref(context, "remember_pos", true))
                         CinelabBridge.getWatchProgress(providerUrl, providerName) else null
                 }
             } else null
-            android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE history_done")
+            PlayerStartupTrace.record("history_done")
             exoPlayer.setMediaSource(mergedSource)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
-            android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE prepared")
+            PlayerStartupTrace.record("prepared")
 
             // Restore saved watch position (continue watching)
             if (savedProgress != null) {
@@ -960,7 +967,7 @@ fun DesktopPlayerScreen(
 
             // Notify manager that player is no longer active
             WindowStateManager.onPlayerInactive()
-            android.util.Log.i("CinelabTestDiag", "PLAYER_STAGE dispose")
+            PlayerStartupTrace.record("dispose")
             exoPlayer.release()
             // Overlapping destinations share one snapshot; only the last player restores it.
             activity?.let { act ->

@@ -60,6 +60,7 @@ class DesktopPlayerPlaybackTest {
     private val validRequested = AtomicBoolean(false)
 
     @Before fun setUp() {
+        PlayerStartupTrace.clear()
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
             .open("cinelab-fixture.mp4").use { it.readBytes() }
         server = MockWebServer()
@@ -110,9 +111,9 @@ class DesktopPlayerPlaybackTest {
         return result
     }
 
-    private fun awaitWithDiagnostics(condition: () -> Boolean) {
+    private fun awaitWithDiagnostics(timeoutMs: Long = 30_000, condition: () -> Boolean) {
         try {
-            rule.waitUntil(30_000, condition)
+            rule.waitUntil(timeoutMs, condition)
         } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
             var state = -1
             var mediaItems = -1
@@ -124,7 +125,7 @@ class DesktopPlayerPlaybackTest {
                     ready = it.playWhenReady
                 }
             }
-            throw AssertionError("TEST_STARTUP extraction=${extractionCount.get()} requests=${server.requestCount} state=$state items=$mediaItems ready=$ready", failure)
+            throw AssertionError("TEST_STARTUP extraction=${extractionCount.get()} requests=${server.requestCount} state=$state items=$mediaItems ready=$ready TEST_STAGES ${PlayerStartupTrace.snapshot()}", failure)
         }
     }
 
@@ -161,7 +162,7 @@ class DesktopPlayerPlaybackTest {
         }
         awaitWithDiagnostics { rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Download").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("Provider is not available. Enable its extension and try again.").fetchSemanticsNodes().isNotEmpty() }
+        awaitWithDiagnostics(10_000) { rule.onAllNodesWithText("Provider is not available. Enable its extension and try again.").fetchSemanticsNodes().isNotEmpty() }
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Download source").fetchSemanticsNodes().isEmpty() }
         assertTrue(!closed.get())
@@ -261,7 +262,7 @@ class DesktopPlayerPlaybackTest {
                     }
                 }
             }
-            rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY } }
+            awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY } }
             rule.onNodeWithContentDescription("Player settings").performClick()
             rule.onNodeWithTag("player-settings-panel").assertExists()
             rule.onNodeWithTag("player-settings-list").performScrollToNode(hasText("Subtitle colour"))
@@ -290,7 +291,7 @@ class DesktopPlayerPlaybackTest {
                 DesktopPlayerScreen("test", "paused-cues", "Test", linkExtractor = extractor, onBack = {})
             } }
         }
-        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY } }
+        awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY } }
         readPlayer { it.pause(); it.seekTo(500); true }
         openSubtitles()
         rule.onNodeWithText("Add URL").performClick()
