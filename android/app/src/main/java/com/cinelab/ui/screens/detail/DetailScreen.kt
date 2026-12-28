@@ -196,8 +196,19 @@ fun DetailScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AccentButton(text = "▶ Play", enabled = detailState.value != null, onClick = {
-                    openPlayer(CinelabDestination.Player.createRoute(
-                        providerName, providerUrl, detailState.value?.title.orEmpty(), posterUrl = detailState.value?.posterUrl.orEmpty()))
+                    val detail = detailState.value
+                    val firstSeason = detail?.seasons?.firstOrNull { season -> season.episodes.any { !it.url.isNullOrBlank() } }
+                    val firstEpisode = firstSeason?.episodes?.firstOrNull { !it.url.isNullOrBlank() }
+                    val episodeUrl = firstEpisode?.url
+                    if (episodeUrl != null) {
+                        val episodeTitle = firstEpisode.title?.takeIf { it.isNotBlank() } ?: "Episode ${firstEpisode.number}"
+                        openPlayer(CinelabDestination.Player.createRoute(providerName, episodeUrl,
+                            "${detail.title} - $episodeTitle", isEpisode = true, parentUrl = providerUrl,
+                            posterUrl = detail.posterUrl.orEmpty()), season = firstSeason.name, episode = firstEpisode.number)
+                    } else {
+                        openPlayer(CinelabDestination.Player.createRoute(
+                            providerName, providerUrl, detail?.title.orEmpty(), posterUrl = detail?.posterUrl.orEmpty()))
+                    }
                 })
                 val currentGroup = group
                 if (currentGroup != null && currentGroup.sources.size > 1) {
