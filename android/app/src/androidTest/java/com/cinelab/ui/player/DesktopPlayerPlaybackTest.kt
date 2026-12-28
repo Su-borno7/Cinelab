@@ -31,6 +31,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.cinelab.ui.CinelabActivity
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.theme.CinelabTheme
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import okhttp3.mockwebserver.Dispatcher
@@ -53,6 +54,7 @@ import org.junit.runner.RunWith
 class DesktopPlayerPlaybackTest {
     @get:Rule val rule = createAndroidComposeRule<CinelabActivity>()
     private lateinit var server: MockWebServer
+    private val extractionCount = AtomicInteger(0)
     private val videoRequest = AtomicReference<RecordedRequest>()
     private val brokenRequested = AtomicBoolean(false)
     private val validRequested = AtomicBoolean(false)
@@ -108,6 +110,24 @@ class DesktopPlayerPlaybackTest {
         return result
     }
 
+    private fun awaitWithDiagnostics(condition: () -> Boolean) {
+        try {
+            rule.waitUntil(30_000, condition)
+        } catch (failure: androidx.compose.ui.test.ComposeTimeoutException) {
+            var state = -1
+            var mediaItems = -1
+            var ready = false
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                findPlayer(rule.activity.window.decorView)?.let {
+                    state = it.playbackState
+                    mediaItems = it.mediaItemCount
+                    ready = it.playWhenReady
+                }
+            }
+            throw AssertionError("TEST_STARTUP extraction=${extractionCount.get()} requests=${server.requestCount} state=$state items=$mediaItems ready=$ready", failure)
+        }
+    }
+
     private fun currentPosition(): Long {
         var position = -1L
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -129,7 +149,7 @@ class DesktopPlayerPlaybackTest {
     }
 
     @Test fun playerDownloadDialogClosesBeforePlayerAndRequiresMetadata() {
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         val closed = AtomicBoolean(false)
@@ -139,7 +159,7 @@ class DesktopPlayerPlaybackTest {
                     rememberProgress = false, onBack = { closed.set(true) })
             } }
         }
-        rule.waitUntil(30_000) { rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        awaitWithDiagnostics { rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Download").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Provider is not available. Enable its extension and try again.").fetchSemanticsNodes().isNotEmpty() }
         rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -148,7 +168,7 @@ class DesktopPlayerPlaybackTest {
     }
 
     @Test fun overlappingPlayersKeepLandscapeAndRestoreOriginalOrientation() {
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         val first = mutableStateOf(true)
@@ -224,7 +244,7 @@ class DesktopPlayerPlaybackTest {
     }
 
     @Test fun playerSettingsLowerRowsAreClickableAndBackClosesPanelFirst() {
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         val context = rule.activity.applicationContext
@@ -262,7 +282,7 @@ class DesktopPlayerPlaybackTest {
     }
 
     @Test fun pausedSessionSubtitleUpdatesOnSeekAndOffsetChange() {
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         rule.activityRule.scenario.onActivity { activity ->
@@ -309,7 +329,7 @@ class DesktopPlayerPlaybackTest {
 
     @Test fun finalWatchProgressIsSavedAfterPlayerCloses() {
         val url = "progress-final-${System.nanoTime()}"
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         val context = rule.activity.applicationContext
@@ -328,7 +348,7 @@ class DesktopPlayerPlaybackTest {
                 }
             }
             try {
-                rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+                awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
             } catch (failure: Throwable) {
                 var details = "valid=false position=-1 duration=-1 state=0 playing=false playWhenReady=false error=false errorCode=NONE cause=NONE"
                 InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -353,7 +373,7 @@ class DesktopPlayerPlaybackTest {
     @Test fun playback_headers_subtitles_and_back_navigation() {
         val url = server.url("/video.mp4").toString()
         val referer = "https://example.test/ref"
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = url, name = "Test", referer = referer, quality = 720,
             headers = mapOf("X-Cinelab-Test" to "fixture"), type = "mp4",
             subtitles = listOf(
@@ -370,7 +390,7 @@ class DesktopPlayerPlaybackTest {
                 }
             }
         }
-        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+        awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
         val request = videoRequest.get()
         assertNotNull(request)
         assertEquals(referer, request!!.getHeader("Referer"))
@@ -436,7 +456,7 @@ class DesktopPlayerPlaybackTest {
         rule.onNodeWithText("Player closed").assertExists()
     }
     @Test fun sessionSubtitleUrlCanBeAddedAndRemovedWithoutRestartingVideo() {
-        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+        val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
             headers = emptyMap(), type = "mp4")) }
         rule.activityRule.scenario.onActivity { activity ->
@@ -444,7 +464,7 @@ class DesktopPlayerPlaybackTest {
                 DesktopPlayerScreen("test", "session-subtitles", "Test", linkExtractor = extractor, onBack = {})
             } }
         }
-        rule.waitUntil(30_000) { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
+        awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition > 500 } }
         openSubtitles()
         rule.onNodeWithText("Add URL").performClick()
         rule.onNodeWithText("SRT or VTT URL").performTextInput("not a URL")
