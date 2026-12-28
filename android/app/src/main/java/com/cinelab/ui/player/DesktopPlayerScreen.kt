@@ -17,6 +17,8 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -1280,6 +1282,11 @@ fun DesktopPlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("desktop-player-video")
+                .semantics {
+                    onClick(label = "Toggle player controls") {
+                        if (!isInPip && !playerPanelOpen) { showControls = !showControls; true } else false
+                    }
+                }
                 .pointerInput(isInPip, playerPanelOpen) {
                     detectTapGestures(
                         onTap = { if (!isInPip && !playerPanelOpen) showControls = !showControls },
