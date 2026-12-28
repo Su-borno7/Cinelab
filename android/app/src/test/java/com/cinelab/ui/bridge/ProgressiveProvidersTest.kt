@@ -28,6 +28,12 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = StubApplication::class)
 class ProgressiveProvidersTest {
+    @org.junit.Test fun knownInteractiveSearchHostsAreSkipped() {
+        org.junit.Assert.assertTrue(isInteractiveSearchHost("https://nepu.io/"))
+        org.junit.Assert.assertTrue(isInteractiveSearchHost("https://www.nepu.io/"))
+        org.junit.Assert.assertFalse(isInteractiveSearchHost("https://nepu.io.example.org/"))
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
 
     private fun provider(label: String, gate: CompletableDeferred<Unit>? = null, stopped: CompletableDeferred<Unit>? = null) =

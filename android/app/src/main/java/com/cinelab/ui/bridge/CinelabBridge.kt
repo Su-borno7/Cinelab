@@ -41,6 +41,12 @@ import kotlin.coroutines.cancellation.CancellationException
 /**
  * Bridge between the new Compose UI and the existing CloudStream3 backend.
  */
+// These hosts are known to demand an interactive WebView challenge in background search.
+internal fun isInteractiveSearchHost(url: String): Boolean = try {
+    val host = java.net.URI(url).host?.lowercase(java.util.Locale.ROOT).orEmpty()
+    host == "nepu.io" || host.endsWith(".nepu.io")
+} catch (_: Exception) { false }
+
 object CinelabBridge {
 
     // ═══════════ Home ═══════════
@@ -421,7 +427,7 @@ object CinelabBridge {
     ): SearchResult {
         if (query.isBlank()) return SearchResult.Complete(emptyList())
 
-        val providers = providerLoader()
+        val providers = providerLoader().filterNot { isInteractiveSearchHost(it.mainUrl) }
         if (providers.isEmpty()) return SearchResult.Complete(emptyList())
 
         val semaphore = Semaphore(maxConcurrent)
