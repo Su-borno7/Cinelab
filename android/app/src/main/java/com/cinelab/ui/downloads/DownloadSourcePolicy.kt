@@ -13,12 +13,13 @@ import java.util.Locale
  */
 internal object DownloadSourcePolicy {
     enum class Result(val message: String) {
-        DIRECT_MP4_CANDIDATE("Direct MP4 source"),
+        DIRECT_MP4_CANDIDATE("Direct file candidate · format not yet verified"),
         HLS_EXPERIMENTAL("HLS via legacy downloader · finite transport streams only"),
         DASH_NOT_AVAILABLE("DASH downloads are not supported"),
         DRM_NOT_AVAILABLE("Protected downloads are not supported"),
         SEPARATE_AUDIO_NOT_AVAILABLE("Sources with separate audio tracks are not supported"),
-        UNSUPPORTED_SOURCE("Only direct HTTP or HTTPS MP4 sources are supported"),
+        HLS_MISLABELLED("HLS manifest is not marked as HLS by the provider"),
+        UNSUPPORTED_SOURCE("Only direct HTTP or HTTPS sources are supported"),
     }
 
     fun isSelectable(result: Result): Boolean =
@@ -41,8 +42,13 @@ internal object DownloadSourcePolicy {
         if ((scheme != "http" && scheme != "https") || parsed.host.isNullOrBlank() || parsed.userInfo != null) {
             return Result.UNSUPPORTED_SOURCE
         }
-        if (type == ExtractorLinkType.M3U8) return Result.HLS_EXPERIMENTAL
         val path = parsed.path?.lowercase(Locale.ROOT).orEmpty()
-        return if (path.endsWith(".mp4")) Result.DIRECT_MP4_CANDIDATE else Result.UNSUPPORTED_SOURCE
+        // Some providers label manifests as VIDEO; never save those as a direct file.
+        if (path.endsWith(".mpd")) return Result.DASH_NOT_AVAILABLE
+        if (type == ExtractorLinkType.M3U8) return Result.HLS_EXPERIMENTAL
+        if (path.endsWith(".m3u8")) return Result.HLS_MISLABELLED
+        // VIDEO means one HTTP byte stream, not necessarily a URL ending in .mp4.
+        // The downloader still rejects HTTP errors, HTML/JSON, and invalid ranges.
+        return Result.DIRECT_MP4_CANDIDATE
     }
 }
