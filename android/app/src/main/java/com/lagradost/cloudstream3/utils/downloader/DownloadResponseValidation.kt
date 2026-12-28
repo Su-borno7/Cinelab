@@ -4,7 +4,8 @@ package com.lagradost.cloudstream3.utils.downloader
 internal fun validDownloadResponse(code: Int, start: Long, contentRange: String?, contentType: String?,
                                    expectedTotal: Long? = null, contentEncoding: String? = null): Boolean {
     val type = contentType?.substringBefore(';')?.trim()?.lowercase()
-    if (type == "text/html" || type == "application/json") return false
+    if (type in setOf("text/html", "application/json", "application/dash+xml",
+            "application/vnd.apple.mpegurl", "application/x-mpegurl", "audio/mpegurl", "audio/x-mpegurl")) return false
     if (!contentEncoding.isNullOrBlank() && !contentEncoding.equals("identity", ignoreCase = true)) return false
     return when (code) {
         200 -> start == 0L
