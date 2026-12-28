@@ -60,7 +60,6 @@ class DesktopPlayerPlaybackTest {
     private val validRequested = AtomicBoolean(false)
 
     @Before fun setUp() {
-        PlayerStartupTrace.clear()
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
             .open("cinelab-fixture.mp4").use { it.readBytes() }
         server = MockWebServer()
@@ -125,7 +124,7 @@ class DesktopPlayerPlaybackTest {
                     ready = it.playWhenReady
                 }
             }
-            throw AssertionError("TEST_STARTUP extraction=${extractionCount.get()} requests=${server.requestCount} state=$state items=$mediaItems ready=$ready TEST_STAGES ${PlayerStartupTrace.snapshot()}", failure)
+            throw AssertionError("TEST_STARTUP extraction=${extractionCount.get()} requests=${server.requestCount} state=$state items=$mediaItems ready=$ready", failure)
         }
     }
 
@@ -147,6 +146,16 @@ class DesktopPlayerPlaybackTest {
         }
         rule.onNodeWithText("Subtitles:", substring = true).performClick()
         rule.onNodeWithText("Off").assertExists()
+    }
+
+    @Test fun playerThreadRemainsMainAfterBackgroundWork() {
+        val onMain = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Default) {
+            onPlayerThread {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Thread.yield() }
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+            }
+        }
+        assertTrue(onMain)
     }
 
     @Test fun playerDownloadDialogClosesBeforePlayerAndRequiresMetadata() {

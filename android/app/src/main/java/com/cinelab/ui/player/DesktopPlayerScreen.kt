@@ -58,12 +58,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal object PlayerStartupTrace {
-    private val stages = mutableListOf<String>()
-    @Synchronized fun record(stage: String) { if (stages.size < 100) stages.add(stage) }
-    @Synchronized fun clear() = stages.clear()
-    @Synchronized fun snapshot(): String = stages.joinToString(",").ifEmpty { "none" }
-}
+/** Player and view state must stay on Android's main looper, including after IO. */
+internal suspend fun <T> onPlayerThread(block: suspend () -> T): T = withContext(Dispatchers.Main.immediate) { block() }
 
 /**
  * Holds Media3 track information for subtitle selection.
@@ -230,7 +226,7 @@ fun DesktopPlayerScreen(
                 tryingBackupSource = false
             }
         } else {
-            PlayerStartupTrace.record("extract")
+
             links = extractedLinks.sortedByDescending { it.quality }
             currentLinkIndex = 0
             providerSubtitleTracks = links.first().subtitles
@@ -322,14 +318,16 @@ fun DesktopPlayerScreen(
     // Resolve cues by playback position, not wall-clock delay: seeks, pause, speed
     // and offset changes all query the same decoded subtitle timeline.
     LaunchedEffect(selectedSessionSubtitle, sessionOffsetUs, isPlaying, subtitlePositionRevision) {
-        val selected = selectedSessionSubtitle ?: return@LaunchedEffect
-        val subtitle = sessionSubtitles[selected]?.subtitle ?: return@LaunchedEffect
-        while (true) {
-            val positionUs = exoPlayer.currentPosition.coerceAtLeast(0L) * 1000L
-            val cues = sessionCuesAt(subtitle, positionUs, sessionOffsetUs)
-            subtitleViewRef[0]?.setCues(cues)
-            if (!isPlaying) break
-            delay(50)
+        onPlayerThread {
+            val selected = selectedSessionSubtitle ?: return@onPlayerThread
+            val subtitle = sessionSubtitles[selected]?.subtitle ?: return@onPlayerThread
+            while (true) {
+                val positionUs = exoPlayer.currentPosition.coerceAtLeast(0L) * 1000L
+                val cues = sessionCuesAt(subtitle, positionUs, sessionOffsetUs)
+                subtitleViewRef[0]?.setCues(cues)
+                if (!isPlaying) break
+                delay(50)
+            }
         }
     }
 
@@ -620,195 +618,189 @@ fun DesktopPlayerScreen(
     
     // Load video when link changes
     LaunchedEffect(currentLinkIndex, links) {
-        val link = links.getOrNull(currentLinkIndex)
-        if (link == null) {
-            if (currentLinkIndex != 0) currentLinkIndex = 0
-            return@LaunchedEffect
-        }
-        PlayerStartupTrace.record("source")
-        // Log only index, not provider-supplied name (unvalidated data)
-        android.util.Log.d("DesktopPlayer", "Playing: source index $currentLinkIndex of ${links.size}")
-        
-        // Update subtitle tracks from new source
-        providerSubtitleTracks = link.subtitles
-        selectedTrackFormatId = null // Reset subtitle selection to "Off"
-        media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
-        hasTriedVideoOnlyFallback = false // Reset fallback flag for new source
-        hasActiveSubtitleSources = false // Will be set true if subtitles are successfully merged
-        
-        // Disable subtitles by default on source change
-        trackSelector.parameters = trackSelector.buildUponParameters()
-            .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
-            .build()
-        
-        hasError = false
-        isLoading = true
-        
-        try {
-            val mediaSourceFactory = DefaultMediaSourceFactory(
-                playerDataSourceFactory(context, link.headers, link.referer)
-            )
-            
-            // Create video media source
-            val mediaItem = MediaItem.fromUri(link.url)
-            val videoMediaSource = mediaSourceFactory.createMediaSource(mediaItem)
-            
-            // Create subtitle media sources with error handling
-            val subtitleMediaSources = providerSubtitleTracks.mapIndexedNotNull { index, subtitle ->
-                try {
-                    // Parse URL and extract path for MIME type detection
-                    val uri = android.net.Uri.parse(subtitle.url)
-                    val path = uri.path?.lowercase() ?: ""
-                    
-                    // Detect MIME type from path extension (not query parameters).
-                    // Also scan the full URL for format hints (some providers use
-                    // extensionless URLs like /download/subformat-vtt/fileid).
-                    // When the format cannot be determined, skip the track and report
-                    // it as unsupported — do NOT guess SRT, which would cause Media3
-                    // to fail at parse time with a misleading error.
-                    val fullUrl = subtitle.url.lowercase()
-                    val mimeType: String? = when {
-                        path.endsWith(".vtt") -> "text/vtt"
-                        path.endsWith(".srt") -> "application/x-subrip"
-                        path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
-                        path.endsWith(".ttml") || path.endsWith(".xml") -> "application/ttml+xml"
-                        // URL-path hints for extensionless URLs
-                        fullUrl.contains("/vtt") || fullUrl.contains("subformat=vtt") -> "text/vtt"
-                        fullUrl.contains("/srt") || fullUrl.contains("subformat=srt") -> "application/x-subrip"
-                        fullUrl.contains(".ass") || fullUrl.contains(".ssa") -> "text/x-ssa"
-                        else -> null // Unknown format — will be skipped below
-                    }
-
-                    if (mimeType == null) {
-                        android.util.Log.w("DesktopPlayer",
-                            "Unsupported subtitle format for track $index — skipping (URL path has no recognisable extension)")
-                        return@mapIndexedNotNull null
-                    }
-                    
-                    // Generate a distinct ID for each external subtitle to help Media3 distinguish them
-                    // Use mapIndexedNotNull index to ensure uniqueness even for duplicate entries
-                    val subtitleId = "ext_subtitle_$index"
-                    
-                    val subtitleConfig = SubtitleConfiguration.Builder(uri)
-                        .setId(subtitleId)
-                        .setLanguage(subtitle.language)
-                        .setMimeType(mimeType)
-                        .build()
-                    
-                    // Log subtitle ID for testing (privacy-safe: no URLs, headers, or unvalidated provider data)
-                    // ID contains index, mimeType is generated by our code - both safe to log
-                    android.util.Log.d("DesktopPlayer", "External subtitle: id=$subtitleId, mimeType=$mimeType")
-                    
-                    val subtitleDataSourceFactory = DefaultHttpDataSource.Factory().apply {
-                        subtitle.headers?.let { headers ->
-                            if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
-                        }
-                    }
-                    
-                    SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
-                        .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    android.util.Log.w("DesktopPlayer", "Failed to create subtitle source: ${e.javaClass.simpleName}")
-                    null // Skip this subtitle track
-                }
+        onPlayerThread {
+            val link = links.getOrNull(currentLinkIndex)
+            if (link == null) {
+                if (currentLinkIndex != 0) currentLinkIndex = 0
+                return@onPlayerThread
             }
-            
-            android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
 
-            // Track subtitle URIs for matching load errors in AnalyticsListener.
-            // We normalize URIs to match regardless of encoding differences.
-            activeSubtitleUris = providerSubtitleTracks
-                .mapNotNull { track ->
-                    try { android.net.Uri.parse(track.url).toString() } catch (_: Exception) { null }
-                }
-                .toSet()
+            // Log only index, not provider-supplied name (unvalidated data)
+            android.util.Log.d("DesktopPlayer", "Playing: source index $currentLinkIndex of ${links.size}")
+        
+            // Update subtitle tracks from new source
+            providerSubtitleTracks = link.subtitles
+            selectedTrackFormatId = null // Reset subtitle selection to "Off"
+            media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
+            hasTriedVideoOnlyFallback = false // Reset fallback flag for new source
+            hasActiveSubtitleSources = false // Will be set true if subtitles are successfully merged
+        
+            // Disable subtitles by default on source change
+            trackSelector.parameters = trackSelector.buildUponParameters()
+                .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true)
+                .build()
+        
+            hasError = false
+            isLoading = true
+        
+            try {
+                val mediaSourceFactory = DefaultMediaSourceFactory(
+                    playerDataSourceFactory(context, link.headers, link.referer)
+                )
             
-            // Merge video and subtitle sources using varargs
-            // If merging fails (e.g., period count mismatch), fall back to video-only
-            val mergedSource = if (subtitleMediaSources.isNotEmpty()) {
-                try {
-                    MergingMediaSource(
-                        *(listOf(videoMediaSource) + subtitleMediaSources).toTypedArray()
-                    ).also {
-                        hasActiveSubtitleSources = true // Subtitles were successfully added to merge
+                // Create video media source
+                val mediaItem = MediaItem.fromUri(link.url)
+                val videoMediaSource = mediaSourceFactory.createMediaSource(mediaItem)
+            
+                // Create subtitle media sources with error handling
+                val subtitleMediaSources = providerSubtitleTracks.mapIndexedNotNull { index, subtitle ->
+                    try {
+                        // Parse URL and extract path for MIME type detection
+                        val uri = android.net.Uri.parse(subtitle.url)
+                        val path = uri.path?.lowercase() ?: ""
+                    
+                        // Detect MIME type from path extension (not query parameters).
+                        // Also scan the full URL for format hints (some providers use
+                        // extensionless URLs like /download/subformat-vtt/fileid).
+                        // When the format cannot be determined, skip the track and report
+                        // it as unsupported — do NOT guess SRT, which would cause Media3
+                        // to fail at parse time with a misleading error.
+                        val fullUrl = subtitle.url.lowercase()
+                        val mimeType: String? = when {
+                            path.endsWith(".vtt") -> "text/vtt"
+                            path.endsWith(".srt") -> "application/x-subrip"
+                            path.endsWith(".ass") || path.endsWith(".ssa") -> "text/x-ssa"
+                            path.endsWith(".ttml") || path.endsWith(".xml") -> "application/ttml+xml"
+                            // URL-path hints for extensionless URLs
+                            fullUrl.contains("/vtt") || fullUrl.contains("subformat=vtt") -> "text/vtt"
+                            fullUrl.contains("/srt") || fullUrl.contains("subformat=srt") -> "application/x-subrip"
+                            fullUrl.contains(".ass") || fullUrl.contains(".ssa") -> "text/x-ssa"
+                            else -> null // Unknown format — will be skipped below
+                        }
+
+                        if (mimeType == null) {
+                            android.util.Log.w("DesktopPlayer",
+                                "Unsupported subtitle format for track $index — skipping (URL path has no recognisable extension)")
+                            return@mapIndexedNotNull null
+                        }
+                    
+                        // Generate a distinct ID for each external subtitle to help Media3 distinguish them
+                        // Use mapIndexedNotNull index to ensure uniqueness even for duplicate entries
+                        val subtitleId = "ext_subtitle_$index"
+                    
+                        val subtitleConfig = SubtitleConfiguration.Builder(uri)
+                            .setId(subtitleId)
+                            .setLanguage(subtitle.language)
+                            .setMimeType(mimeType)
+                            .build()
+                    
+                        // Log subtitle ID for testing (privacy-safe: no URLs, headers, or unvalidated provider data)
+                        // ID contains index, mimeType is generated by our code - both safe to log
+                        android.util.Log.d("DesktopPlayer", "External subtitle: id=$subtitleId, mimeType=$mimeType")
+                    
+                        val subtitleDataSourceFactory = DefaultHttpDataSource.Factory().apply {
+                            subtitle.headers?.let { headers ->
+                                if (headers.isNotEmpty()) setDefaultRequestProperties(headers)
+                            }
+                        }
+                    
+                        SingleSampleMediaSource.Factory(subtitleDataSourceFactory)
+                            .createMediaSource(subtitleConfig, androidx.media3.common.C.TIME_UNSET)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.util.Log.w("DesktopPlayer", "Failed to create subtitle source: ${e.javaClass.simpleName}")
+                        null // Skip this subtitle track
                     }
-                } catch (e: Exception) {
-                    android.util.Log.w("DesktopPlayer", "Failed to merge subtitle sources, using video-only: ${e.javaClass.simpleName}")
-                    hasActiveSubtitleSources = false // Merge failed, no active subtitle sources
+                }
+            
+                android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
+
+                // Track subtitle URIs for matching load errors in AnalyticsListener.
+                // We normalize URIs to match regardless of encoding differences.
+                activeSubtitleUris = providerSubtitleTracks
+                    .mapNotNull { track ->
+                        try { android.net.Uri.parse(track.url).toString() } catch (_: Exception) { null }
+                    }
+                    .toSet()
+            
+                // Merge video and subtitle sources using varargs
+                // If merging fails (e.g., period count mismatch), fall back to video-only
+                val mergedSource = if (subtitleMediaSources.isNotEmpty()) {
+                    try {
+                        MergingMediaSource(
+                            *(listOf(videoMediaSource) + subtitleMediaSources).toTypedArray()
+                        ).also {
+                            hasActiveSubtitleSources = true // Subtitles were successfully added to merge
+                        }
+                    } catch (e: Exception) {
+                        android.util.Log.w("DesktopPlayer", "Failed to merge subtitle sources, using video-only: ${e.javaClass.simpleName}")
+                        hasActiveSubtitleSources = false // Merge failed, no active subtitle sources
+                        videoMediaSource
+                    }
+                } else {
+                    hasActiveSubtitleSources = false // No subtitle sources created
                     videoMediaSource
                 }
-            } else {
-                hasActiveSubtitleSources = false // No subtitle sources created
-                videoMediaSource
-            }
             
-            // Read history on IO before starting this source, so an old read cannot seek a new source.
-            PlayerStartupTrace.record("history_start")
-            val savedProgress = if (rememberProgress) {
-                withContext(Dispatchers.IO) {
-                    if (CinelabBridge.getPref(context, "remember_pos", true))
-                        CinelabBridge.getWatchProgress(providerUrl, providerName) else null
-                }
-            } else null
-            PlayerStartupTrace.record("history_done")
-            exoPlayer.setMediaSource(mergedSource)
-            PlayerStartupTrace.record("source_set")
-            exoPlayer.prepare()
-            exoPlayer.playWhenReady = true
-            PlayerStartupTrace.record("prepared")
+                // Read history on IO before starting this source, so an old read cannot seek a new source.
 
-            // Restore saved watch position (continue watching)
-            if (savedProgress != null) {
-                val (savedPos, savedDur) = savedProgress
-                // Only restore if position is meaningful and not near the end (> 95% watched = start over)
-                if (savedPos > 0L && (savedDur <= 0L || savedPos.toDouble() / savedDur < 0.95)) {
-                    exoPlayer.seekTo(savedPos)
-                    android.util.Log.d("DesktopPlayer", "Restored watch position: ${savedPos / 1000}s / ${savedDur / 1000}s")
+                val savedProgress = if (rememberProgress) {
+                    withContext(Dispatchers.IO) {
+                        if (CinelabBridge.getPref(context, "remember_pos", true))
+                            CinelabBridge.getWatchProgress(providerUrl, providerName) else null
+                    }
+                } else null
+
+                exoPlayer.setMediaSource(mergedSource)
+
+                exoPlayer.prepare()
+                exoPlayer.playWhenReady = true
+
+                // Restore saved watch position (continue watching)
+                if (savedProgress != null) {
+                    val (savedPos, savedDur) = savedProgress
+                    // Only restore if position is meaningful and not near the end (> 95% watched = start over)
+                    if (savedPos > 0L && (savedDur <= 0L || savedPos.toDouble() / savedDur < 0.95)) {
+                        exoPlayer.seekTo(savedPos)
+                        android.util.Log.d("DesktopPlayer", "Restored watch position: ${savedPos / 1000}s / ${savedDur / 1000}s")
+                    }
                 }
-            }
             
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            PlayerStartupTrace.record("error_" + e.javaClass.simpleName)
-            val mediaFrame = e.stackTrace.firstOrNull { it.className.startsWith("androidx.media3.") }
-            PlayerStartupTrace.record("frame_" + (mediaFrame?.methodName ?: "none"))
-            val messageKind = when {
-                e.message?.contains("wrong thread", ignoreCase = true) == true -> "wrong_thread"
-                e.message?.contains("releas", ignoreCase = true) == true -> "released"
-                e.message?.contains("looper", ignoreCase = true) == true -> "looper"
-                else -> "other"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+
+                val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
+                android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
+                hasError = true
+                errorMessage = "Failed to load: ${e.javaClass.simpleName}"
             }
-            PlayerStartupTrace.record("message_" + messageKind)
-            val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
-            android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
-            hasError = true
-            errorMessage = "Failed to load: ${e.javaClass.simpleName}"
         }
     }
 
     // Update position periodically and save continue watching progress
     LaunchedEffect(Unit) {
-        var lastSaveTimeMs = 0L
-        while (true) {
-            currentPosition = exoPlayer.currentPosition
-            duration = exoPlayer.duration.coerceAtLeast(0)
-            bufferedPosition = exoPlayer.bufferedPosition
+        onPlayerThread {
+            var lastSaveTimeMs = 0L
+            while (true) {
+                currentPosition = exoPlayer.currentPosition
+                duration = exoPlayer.duration.coerceAtLeast(0)
+                bufferedPosition = exoPlayer.bufferedPosition
 
-            // Preference and storage are read on the ordered IO worker, at most once per window.
-            val now = SystemClock.elapsedRealtime()
-            if (rememberProgress && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
-                lastSaveTimeMs = now
-                PlayerProgressSaver.submit(context, PlayerProgressSnapshot(
-                    providerUrl, providerName, title, posterUrl.takeIf { it.isNotBlank() },
-                    isEpisode, parentUrl, currentPosition, duration,
-                ))
+                // Preference and storage are read on the ordered IO worker, at most once per window.
+                val now = SystemClock.elapsedRealtime()
+                if (rememberProgress && currentPosition > 0L && (now - lastSaveTimeMs) > 10_000L) {
+                    lastSaveTimeMs = now
+                    PlayerProgressSaver.submit(context, PlayerProgressSnapshot(
+                        providerUrl, providerName, title, posterUrl.takeIf { it.isNotBlank() },
+                        isEpisode, parentUrl, currentPosition, duration,
+                    ))
+                }
+
+                delay(500)
             }
-
-            delay(500)
         }
     }
 
@@ -978,7 +970,7 @@ fun DesktopPlayerScreen(
 
             // Notify manager that player is no longer active
             WindowStateManager.onPlayerInactive()
-            PlayerStartupTrace.record("dispose")
+
             exoPlayer.release()
             // Overlapping destinations share one snapshot; only the last player restores it.
             activity?.let { act ->
