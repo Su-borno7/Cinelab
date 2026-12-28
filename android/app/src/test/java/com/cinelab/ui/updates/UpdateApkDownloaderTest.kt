@@ -6,6 +6,9 @@ import java.io.InputStream
 import java.security.MessageDigest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -70,6 +73,18 @@ class UpdateApkDownloaderTest {
         try { storeUpdateStream(dir, ByteArrayInputStream(byteArrayOf(1)), 1, null, {}, { false }); fail("expected validation failure") } catch (_: IllegalStateException) { }
         assertTrue(dir.list()!!.isEmpty())
         try { storeUpdateStream(dir, ByteArrayInputStream(byteArrayOf(1)), 2, null, {}, { true }); fail("expected short read") } catch (_: IllegalStateException) { }
+        assertTrue(dir.list()!!.isEmpty())
+    }
+
+    @Test fun `cancelling a running copy removes the partial file`() = runBlocking {
+        val dir = temp.newFolder("cancelled")
+        val work = launch {
+            val owner = currentCoroutineContext().job
+            storeUpdateStream(dir, ByteArrayInputStream(ByteArray(100_000)), null, null,
+                { if (it.bytes > 0) owner.cancel() }, { true })
+        }
+        work.join()
+        assertTrue(work.isCancelled)
         assertTrue(dir.list()!!.isEmpty())
     }
 

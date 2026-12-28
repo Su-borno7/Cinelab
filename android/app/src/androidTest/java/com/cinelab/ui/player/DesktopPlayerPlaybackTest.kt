@@ -283,6 +283,14 @@ class DesktopPlayerPlaybackTest {
             assertEquals("999.0.0", preferences.getString(key, null))
             rule.onNodeWithText("Check updates").performClick()
             rule.waitUntil(10_000) { rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isNotEmpty() }
+            // No asset is supplied by this fixture: the download fails closed and offers a fallback.
+            rule.onNodeWithText("Download", substring = false).performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithText("Retry", substring = false).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Open in browser").assertExists()
+            rule.onNodeWithText("Made With Love 💙 By SUBORNO").assertExists()
+            rule.onNodeWithText("Close", substring = false).performClick()
+            rule.onNodeWithText("Check updates").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithText("Update available: v999.0.0").fetchSemanticsNodes().isNotEmpty() }
             rule.onNodeWithText("Later").performClick()
         } finally {
             preferences.edit().apply { if (previous == null) remove(key) else putString(key, previous) }.commit()
