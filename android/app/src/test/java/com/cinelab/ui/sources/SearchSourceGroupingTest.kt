@@ -25,4 +25,16 @@ class SearchSourceGroupingTest {
         assertEquals(initial.map { it.key }, next.map { it.key })
         assertEquals(listOf("A", "C"), next.first().sources.map { it.providerName })
     }
+    @Test fun `exact and all query words rank before partial`() {
+        val groups = groupSearchResults(listOf(item("Solo Boy", "A"), item("Solo Leveling Season 2", "B"), item("Solo Leveling", "C")))
+        assertEquals(listOf("Solo Leveling", "Solo Leveling Season 2", "Solo Boy"),
+            rankSearchResults(groups, "solo leveling").map { it.poster.title })
+    }
+
+    @Test fun `matching posters join incomplete but not conflicting metadata`() {
+        val a = item("Title", "A", "2024").copy(posterUrl = "https://example.test/poster.jpg")
+        val b = item("Title", "B", null).copy(posterUrl = a.posterUrl)
+        val c = item("Title", "C", "2021").copy(posterUrl = a.posterUrl)
+        assertEquals(listOf(2, 1), groupSearchResults(listOf(a, b, c)).map { it.sourceCount })
+    }
 }

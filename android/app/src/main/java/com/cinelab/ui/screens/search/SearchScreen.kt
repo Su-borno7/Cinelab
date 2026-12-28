@@ -40,7 +40,7 @@ fun SearchScreen(navController: NavHostController) {
     var history by remember(historyStore) { mutableStateOf(historyStore.entries()) }
 
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
-    val resultGroups = remember(searchResults) { groupSearchResults(searchResults) }
+    val resultGroups = remember(searchResults, query) { rankSearchResults(groupSearchResults(searchResults), query) }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var searchStatusMessage by remember { mutableStateOf<String?>(null) }

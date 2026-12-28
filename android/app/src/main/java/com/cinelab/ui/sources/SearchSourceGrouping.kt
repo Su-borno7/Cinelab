@@ -38,7 +38,19 @@ internal fun groupSearchResults(items: List<PosterItem>): List<SearchSourceGroup
         val key = titleKey(item)
         // Never collapse unrelated blank titles.
         val safeKey = if (key.title.isBlank()) key.copy(title = "__untitled__ ${item.id}") else key
-        val sources = groups.getOrPut(safeKey) { mutableListOf() }
+        // The same poster provides evidence for joining incomplete metadata, but never
+        // override conflicting known years or types (remakes and different formats).
+        val compatibleKey = if (key.title.isNotBlank() && !item.posterUrl.isNullOrBlank()) {
+            groups.entries.firstOrNull { (_, existing) ->
+                existing.all { other ->
+                    val otherKey = titleKey(other)
+                    otherKey.title == key.title && other.posterUrl == item.posterUrl &&
+                        (key.year.isBlank() || otherKey.year.isBlank() || key.year == otherKey.year) &&
+                        (key.type.isBlank() || otherKey.type.isBlank() || key.type == otherKey.type)
+                }
+            }?.key
+        } else null
+        val sources = groups.getOrPut(compatibleKey ?: safeKey) { mutableListOf() }
         val duplicate = sources.any { existing ->
             if (!item.providerName.isNullOrBlank()) existing.providerName == item.providerName
             else existing.id == item.id
@@ -46,4 +58,21 @@ internal fun groupSearchResults(items: List<PosterItem>): List<SearchSourceGroup
         if (!duplicate) sources.add(item)
     }
     return groups.map { (key, sources) -> SearchSourceGroup(key, sources) }
+}
+
+/** Exact and complete word matches outrank partial provider results. */
+internal fun rankSearchResults(groups: List<SearchSourceGroup>, query: String): List<SearchSourceGroup> {
+    val normalized = normalizeSearchTitle(query)
+    val words = normalized.split(' ').filter { it.isNotBlank() }.distinct()
+    if (words.isEmpty()) return groups
+    return groups.sortedByDescending { group ->
+        val title = group.key.title
+        val titleWords = title.split(' ').toSet()
+        when {
+            title == normalized -> 3
+            words.all { it in titleWords } -> 2
+            words.any { it in titleWords } -> 1
+            else -> 0
+        }
+    }
 }
