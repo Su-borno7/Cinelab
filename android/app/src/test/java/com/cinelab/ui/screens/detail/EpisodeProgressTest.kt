@@ -17,6 +17,14 @@ class EpisodeProgressTest {
         assertNull(nextEpisode(seasons, "three"))
         assertNull(nextEpisode(seasons, "unknown"))
     }
+    @Test fun normalizesStructuralUrlDifferencesButRejectsAmbiguity() {
+        val one = EpisodeData(1, null, false, "https://EXAMPLE.com/show/ep1/?id=1")
+        val two = EpisodeData(2, null, false, "https://example.com/show/ep2")
+        val seasons = listOf(SeasonData("Season 1", listOf(one, two)))
+        assertEquals(two, nextEpisode(seasons, "http://example.com/show/ep1?id=1#fragment"))
+        assertNull(nextEpisode(seasons, "http://example.com/show/ep1?id=2"))
+        assertNull(nextEpisode(seasons + SeasonData("Dub", listOf(one)), "http://example.com/show/ep1?id=1"))
+    }
     @Test fun advancesAcrossNumberedSeasonsButNotDubGroups() {
         val ep1 = EpisodeData(1, null, false, "one")
         val ep2 = EpisodeData(1, null, false, "two")

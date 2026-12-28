@@ -839,7 +839,7 @@ fun DesktopPlayerScreen(
     LaunchedEffect(playerPanelOpen, playbackState) {
         if (playerPanelOpen && playbackState == Player.STATE_ENDED) autoNextCancelled = true
     }
-    LaunchedEffect(playbackState, autoNextEnabled, next?.url, playerPanelOpen, autoNextCancelled, nextDispatched) {
+    LaunchedEffect(playbackState, isEpisode, autoNextEnabled, next?.url, playerPanelOpen, autoNextCancelled, nextDispatched) {
         onPlayerThread {
             if (!shouldStartAutoNext(playbackState == Player.STATE_ENDED, isEpisode, autoNextEnabled,
                     next != null, playerPanelOpen, autoNextCancelled, nextDispatched)) {

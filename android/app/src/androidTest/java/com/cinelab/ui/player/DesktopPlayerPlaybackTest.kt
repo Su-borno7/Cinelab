@@ -194,6 +194,32 @@ class DesktopPlayerPlaybackTest {
         }
     }
 
+    @Test fun autoNextAdvancesAfterCountdownWithoutInteraction() {
+        val prefs = PlayerPreferences(rule.activity.applicationContext)
+        val previous = prefs.autoNextEpisode
+        val calls = AtomicInteger(0)
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        try {
+            prefs.autoNextEpisode = true
+            rule.activityRule.scenario.onActivity { activity ->
+                activity.setContent { CinelabTheme {
+                    DesktopPlayerScreen("test", "episode-1", "Test", isEpisode = true, parentUrl = "series",
+                        linkExtractor = extractor, rememberProgress = false,
+                        nextEpisodeResolver = PlayerNextEpisodeResolver { _, _, _ -> PlayerNextEpisode("episode-2", "Next", "1", 2) },
+                        onNextEpisode = { _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
+                } }
+            }
+            awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.duration > 0 } }
+            readPlayer { it.seekTo(it.duration); true }
+            awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_ENDED } }
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("auto-next-countdown").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitUntil(15_000) { calls.get() == 1 }
+            assertEquals(1, calls.get())
+        } finally { prefs.autoNextEpisode = previous }
+    }
+
     @Test fun playerDownloadDialogClosesBeforePlayerAndRequiresMetadata() {
         val extractor = PlayerLinkExtractor { _, _, _ -> extractionCount.incrementAndGet(); listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
