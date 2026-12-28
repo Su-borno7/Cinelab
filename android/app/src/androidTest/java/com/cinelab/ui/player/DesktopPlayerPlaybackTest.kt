@@ -128,6 +128,25 @@ class DesktopPlayerPlaybackTest {
         rule.onNodeWithText("Off").assertExists()
     }
 
+    @Test fun playerDownloadDialogClosesBeforePlayerAndRequiresMetadata() {
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        val closed = AtomicBoolean(false)
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                DesktopPlayerScreen("missing-provider", "test-title", "Test", linkExtractor = extractor,
+                    rememberProgress = false, onBack = { closed.set(true) })
+            } }
+        }
+        rule.waitUntil(30_000) { rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithContentDescription("Download").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Provider is not available. Enable its extension and try again.").fetchSemanticsNodes().isNotEmpty() }
+        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Download source").fetchSemanticsNodes().isEmpty() }
+        assertTrue(!closed.get())
+    }
+
     @Test fun overlappingPlayersKeepLandscapeAndRestoreOriginalOrientation() {
         val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
             url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,

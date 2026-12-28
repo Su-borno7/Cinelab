@@ -38,8 +38,9 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
             when (val result = withContext(Dispatchers.IO) { DownloadPickerBackend.load(provider, url) }) {
                 is DownloadPickerBackend.LoadResult.Ready -> {
                     title = result.title
-                    target = result.title.targets.firstOrNull { initialEpisodeUrl != null && it.item.episode.data == initialEpisodeUrl }
-                        ?: result.title.targets.singleOrNull()
+                    target = if (initialEpisodeUrl != null) {
+                        result.title.targets.firstOrNull { it.item.episode.data == initialEpisodeUrl }
+                    } else result.title.targets.singleOrNull()
                 }
                 DownloadPickerBackend.LoadResult.MissingProvider -> error = "Provider is not available. Enable its extension and try again."
                 DownloadPickerBackend.LoadResult.Failed -> error = "Could not load download information. Try again."
