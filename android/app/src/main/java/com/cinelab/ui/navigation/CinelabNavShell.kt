@@ -360,7 +360,7 @@ private fun CinelabTopBar(
             // Preserve the supplied transparent wordmark's aspect ratio.
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_wordmark),
+                    painter = androidx.compose.ui.res.painterResource(if (colors.isLight) com.lagradost.cloudstream3.R.drawable.cinelab_wordmark_light else com.lagradost.cloudstream3.R.drawable.cinelab_wordmark),
                     contentDescription = "Cinelab",
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                     modifier = Modifier.widthIn(max = 170.dp).height(32.dp).fillMaxWidth().padding(horizontal = 4.dp),
