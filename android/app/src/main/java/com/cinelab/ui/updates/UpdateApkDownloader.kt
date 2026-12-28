@@ -64,11 +64,11 @@ internal suspend fun storeUpdateStream(directory: File, input: InputStream, tota
             var written = 0L
             onProgress(UpdateProgress(0, total))
             temp.outputStream().use { output ->
-                ApkUpdater.transfer(output, input, total, null) { bytes, _ ->
+                ApkUpdater.transfer(output, input, total, downloadProgress = { bytes, _ ->
                     if (bytes > MAX_APK_BYTES) throw IOException("Update is too large")
                     written = bytes
                     onProgress(UpdateProgress(bytes, total))
-                }
+                }, digest = null)
             }
             currentCoroutineContext().ensureActive()
             check(written > 0 && temp.length() == written && (total == null || written == total)) { "Incomplete update" }
