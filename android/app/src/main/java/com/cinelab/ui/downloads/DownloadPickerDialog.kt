@@ -4,6 +4,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import com.cinelab.ui.components.liquidGlass
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -66,6 +69,8 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
+        modifier = Modifier.liquidGlass(RoundedCornerShape(24.dp), panel = true),
+        containerColor = Color.Transparent, titleContentColor = Color.White, textContentColor = Color.White,
         title = { Text(if (target == null && title != null) "Choose an episode" else "Download source") },
         text = {
             Column {
@@ -73,7 +78,7 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                 error?.let { Text(it) }
                 message?.let { Text(it) }
                 if (error != null) {
-                    TextButton(onClick = { if (title == null) retryTitle++ else retrySources++ }) { Text("Try again") }
+                    TextButton(colors = ButtonDefaults.textButtonColors(contentColor = Color.White), onClick = { if (title == null) retryTitle++ else retrySources++ }) { Text("Try again") }
                 }
                 val currentTarget = target
                 if (currentTarget == null) {
@@ -86,7 +91,7 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                 } else {
                     Text(currentTarget.label)
                     if ((title?.targets?.size ?: 0) > 1) {
-                        TextButton(onClick = { target = null; sources = emptyList(); error = null; selected = null }) { Text("Change episode") }
+                        TextButton(colors = ButtonDefaults.textButtonColors(contentColor = Color.White), onClick = { target = null; sources = emptyList(); error = null; selected = null }) { Text("Change episode") }
                     }
                     Text("Direct MP4 and finite transport-stream HLS are supported. Some HLS playlists (including live or fragmented streams) cannot be confirmed for offline playback. DASH and external subtitles are not supported.")
                     LazyColumn(Modifier.heightIn(max = 320.dp)) {
@@ -94,7 +99,8 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                             val policy = DownloadSourcePolicy.check(link)
                             val enabled = DownloadSourcePolicy.isSelectable(policy)
                             Row(Modifier.fillMaxWidth().then(if (enabled) Modifier.clickable { selected = index } else Modifier).padding(vertical = 6.dp)) {
-                                RadioButton(selected = selected == index, onClick = if (enabled) ({ selected = index }) else null, enabled = enabled)
+                                RadioButton(selected = selected == index, onClick = if (enabled) ({ selected = index }) else null, enabled = enabled,
+                                    colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914), unselectedColor = Color.LightGray))
                                 Column(Modifier.padding(start = 8.dp)) {
                                     Text("${link.name} · ${if (link.quality > 0) "${link.quality}p" else "Unknown quality"}")
                                     Text(policy.message, style = MaterialTheme.typography.bodySmall)
@@ -106,7 +112,8 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
             }
         },
         confirmButton = {
-            TextButton(enabled = !loading && !submitting && selected != null && target != null, onClick = {
+            Button(colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914), contentColor = Color.White),
+                enabled = !loading && !submitting && selected != null && target != null, onClick = {
                 val chosen = selected?.let { sources.getOrNull(it) }
                 val chosenTarget = target
                 if (chosen != null && chosenTarget != null) scope.launch {
@@ -132,7 +139,7 @@ internal fun DownloadPickerDialog(provider: String, url: String, initialEpisodeU
                 }
             }) { Text("Download") }
         },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !submitting) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !submitting, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Close") } },
     )
 }
 

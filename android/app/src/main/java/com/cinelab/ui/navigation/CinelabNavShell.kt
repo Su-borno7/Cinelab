@@ -357,20 +357,14 @@ private fun CinelabTopBar(
                     Icon(com.cinelab.ui.theme.CinelabIcons.ArrowBack, contentDescription = "Back", tint = colors.text)
                 }
             }
-            // Compact cinema mark and wordmark share one baseline and leave room for navigation.
-            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            // Preserve the supplied transparent wordmark's aspect ratio.
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_brand),
-                    contentDescription = "Cinelab logo",
-                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)),
+                    painter = androidx.compose.ui.res.painterResource(com.lagradost.cloudstream3.R.drawable.cinelab_wordmark),
+                    contentDescription = "Cinelab",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.widthIn(max = 170.dp).height(32.dp).fillMaxWidth().padding(horizontal = 4.dp),
                 )
-                Spacer(Modifier.width(7.dp))
-                Column {
-                    Text("CINELAB", color = colors.text, fontSize = 12.sp,
-                        fontWeight = FontWeight.Black, letterSpacing = 1.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("YOUR CINEMA", color = colors.accent, fontSize = 7.sp,
-                        fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, maxLines = 1)
-                }
             }
 
             // Extensions button

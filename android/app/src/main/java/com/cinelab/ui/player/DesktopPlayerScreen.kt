@@ -52,6 +52,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.downloads.DownloadPickerDialog
+import com.cinelab.ui.components.liquidGlass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1123,6 +1124,8 @@ fun DesktopPlayerScreen(
     if (showSubtitleUrlDialog && !isInPip) {
         AlertDialog(
             onDismissRequest = { if (!subtitleLoading) showSubtitleUrlDialog = false },
+            modifier = Modifier.liquidGlass(RoundedCornerShape(24.dp), panel = true),
+            containerColor = Color.Transparent, titleContentColor = Color.White, textContentColor = Color.White,
             title = { Text("Add subtitle URL") },
             text = {
                 Column {
@@ -1311,8 +1314,8 @@ fun DesktopPlayerScreen(
                     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
                 ) {
                     Card(
-                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp).liquidGlass(RoundedCornerShape(12.dp), panel = true),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -1369,8 +1372,8 @@ fun DesktopPlayerScreen(
                     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut()
                 ) {
                     Card(
-                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                        modifier = Modifier.width(320.dp).heightIn(max = 400.dp).liquidGlass(RoundedCornerShape(12.dp), panel = true),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -1522,8 +1525,8 @@ fun DesktopPlayerScreen(
                     enter = slideInHorizontally(initialOffsetX = { it }) + fadeIn(),
                     exit = slideOutHorizontally(targetOffsetX = { it }) + fadeOut(),
                 ) {
-                    Card(modifier = Modifier.width(320.dp).heightIn(max = 400.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xEF181818)),
+                    Card(modifier = Modifier.width(320.dp).heightIn(max = 400.dp).liquidGlass(RoundedCornerShape(12.dp), panel = true),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                         shape = RoundedCornerShape(12.dp)) {
                         Column(Modifier.padding(14.dp)) {
                             Text("Audio tracks", color = Color.White, fontWeight = FontWeight.Bold)
@@ -1559,10 +1562,10 @@ fun DesktopPlayerScreen(
                         .displayCutoutPadding().padding(top = 56.dp, end = 12.dp),
                     enter = fadeIn(), exit = fadeOut(),
                 ) {
-                    Card(modifier = Modifier.width(320.dp).heightIn(max = panelMaxHeight).testTag("player-settings-panel"),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xF5141414)),
+                    Card(modifier = Modifier.width(320.dp).heightIn(max = panelMaxHeight).testTag("player-settings-panel").liquidGlass(RoundedCornerShape(16.dp), panel = true),
+                        colors = CardDefaults.cardColors(containerColor = Color.Transparent),
                         shape = RoundedCornerShape(16.dp)) {
-                        LazyColumn(Modifier.padding(10.dp).testTag("player-settings-list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        LazyColumn(Modifier.padding(horizontal = 10.dp).testTag("player-settings-list"), contentPadding = PaddingValues(top = 10.dp, bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             item { Text("Player settings", color = Color.White, fontWeight = FontWeight.Bold) }
                             item {
                                 Text("Playback speed", color = Color.White)
@@ -1679,14 +1682,15 @@ fun DesktopPlayerScreen(
 
 @Composable
 private fun playerPillColors() = ButtonDefaults.textButtonColors(
-    containerColor = Color(0xD82C1C1E), contentColor = Color.White,
+    containerColor = Color(0x88141418), contentColor = Color.White,
     disabledContainerColor = Color(0x88303030), disabledContentColor = Color.Gray)
 
 @Composable
 private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 40.dp)
-        .border(1.dp, Color(0x80E50914), RoundedCornerShape(50)), shape = RoundedCornerShape(50),
-        colors = if (primary) ButtonDefaults.textButtonColors(containerColor = Color(0xFFE50914), contentColor = Color.White) else playerPillColors(),
+    TextButton(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 40.dp).then(
+            if (primary) Modifier else Modifier.liquidGlass(RoundedCornerShape(50))), shape = RoundedCornerShape(50),
+        colors = if (primary) ButtonDefaults.textButtonColors(containerColor = Color(0xFFE50914), contentColor = Color.White)
+            else ButtonDefaults.textButtonColors(containerColor = Color.Transparent, contentColor = Color.White),
         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
         Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
@@ -1696,9 +1700,9 @@ private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boo
 private fun PlayerIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String,
     primary: Boolean = false, onClick: () -> Unit) {
     IconButton(onClick = onClick, modifier = Modifier.size(if (primary) 56.dp else 48.dp)) {
-        Box(Modifier.size(if (primary) 52.dp else 40.dp).clip(CircleShape)
-            .background(if (primary) Color(0xFFE50914) else Color(0xD82C1C1E))
-            .border(1.dp, Color(0x80E50914), CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(if (primary) 52.dp else 40.dp).then(
+            if (primary) Modifier.clip(CircleShape).background(Color(0xFFE50914))
+            else Modifier.liquidGlass(CircleShape)), contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(if (primary) 26.dp else 20.dp))
         }
     }
