@@ -13,6 +13,9 @@ capture_failure() {
     adb logcat -d -v brief | python3 -c '
 import re, sys
 for line in sys.stdin:
+    stage = re.search(r"\bPLAYER_STAGE (extraction_done|source_effect|history_start|history_done|prepared|dispose)\b", line)
+    if stage:
+        print("PLAYER_STAGE " + stage.group(1))
     player_error = re.search(r"Playback error: (ERROR_CODE_[A-Z0-9_]+)", line)
     if player_error:
         print("player error " + player_error.group(1))
@@ -56,7 +59,7 @@ for line in sys.stdin:
     if grep -q '^FATAL EXCEPTION' "$out/logcat-sanitized.txt"; then
       echo '::warning::A fatal exception was recorded (process attribution unconfirmed)'
     fi
-    { grep -E '^(TEST_STARTUP |TEST_DIAG |player error |known exception )' "$out/logcat-sanitized.txt" || true; head -n 12 "$out/logcat-sanitized.txt"; } | while IFS= read -r line; do
+    { grep -E '^(PLAYER_STAGE |TEST_STARTUP |TEST_DIAG |player error |known exception )' "$out/logcat-sanitized.txt" || true; head -n 12 "$out/logcat-sanitized.txt"; } | while IFS= read -r line; do
       printf '::notice::%s\n' "$line"
     done
   fi
