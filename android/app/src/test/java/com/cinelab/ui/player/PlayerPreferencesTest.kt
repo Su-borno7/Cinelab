@@ -57,4 +57,24 @@ class PlayerPreferencesTest {
         assertFalse(shouldShowSkipIntro(Player.STATE_READY, 0, 1_500, 85))
     }
 
+    @Test fun `auto next preference defaults on and persists`() {
+        val settings = PlayerPreferences(context)
+        assertTrue(settings.autoNextEpisode)
+        settings.autoNextEpisode = false
+        assertFalse(PlayerPreferences(context).autoNextEpisode)
+        PlayerPreferences(context).autoNextEpisode = true
+        assertTrue(settings.autoNextEpisode)
+    }
+
+    @Test fun `auto next requires ended episode and is suppressed by cancellation or panel`() {
+        fun allowed(ended: Boolean = true, episode: Boolean = true, enabled: Boolean = true,
+                    next: Boolean = true, panel: Boolean = false, cancelled: Boolean = false,
+                    dispatched: Boolean = false) = shouldStartAutoNext(ended, episode, enabled, next, panel, cancelled, dispatched)
+        assertTrue(allowed())
+        assertFalse(allowed(ended = false)); assertFalse(allowed(episode = false))
+        assertFalse(allowed(enabled = false)); assertFalse(allowed(next = false))
+        assertFalse(allowed(panel = true)); assertFalse(allowed(cancelled = true)); assertFalse(allowed(dispatched = true))
+        assertEquals(4, nextCountdownSecond(5)); assertEquals(0, nextCountdownSecond(1)); assertEquals(0, nextCountdownSecond(0))
+    }
+
 }

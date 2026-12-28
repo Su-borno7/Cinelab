@@ -48,6 +48,7 @@ fun SettingsScreen(
     var subtitleSize by remember { mutableStateOf(playerPreferences.subtitleSize) }
     var subtitleColor by remember { mutableStateOf(playerPreferences.subtitleColor) }
     var skipIntroSeconds by remember { mutableIntStateOf(playerPreferences.skipIntroSeconds) }
+    var autoNextEpisode by remember { mutableStateOf(playerPreferences.autoNextEpisode) }
 
     // Appearance settings
     var themeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "theme_mode", "0").toIntOrNull() ?: 0) }
@@ -159,7 +160,12 @@ fun SettingsScreen(
                         })
                     }
                 }
-                SettingsRow(label = "Quality and autoplay", hint = "Not available yet") { UnavailableSetting() }
+                SettingsRow(label = "Auto next episode", hint = "Show a countdown when an episode ends") {
+                    Switch(checked = autoNextEpisode, onCheckedChange = {
+                        autoNextEpisode = it; playerPreferences.autoNextEpisode = it
+                    }, colors = switchColors())
+                }
+                SettingsRow(label = "Quality", hint = "Not available yet") { UnavailableSetting() }
                 SettingsRow(label = "Remember playback position", hint = "Save and resume progress; existing progress is kept when off") {
                     Switch(checked = rememberPosition, onCheckedChange = {
                         rememberPosition = it

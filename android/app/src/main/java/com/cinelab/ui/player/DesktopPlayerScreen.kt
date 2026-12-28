@@ -159,6 +159,10 @@ fun DesktopPlayerScreen(
     var showSourcesPanel by remember { mutableStateOf(false) }
     var showSettingsPanel by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var autoNextEnabled by remember { mutableStateOf(subtitleAppearance.autoNextEpisode) }
+    var autoNextCancelled by remember(providerName, providerUrl) { mutableStateOf(false) }
+    var nextDispatched by remember(providerName, providerUrl) { mutableStateOf(false) }
+    var nextCountdown by remember(providerName, providerUrl) { mutableStateOf<Int?>(null) }
     val downloadTitleUrl = if (isEpisode) parentUrl else providerUrl
     val canDownload = providerName.isNotBlank() && providerUrl.isNotBlank() && downloadTitleUrl.isNotBlank()
     var skipSeconds by remember { mutableIntStateOf(subtitleAppearance.skipIntroSeconds) }
@@ -191,6 +195,14 @@ fun DesktopPlayerScreen(
 
     data class NextEpisode(val url: String, val title: String, val season: String?, val number: Int)
     var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<NextEpisode?>(null) }
+    fun requestNextEpisode() {
+        val episode = next ?: return
+        if (nextDispatched) return
+        nextDispatched = true
+        nextCountdown = null
+        onNextEpisode(episode.url, episode.title, episode.season, episode.number)
+    }
+
     LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode) {
         next = null
         if (isEpisode && parentUrl.isNotEmpty()) {
@@ -547,6 +559,7 @@ fun DesktopPlayerScreen(
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 playbackState = state
+                if (state != Player.STATE_ENDED) autoNextCancelled = false
                 isLoading = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
                     hasError = false
@@ -603,6 +616,9 @@ fun DesktopPlayerScreen(
 
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 subtitlePositionRevision++
+                if (reason == Player.DISCONTINUITY_REASON_SEEK && playbackState == Player.STATE_ENDED) {
+                    autoNextCancelled = true
+                }
             }
             
             override fun onTracksChanged(tracks: Tracks) {
@@ -802,6 +818,32 @@ fun DesktopPlayerScreen(
 
                 delay(500)
             }
+        }
+    }
+
+    val playerPanelOpen = showSettingsPanel || showSourcesPanel || showAudioPanel || showSubtitlesPanel ||
+        showDownloadDialog || showSubtitleUrlDialog || isInPip
+    // Opening any panel dismisses the countdown for this end event, rather than restarting it on close.
+    LaunchedEffect(playerPanelOpen, playbackState) {
+        if (playerPanelOpen && playbackState == Player.STATE_ENDED) autoNextCancelled = true
+    }
+    LaunchedEffect(playbackState, autoNextEnabled, next?.url, playerPanelOpen, autoNextCancelled, nextDispatched) {
+        if (!shouldStartAutoNext(playbackState == Player.STATE_ENDED, isEpisode, autoNextEnabled,
+                next != null, playerPanelOpen, autoNextCancelled, nextDispatched)) {
+            nextCountdown = null
+            return@LaunchedEffect
+        }
+        try {
+            var remaining = 5
+            nextCountdown = remaining
+            while (remaining > 0) {
+                delay(1_000)
+                remaining = nextCountdownSecond(remaining)
+                nextCountdown = remaining
+            }
+            requestNextEpisode()
+        } finally {
+            nextCountdown = null
         }
     }
 
@@ -1093,7 +1135,10 @@ fun DesktopPlayerScreen(
     }
 
     BackHandler {
-        if (showDownloadDialog) {
+        if (nextCountdown != null) {
+            autoNextCancelled = true
+            nextCountdown = null
+        } else if (showDownloadDialog) {
             showDownloadDialog = false
         } else if (showSettingsPanel) {
             showSettingsPanel = false
@@ -1228,6 +1273,20 @@ fun DesktopPlayerScreen(
                     Text(text = errorMessage.ifEmpty { "Playback failed" }, color = Color.White, fontSize = 16.sp)
                     Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
                         Text("Go Back")
+                    }
+                }
+            }
+        }
+
+        nextCountdown?.let { remaining ->
+            if (!isInPip && !playerPanelOpen) {
+                Column(Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).zIndex(3f)
+                    .liquidGlass(RoundedCornerShape(16.dp), panel = true).padding(14.dp)
+                    .testTag("auto-next-countdown"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Next episode in ${remaining}s", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PlayerPill("Play now", primary = true) { requestNextEpisode() }
+                        PlayerPill("Cancel") { autoNextCancelled = true; nextCountdown = null }
                     }
                 }
             }
@@ -1605,6 +1664,14 @@ fun DesktopPlayerScreen(
                             }
                             item {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Auto next episode", modifier = Modifier.weight(1f), color = Color.White)
+                                    Switch(checked = autoNextEnabled, onCheckedChange = {
+                                        autoNextEnabled = it; subtitleAppearance.autoNextEpisode = it
+                                    }, modifier = Modifier.testTag("player-auto-next"))
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Remember playback position", modifier = Modifier.weight(1f), color = Color.White)
                                     Switch(checked = rememberPosition, onCheckedChange = {
                                         rememberPosition = it; CinelabBridge.setPref(context, "remember_pos", it)
@@ -1653,9 +1720,7 @@ fun DesktopPlayerScreen(
                             showSubtitlesPanel = !showSubtitlesPanel
                             if (showSubtitlesPanel) { showSourcesPanel = false; showAudioPanel = false; showSettingsPanel = false }
                         }
-                        next?.let { episode -> PlayerPill("Next episode", primary = true) {
-                            onNextEpisode(episode.url, episode.title, episode.season, episode.number)
-                        } }
+                        next?.let { PlayerPill("Next episode", primary = true) { requestNextEpisode() } }
                         PlayerPill("${playbackSpeed}×") {
                             playbackSpeed = when (playbackSpeed) {
                                 0.5f -> 0.75f; 0.75f -> 1f; 1f -> 1.25f
