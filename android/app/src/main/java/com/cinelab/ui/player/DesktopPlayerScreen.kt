@@ -774,6 +774,15 @@ fun DesktopPlayerScreen(
             throw e
         } catch (e: Exception) {
             PlayerStartupTrace.record("error_" + e.javaClass.simpleName)
+            val mediaFrame = e.stackTrace.firstOrNull { it.className.startsWith("androidx.media3.") }
+            PlayerStartupTrace.record("frame_" + (mediaFrame?.methodName ?: "none"))
+            val messageKind = when {
+                e.message?.contains("wrong thread", ignoreCase = true) == true -> "wrong_thread"
+                e.message?.contains("releas", ignoreCase = true) == true -> "released"
+                e.message?.contains("looper", ignoreCase = true) == true -> "looper"
+                else -> "other"
+            }
+            PlayerStartupTrace.record("message_" + messageKind)
             val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
             android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
             hasError = true
