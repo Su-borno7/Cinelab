@@ -1,26 +1,11 @@
 package com.cinelab.ui.updates
 
-import android.content.ActivityNotFoundException
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.preference.PreferenceManager
 import com.cinelab.ui.bridge.CinelabBridge
-import com.cinelab.ui.components.AccentButton
-import com.cinelab.ui.components.GhostButton
 import com.cinelab.ui.player.WindowStateManager
-import com.cinelab.ui.theme.LocalCinelabColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -119,41 +104,9 @@ internal fun UpdatePromptHost(
     content { startCheck(true) }
     val release = pendingRelease
     if (release != null && safeToShow && !isPlayer) {
-        val colors = LocalCinelabColors.current
-        AlertDialog(
-            onDismissRequest = { pendingRelease = null },
-            title = { Text("Update available: v${release.version}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Current: v${CinelabBridge.getAppVersion(context)}  →  New: v${release.version}")
-                    if (release.notes.isNotBlank()) {
-                        Text(release.notes, modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()))
-                    }
-                    Text(UPDATE_CREDIT, color = colors.accent, fontWeight = FontWeight.Bold)
-                }
-            },
-            confirmButton = {
-                AccentButton("Download", onClick = {
-                    val url = safeGithubUrl(release.url) ?: RELEASES_PAGE
-                    try {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
-                        pendingRelease = null
-                    } catch (_: ActivityNotFoundException) {
-                        Toast.makeText(context, "No app can open the download link.", Toast.LENGTH_LONG).show()
-                    } catch (_: SecurityException) {
-                        Toast.makeText(context, "Unable to open the download link.", Toast.LENGTH_LONG).show()
-                    }
-                })
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GhostButton("Later", small = true, onClick = { pendingRelease = null })
-                    GhostButton("Skip version", small = true, onClick = {
-                        prefs.edit().putString(SKIPPED_VERSION_KEY, release.version.toString()).apply()
-                        pendingRelease = null
-                    })
-                }
-            },
-        )
+        UpdateInstallDialog(release, onDismiss = { pendingRelease = null }, onSkip = {
+            prefs.edit().putString(SKIPPED_VERSION_KEY, release.version.toString()).apply()
+            pendingRelease = null
+        })
     }
 }
