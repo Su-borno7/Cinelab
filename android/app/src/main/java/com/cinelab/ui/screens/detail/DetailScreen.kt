@@ -203,8 +203,8 @@ fun DetailScreen(
                     if (episodeUrl != null) {
                         val episodeTitle = firstEpisode.title?.takeIf { it.isNotBlank() } ?: "Episode ${firstEpisode.number}"
                         openPlayer(CinelabDestination.Player.createRoute(providerName, episodeUrl,
-                            "${detail.title} - $episodeTitle", isEpisode = true, parentUrl = providerUrl,
-                            posterUrl = detail.posterUrl.orEmpty()), season = firstSeason.name, episode = firstEpisode.number)
+                            "${detail?.title.orEmpty()} - $episodeTitle", isEpisode = true, parentUrl = providerUrl,
+                            posterUrl = detail?.posterUrl.orEmpty()), season = firstSeason?.name, episode = firstEpisode.number)
                     } else {
                         openPlayer(CinelabDestination.Player.createRoute(
                             providerName, providerUrl, detail?.title.orEmpty(), posterUrl = detail?.posterUrl.orEmpty()))
