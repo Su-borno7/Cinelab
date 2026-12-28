@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -156,6 +157,41 @@ class DesktopPlayerPlaybackTest {
             }
         }
         assertTrue(onMain)
+    }
+
+    @Test fun autoNextCanBeCancelledAndPlayedOnceAfterSeekingBack() {
+        val prefs = PlayerPreferences(rule.activity.applicationContext)
+        val previous = prefs.autoNextEpisode
+        val calls = AtomicInteger(0)
+        val extractor = PlayerLinkExtractor { _, _, _ -> listOf(CinelabBridge.ExtractedLink(
+            url = server.url("/video.mp4").toString(), name = "Test", referer = "", quality = 720,
+            headers = emptyMap(), type = "mp4")) }
+        try {
+            prefs.autoNextEpisode = true
+            rule.activityRule.scenario.onActivity { activity ->
+                activity.setContent { CinelabTheme {
+                    DesktopPlayerScreen("test", "episode-1", "Test", isEpisode = true, parentUrl = "series",
+                        linkExtractor = extractor, rememberProgress = false,
+                        nextEpisodeResolver = PlayerNextEpisodeResolver { _, _, _ -> PlayerNextEpisode("episode-2", "Next", "1", 2) },
+                        onNextEpisode = { _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
+                } }
+            }
+            awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.duration > 0 } }
+            readPlayer { it.seekTo(it.duration); true }
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("auto-next-countdown").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Cancel").performClick()
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("auto-next-countdown").fetchSemanticsNodes().isEmpty() }
+            assertEquals(0, calls.get())
+            readPlayer { it.seekTo(1_000); it.play(); true }
+            awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.currentPosition < it.duration - 2_000 } }
+            readPlayer { it.seekTo(it.duration); true }
+            rule.waitUntil(15_000) { rule.onAllNodesWithTag("auto-next-countdown").fetchSemanticsNodes().isNotEmpty() }
+            rule.onNodeWithText("Play now").performClick()
+            rule.waitUntil(10_000) { calls.get() == 1 }
+            assertEquals(1, calls.get())
+        } finally {
+            prefs.autoNextEpisode = previous
+        }
     }
 
     @Test fun playerDownloadDialogClosesBeforePlayerAndRequiresMetadata() {

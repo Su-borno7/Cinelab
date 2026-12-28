@@ -105,6 +105,13 @@ fun interface PlayerLinkExtractor {
     suspend fun extract(providerName: String, providerUrl: String, isEpisode: Boolean): List<CinelabBridge.ExtractedLink>?
 }
 
+data class PlayerNextEpisode(val url: String, val title: String, val season: String?, val number: Int)
+
+/** Optional injectable lookup for deterministic player tests. */
+fun interface PlayerNextEpisodeResolver {
+    suspend fun resolve(providerName: String, providerUrl: String, parentUrl: String): PlayerNextEpisode?
+}
+
 private val defaultPlayerLinkExtractor = PlayerLinkExtractor { name, url, episode ->
     if (episode) CinelabBridge.extractEpisodeLinks(name, url)
     else CinelabBridge.extractVideoLinks(name, url)
@@ -127,6 +134,7 @@ fun DesktopPlayerScreen(
     isBackupAttempt: Boolean = false,
     onExtractionFinished: ((Boolean, Long) -> Unit)? = null,
     tryBackupSource: (suspend () -> Boolean)? = null,
+    nextEpisodeResolver: PlayerNextEpisodeResolver? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -193,8 +201,7 @@ fun DesktopPlayerScreen(
     // so we match by URI instead of trackType.
     var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    data class NextEpisode(val url: String, val title: String, val season: String?, val number: Int)
-    var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<NextEpisode?>(null) }
+    var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<PlayerNextEpisode?>(null) }
     fun requestNextEpisode() {
         val episode = next ?: return
         if (nextDispatched) return
@@ -203,14 +210,19 @@ fun DesktopPlayerScreen(
         onNextEpisode(episode.url, episode.title, episode.season, episode.number)
     }
 
-    LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode) {
+    LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode, nextEpisodeResolver) {
         next = null
         if (isEpisode && parentUrl.isNotEmpty()) {
-            val detail = withContext(Dispatchers.IO) { CinelabBridge.loadDetail(context, providerName, parentUrl) }
-            val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
-            if (episode?.url != null) {
-                val season = detail?.seasons?.firstOrNull { row -> row.episodes.any { it.url == episode.url } }?.name
-                next = NextEpisode(episode.url, "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}", season, episode.number)
+            next = withContext(Dispatchers.IO) {
+                if (nextEpisodeResolver != null) nextEpisodeResolver.resolve(providerName, providerUrl, parentUrl)
+                else {
+                    val detail = CinelabBridge.loadDetail(context, providerName, parentUrl)
+                    val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
+                    if (episode?.url != null) {
+                        val season = detail?.seasons?.firstOrNull { row -> row.episodes.any { it.url == episode.url } }?.name
+                        PlayerNextEpisode(episode.url, "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}", season, episode.number)
+                    } else null
+                }
             }
         }
     }
@@ -828,22 +840,24 @@ fun DesktopPlayerScreen(
         if (playerPanelOpen && playbackState == Player.STATE_ENDED) autoNextCancelled = true
     }
     LaunchedEffect(playbackState, autoNextEnabled, next?.url, playerPanelOpen, autoNextCancelled, nextDispatched) {
-        if (!shouldStartAutoNext(playbackState == Player.STATE_ENDED, isEpisode, autoNextEnabled,
-                next != null, playerPanelOpen, autoNextCancelled, nextDispatched)) {
-            nextCountdown = null
-            return@LaunchedEffect
-        }
-        try {
-            var remaining = 5
-            nextCountdown = remaining
-            while (remaining > 0) {
-                delay(1_000)
-                remaining = nextCountdownSecond(remaining)
-                nextCountdown = remaining
+        onPlayerThread {
+            if (!shouldStartAutoNext(playbackState == Player.STATE_ENDED, isEpisode, autoNextEnabled,
+                    next != null, playerPanelOpen, autoNextCancelled, nextDispatched)) {
+                nextCountdown = null
+                return@onPlayerThread
             }
-            requestNextEpisode()
-        } finally {
-            nextCountdown = null
+            try {
+                var remaining = 5
+                nextCountdown = remaining
+                while (remaining > 0) {
+                    delay(1_000)
+                    remaining = nextCountdownSecond(remaining)
+                    nextCountdown = remaining
+                }
+                requestNextEpisode()
+            } finally {
+                nextCountdown = null
+            }
         }
     }
 
