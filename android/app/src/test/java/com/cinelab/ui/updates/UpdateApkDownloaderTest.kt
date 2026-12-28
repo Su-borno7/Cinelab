@@ -93,6 +93,8 @@ class UpdateApkDownloaderTest {
         assertEquals(hash, updateAssetDigest("sha256:$hash", "", "app.apk"))
         assertEquals(hash, updateAssetDigest(null, "$hash  app.apk", "app.apk"))
         assertNull(updateAssetDigest(null, "$hash  other.apk", "app.apk"))
+        assertEquals(hash, updateAssetDigest(null, "SHA-256: $hash", "app.apk", allowGeneric = true))
+        assertNull(updateAssetDigest(null, "SHA-256: $hash", "app.apk", allowGeneric = false))
         try { updateAssetDigest("sha256:bad", "", "app.apk"); fail("expected invalid digest") } catch (_: IllegalArgumentException) { }
     }
 }

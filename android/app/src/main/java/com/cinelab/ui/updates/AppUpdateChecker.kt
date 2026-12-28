@@ -80,7 +80,7 @@ internal fun validInitialApkUrl(value: String?): Boolean = trustedUpdateUrl(valu
 } catch (_: Exception) { false }
 
 /** Use the asset digest first; a release note checksum must identify this exact asset. */
-internal fun updateAssetDigest(metadata: String?, body: String, assetName: String): String? {
+internal fun updateAssetDigest(metadata: String?, body: String, assetName: String, allowGeneric: Boolean = false): String? {
     if (!metadata.isNullOrBlank() && metadata.startsWith("sha256:", ignoreCase = true)) {
         val value = metadata.substringAfter(':')
         require(value.matches(Regex("[a-fA-F0-9]{64}"))) { "Invalid SHA-256 digest" }
@@ -90,7 +90,12 @@ internal fun updateAssetDigest(metadata: String?, body: String, assetName: Strin
     val matches = body.lineSequence().filter { it.contains(assetName) }
         .flatMap { checksum.findAll(it).map { match -> match.value.lowercase() } }.distinct().toList()
     require(matches.size <= 1) { "Conflicting SHA-256 digests" }
-    return matches.singleOrNull()
+    if (matches.isNotEmpty()) return matches.single()
+    if (!allowGeneric) return null
+    val labeled = Regex("(?i)\\bsha[- ]?256\\b\\s*[:=]\\s*([a-f0-9]{64})(?![a-f0-9])")
+        .findAll(body).map { it.groupValues[1].lowercase() }.distinct().toList()
+    require(labeled.size <= 1) { "Conflicting SHA-256 digests" }
+    return labeled.singleOrNull()
 }
 
 internal fun shouldPromptForUpdate(candidate: AppVersion, skipped: String?, manual: Boolean): Boolean {
@@ -110,13 +115,13 @@ internal fun selectLatestUpdate(json: String, current: String): UpdateCheckResul
             val version = releaseVersion(release.path("tag_name").asText("")) ?: return@mapNotNull null
             if (version <= currentVersion) return@mapNotNull null
             val body = release.path("body").asText("")
-            val asset = release.path("assets").takeIf { it.isArray }?.firstOrNull { item ->
-                item.path("name").asText("").endsWith(".apk", ignoreCase = true) &&
-                    validInitialApkUrl(item.path("browser_download_url").asText(null))
-            }
+            val apkAssets = release.path("assets").takeIf { it.isArray }?.filter { item ->
+                item.path("name").asText("").endsWith(".apk", ignoreCase = true)
+            }.orEmpty()
+            val asset = apkAssets.firstOrNull { validInitialApkUrl(it.path("browser_download_url").asText(null)) }
             val apk = asset?.path("browser_download_url")?.asText(null)
             val digest = if (asset != null) updateAssetDigest(asset.path("digest").asText(null), body,
-                asset.path("name").asText("")) else null
+                asset.path("name").asText(""), allowGeneric = apkAssets.size == 1) else null
             UpdateRelease(version, apk ?: safeGithubUrl(release.path("html_url").asText(null)) ?: RELEASES_PAGE,
                 body.take(2_000), apkUrl = apk, sha256 = digest)
         }.maxByOrNull { it.version }
