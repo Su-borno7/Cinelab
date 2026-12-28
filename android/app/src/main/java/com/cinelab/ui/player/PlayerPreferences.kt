@@ -35,3 +35,10 @@ internal fun skipIntroTarget(positionMs: Long, durationMs: Long, seconds: Int): 
     val target = if (start > Long.MAX_VALUE - offset) Long.MAX_VALUE else start + offset
     return if (durationMs > 0) target.coerceAtMost(durationMs) else target
 }
+
+/** Skip is useful only during the opening and never at the end of playback. */
+internal fun shouldShowSkipIntro(playbackState: Int, positionMs: Long, durationMs: Long, seconds: Int): Boolean {
+    if (playbackState == androidx.media3.common.Player.STATE_ENDED) return false
+    if (durationMs > 0 && positionMs >= (durationMs - 2_000L).coerceAtLeast(0L)) return false
+    return positionMs < seconds.coerceIn(5, 300) * 1_000L + 15_000L
+}

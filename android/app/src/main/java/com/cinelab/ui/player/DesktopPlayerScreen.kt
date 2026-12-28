@@ -51,6 +51,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.cinelab.ui.bridge.CinelabBridge
+import com.cinelab.ui.downloads.DownloadPickerDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -106,6 +107,7 @@ private val defaultPlayerLinkExtractor = PlayerLinkExtractor { name, url, episod
 }
 
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DesktopPlayerScreen(
     providerName: String,
@@ -138,6 +140,7 @@ fun DesktopPlayerScreen(
 
     // Player state
     var isPlaying by remember { mutableStateOf(false) }
+    var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
     var currentPosition by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var bufferedPosition by remember { mutableLongStateOf(0L) }
@@ -151,6 +154,9 @@ fun DesktopPlayerScreen(
     var showControls by remember { mutableStateOf(true) }
     var showSourcesPanel by remember { mutableStateOf(false) }
     var showSettingsPanel by remember { mutableStateOf(false) }
+    var showDownloadDialog by remember { mutableStateOf(false) }
+    val downloadTitleUrl = if (isEpisode) parentUrl else providerUrl
+    val canDownload = providerName.isNotBlank() && providerUrl.isNotBlank() && downloadTitleUrl.isNotBlank()
     var skipSeconds by remember { mutableIntStateOf(subtitleAppearance.skipIntroSeconds) }
     var playerSubtitleSize by remember { mutableStateOf(subtitleAppearance.subtitleSize) }
     var playerSubtitleColor by remember { mutableStateOf(subtitleAppearance.subtitleColor) }
@@ -533,6 +539,7 @@ fun DesktopPlayerScreen(
 
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
                 isLoading = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) {
                     hasError = false
@@ -783,8 +790,8 @@ fun DesktopPlayerScreen(
     }
 
     // Auto-hide controls
-    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel, showSettingsPanel, showSubtitleUrlDialog) {
-        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel && !showSettingsPanel && !showSubtitleUrlDialog) {
+    LaunchedEffect(showControls, isPlaying, showAudioPanel, showSubtitlesPanel, showSourcesPanel, showSettingsPanel, showSubtitleUrlDialog, showDownloadDialog) {
+        if (showControls && isPlaying && !showAudioPanel && !showSubtitlesPanel && !showSourcesPanel && !showSettingsPanel && !showSubtitleUrlDialog && !showDownloadDialog) {
             delay(4000)
             showControls = false
         }
@@ -1062,13 +1069,16 @@ fun DesktopPlayerScreen(
             showSourcesPanel = false
             showSubtitlesPanel = false
             showAudioPanel = false
+            showDownloadDialog = false
         } else {
             showControls = true
         }
     }
 
     BackHandler {
-        if (showSettingsPanel) {
+        if (showDownloadDialog) {
+            showDownloadDialog = false
+        } else if (showSettingsPanel) {
             showSettingsPanel = false
         } else if (showAudioPanel) {
             showAudioPanel = false
@@ -1083,6 +1093,15 @@ fun DesktopPlayerScreen(
             // an already-released player (position = 0 or exception).
             onBack()
         }
+    }
+
+    if (showDownloadDialog && !isInPip && canDownload) {
+        DownloadPickerDialog(provider = providerName, url = downloadTitleUrl,
+            initialEpisodeUrl = providerUrl.takeIf { isEpisode },
+            onStarted = { confirmation ->
+                showDownloadDialog = false
+                Toast.makeText(context, confirmation, Toast.LENGTH_SHORT).show()
+            }, onDismiss = { showDownloadDialog = false })
     }
 
     if (showSubtitleUrlDialog && !isInPip) {
@@ -1242,6 +1261,11 @@ fun DesktopPlayerScreen(
                         PlayerIconButton(CinelabIcons.PiP, "Picture in picture") {
                             if (!enterPlayerPip(activity)) Toast.makeText(context, "Picture-in-picture is unavailable", Toast.LENGTH_SHORT).show()
                         }
+                    }
+                    if (canDownload) PlayerIconButton(CinelabIcons.Download, "Download") {
+                        showSettingsPanel = false; showSourcesPanel = false
+                        showAudioPanel = false; showSubtitlesPanel = false
+                        showDownloadDialog = true
                     }
                     PlayerIconButton(CinelabIcons.Settings, "Player settings") {
                         showSettingsPanel = !showSettingsPanel
@@ -1520,13 +1544,13 @@ fun DesktopPlayerScreen(
                     enter = fadeIn(), exit = fadeOut(),
                 ) {
                     Card(modifier = Modifier.width(320.dp).heightIn(max = panelMaxHeight).testTag("player-settings-panel"),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xF21B1516)),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xF5141414)),
                         shape = RoundedCornerShape(16.dp)) {
-                        LazyColumn(Modifier.padding(12.dp).testTag("player-settings-list"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyColumn(Modifier.padding(10.dp).testTag("player-settings-list"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             item { Text("Player settings", color = Color.White, fontWeight = FontWeight.Bold) }
                             item {
                                 Text("Playback speed", color = Color.White)
-                                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).forEach { speed ->
                                         PlayerPill("${speed}×", primary = playbackSpeed == speed) {
                                             playbackSpeed = speed
@@ -1582,8 +1606,10 @@ fun DesktopPlayerScreen(
                 // Bottom actions scroll on narrow landscape screens instead of shrinking hit targets.
                 Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    PlayerPill("Skip Intro (+${skipSeconds}s)", modifier = Modifier.align(Alignment.End)) {
-                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, skipSeconds))
+                    if (shouldShowSkipIntro(playbackState, currentPosition, duration, skipSeconds)) {
+                        PlayerPill("Skip Intro (+${skipSeconds}s)", modifier = Modifier.align(Alignment.End)) {
+                            exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, skipSeconds))
+                        }
                     }
                     SeekBar(currentPosition = currentPosition, duration = duration, bufferedPosition = bufferedPosition,
                         onSeek = { exoPlayer.seekTo(it) })
@@ -1622,10 +1648,9 @@ fun DesktopPlayerScreen(
                             if (isMuted) "Unmute" else "Mute") {
                             isMuted = !isMuted; exoPlayer.volume = if (isMuted) 0f else volume
                         }
-                        Slider(value = if (isMuted) 0f else volume, onValueChange = { vol ->
+                        SlimPlayerSlider(value = if (isMuted) 0f else volume, onValueChange = { vol ->
                             volume = vol; isMuted = vol == 0f; exoPlayer.volume = vol
-                        }, modifier = Modifier.width(84.dp),
-                            colors = SliderDefaults.colors(thumbColor = Color(0xFFE50914), activeTrackColor = Color(0xFFE50914)))
+                        }, modifier = Modifier.width(84.dp))
                         PlayerIconButton(if (isFullscreen) CinelabIcons.FullscreenExit else CinelabIcons.Fullscreen, "Fullscreen") {
                             isFullscreen = !isFullscreen
                         }
@@ -1643,10 +1668,10 @@ private fun playerPillColors() = ButtonDefaults.textButtonColors(
 
 @Composable
 private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 48.dp)
+    TextButton(onClick = onClick, modifier = modifier.defaultMinSize(minHeight = 40.dp)
         .border(1.dp, Color(0x80E50914), RoundedCornerShape(50)), shape = RoundedCornerShape(50),
         colors = if (primary) ButtonDefaults.textButtonColors(containerColor = Color(0xFFE50914), contentColor = Color.White) else playerPillColors(),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)) {
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
         Text(text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
@@ -1654,10 +1679,12 @@ private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boo
 @Composable
 private fun PlayerIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String,
     primary: Boolean = false, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(if (primary) 56.dp else 48.dp)
-        .clip(CircleShape).background(if (primary) Color(0xFFE50914) else Color(0xD82C1C1E))
-        .border(1.dp, Color(0x80E50914), CircleShape)) {
-        Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(if (primary) 28.dp else 22.dp))
+    IconButton(onClick = onClick, modifier = Modifier.size(if (primary) 56.dp else 48.dp)) {
+        Box(Modifier.size(if (primary) 52.dp else 40.dp).clip(CircleShape)
+            .background(if (primary) Color(0xFFE50914) else Color(0xD82C1C1E))
+            .border(1.dp, Color(0x80E50914), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(if (primary) 26.dp else 20.dp))
+        }
     }
 }
 
@@ -1668,26 +1695,24 @@ private fun SeekBar(
     bufferedPosition: Long,
     onSeek: (Long) -> Unit
 ) {
-    val progress = if (duration > 0) (currentPosition.toFloat() / duration) else 0f
-    val buffered = if (duration > 0) (bufferedPosition.toFloat() / duration) else 0f
-    var isDragging by remember { mutableStateOf(false) }
+    val progress = if (duration > 0) (currentPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val buffered = if (duration > 0) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    SlimPlayerSlider(value = progress, buffered = buffered, modifier = Modifier.fillMaxWidth(),
+        onValueChange = { if (duration > 0) onSeek((it * duration).toLong()) })
+}
 
-    Slider(
-        value = progress,
-        onValueChange = { value ->
-            isDragging = true
-            if (duration > 0) {
-                onSeek((value * duration).toLong())
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SlimPlayerSlider(value: Float, onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier, buffered: Float = 0f) {
+    Slider(value = value.coerceIn(0f, 1f), onValueChange = onValueChange, modifier = modifier,
+        thumb = { Box(Modifier.size(12.dp).background(Color(0xFFE50914), CircleShape)) },
+        track = {
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))) {
+                Box(Modifier.fillMaxWidth(buffered.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White.copy(alpha = 0.35f)))
+                Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(Color(0xFFE50914)))
             }
-        },
-        onValueChangeFinished = { isDragging = false },
-        modifier = Modifier.fillMaxWidth(),
-        colors = SliderDefaults.colors(
-            thumbColor = Color(0xFFE50914),
-            activeTrackColor = Color(0xFFE50914),
-            inactiveTrackColor = Color.White.copy(alpha = 0.16f)
-        )
-    )
+        })
 }
 
 private fun formatTime(ms: Long): String {

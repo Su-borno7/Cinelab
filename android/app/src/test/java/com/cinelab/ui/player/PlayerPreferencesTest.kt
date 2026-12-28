@@ -3,6 +3,9 @@ package com.cinelab.ui.player
 import androidx.preference.PreferenceManager
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
+import androidx.media3.common.Player
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,6 +46,15 @@ class PlayerPreferencesTest {
         assertEquals(95_000L, skipIntroTarget(10_000L, 100_000L, 85))
         assertEquals(100_000L, skipIntroTarget(30_000L, 100_000L, 85))
         assertEquals(95_000L, skipIntroTarget(10_000L, -1L, 85))
+    }
+
+    @Test fun `skip intro is hidden at end and outside intro window`() {
+        assertTrue(shouldShowSkipIntro(Player.STATE_READY, 99_999, 300_000, 85))
+        assertFalse(shouldShowSkipIntro(Player.STATE_READY, 100_000, 300_000, 85))
+        assertFalse(shouldShowSkipIntro(Player.STATE_READY, 98_000, 100_000, 85))
+        assertFalse(shouldShowSkipIntro(Player.STATE_ENDED, 0, -1, 85))
+        assertTrue(shouldShowSkipIntro(Player.STATE_READY, 0, -1, 85))
+        assertFalse(shouldShowSkipIntro(Player.STATE_READY, 0, 1_500, 85))
     }
 
 }
