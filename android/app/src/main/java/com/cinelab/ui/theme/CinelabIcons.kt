@@ -13,6 +13,23 @@ import androidx.compose.ui.unit.dp
  * matching the Material Icons outlines.
  */
 object CinelabIcons {
+    val PreviousEpisode: ImageVector by lazy {
+        ImageVector.Builder(name = "PreviousEpisode", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(6f, 5f); lineTo(8f, 5f); lineTo(8f, 19f); lineTo(6f, 19f); close()
+                moveTo(19f, 5f); lineTo(9f, 12f); lineTo(19f, 19f); close()
+            }
+        }.build()
+    }
+    val NextEpisode: ImageVector by lazy {
+        ImageVector.Builder(name = "NextEpisode", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(16f, 5f); lineTo(18f, 5f); lineTo(18f, 19f); lineTo(16f, 19f); close()
+                moveTo(5f, 5f); lineTo(15f, 12f); lineTo(5f, 19f); close()
+            }
+        }.build()
+    }
+
 
     val Home: ImageVector by lazy {
         ImageVector.Builder(name = "Home", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {

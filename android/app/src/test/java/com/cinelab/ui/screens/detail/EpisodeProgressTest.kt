@@ -25,6 +25,16 @@ class EpisodeProgressTest {
         assertNull(nextEpisode(seasons, "http://example.com/show/ep1?id=2"))
         assertNull(nextEpisode(seasons + SeasonData("Dub", listOf(one)), "http://example.com/show/ep1?id=1"))
     }
+    @Test fun previousEpisodeRespectsSeasonBoundariesAndMissingUrls() {
+        val a = EpisodeData(1, null, false, "one")
+        val b = EpisodeData(2, null, false, "two")
+        val seasons = listOf(SeasonData("Season 1", listOf(a, EpisodeData(2, null, false), b)),
+            SeasonData("Season 2", listOf(EpisodeData(1, null, false, "three"))))
+        assertEquals(a, previousEpisode(seasons, "two"))
+        assertEquals(b, previousEpisode(seasons, "three"))
+        assertNull(previousEpisode(seasons, "one"))
+        assertNull(previousEpisode(listOf(SeasonData("Sub", listOf(a)), SeasonData("Dub", listOf(b))), "two"))
+    }
     @Test fun advancesAcrossNumberedSeasonsButNotDubGroups() {
         val ep1 = EpisodeData(1, null, false, "one")
         val ep2 = EpisodeData(1, null, false, "two")

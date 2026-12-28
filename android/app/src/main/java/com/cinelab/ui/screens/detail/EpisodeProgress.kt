@@ -5,7 +5,7 @@ internal fun isEpisodeWatched(progress: Pair<Long, Long>?): Boolean =
     progress != null && progress.second > 0 && progress.first.toDouble() / progress.second >= 0.9
 
 /** Cross numbered seasons only; anime dub/language buckets must not be mixed. */
-internal fun nextEpisode(seasons: List<SeasonData>, currentUrl: String): EpisodeData? {
+private fun episodePosition(seasons: List<SeasonData>, currentUrl: String): Pair<Int, Int>? {
     val exact = seasons.flatMapIndexed { seasonIndex, season ->
         season.episodes.mapIndexedNotNull { index, episode ->
             if (episode.url == currentUrl) seasonIndex to index else null
@@ -20,7 +20,11 @@ internal fun nextEpisode(seasons: List<SeasonData>, currentUrl: String): Episode
         }
     }
     // Do not jump between language buckets when normalization is ambiguous.
-    val (seasonIndex, index) = matches.singleOrNull() ?: return null
+    return matches.singleOrNull()
+}
+
+internal fun nextEpisode(seasons: List<SeasonData>, currentUrl: String): EpisodeData? {
+    val (seasonIndex, index) = episodePosition(seasons, currentUrl) ?: return null
     val season = seasons[seasonIndex]
     val sameSeason = season.episodes.drop(index + 1).firstOrNull { !it.url.isNullOrBlank() }
     if (sameSeason != null) return sameSeason
@@ -30,6 +34,16 @@ internal fun nextEpisode(seasons: List<SeasonData>, currentUrl: String): Episode
         return next.episodes.firstOrNull { !it.url.isNullOrBlank() }
     }
     return null
+}
+
+internal fun previousEpisode(seasons: List<SeasonData>, currentUrl: String): EpisodeData? {
+    val (seasonIndex, index) = episodePosition(seasons, currentUrl) ?: return null
+    val season = seasons[seasonIndex]
+    season.episodes.take(index).lastOrNull { !it.url.isNullOrBlank() }?.let { return it }
+    val previous = seasons.getOrNull(seasonIndex - 1) ?: return null
+    val numbered = Regex("^Season [0-9]+$")
+    return if (numbered.matches(season.name) && numbered.matches(previous.name))
+        previous.episodes.lastOrNull { !it.url.isNullOrBlank() } else null
 }
 
 /** Normalize only structural URL differences, retaining query parameters as episode identity. */

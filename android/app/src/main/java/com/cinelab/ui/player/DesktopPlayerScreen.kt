@@ -15,6 +15,8 @@ import androidx.annotation.OptIn
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -201,23 +203,37 @@ fun DesktopPlayerScreen(
     // so we match by URI instead of trackType.
     var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
+    var previous by remember(providerName, providerUrl, parentUrl) { mutableStateOf<PlayerNextEpisode?>(null) }
+    var seekFeedback by remember { mutableStateOf<Pair<String, Long>?>(null) }
+    LaunchedEffect(seekFeedback) { if (seekFeedback != null) { delay(700); seekFeedback = null } }
     var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<PlayerNextEpisode?>(null) }
-    fun requestNextEpisode() {
-        val episode = next ?: return
+    fun requestEpisode(episode: PlayerNextEpisode?) {
+        episode ?: return
         if (nextDispatched) return
         nextDispatched = true
         nextCountdown = null
         onNextEpisode(episode.url, episode.title, episode.season, episode.number)
     }
 
+    fun requestNextEpisode() = requestEpisode(next)
+
     LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode, nextEpisodeResolver) {
         next = null
+        previous = null
         if (isEpisode && parentUrl.isNotEmpty()) {
             next = withContext(Dispatchers.IO) {
                 if (nextEpisodeResolver != null) nextEpisodeResolver.resolve(providerName, providerUrl, parentUrl)
                 else {
                     val detail = CinelabBridge.loadDetail(context, providerName, parentUrl)
                     val episode = detail?.let { com.cinelab.ui.screens.detail.nextEpisode(it.seasons, providerUrl) }
+                    val prior = detail?.let { com.cinelab.ui.screens.detail.previousEpisode(it.seasons, providerUrl) }
+                    // Compose state is updated after returning to the main thread below.
+                    if (prior?.url != null) {
+                        val priorSeason = detail?.seasons?.firstOrNull { row -> row.episodes.any { it.url == prior.url } }?.name
+                        withContext(Dispatchers.Main.immediate) {
+                            previous = PlayerNextEpisode(prior.url, "${detail?.title.orEmpty()} - ${prior.title ?: "Episode ${prior.number}"}", priorSeason, prior.number)
+                        }
+                    }
                     if (episode?.url != null) {
                         val season = detail?.seasons?.firstOrNull { row -> row.episodes.any { it.url == episode.url } }?.name
                         PlayerNextEpisode(episode.url, "${detail?.title.orEmpty()} - ${episode.title ?: "Episode ${episode.number}"}", season, episode.number)
@@ -1264,13 +1280,28 @@ fun DesktopPlayerScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("desktop-player-video")
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    if (!isInPip) showControls = !showControls
+                .pointerInput(isInPip, playerPanelOpen) {
+                    detectTapGestures(
+                        onTap = { if (!isInPip && !playerPanelOpen) showControls = !showControls },
+                        onDoubleTap = { position ->
+                            if (!isInPip && !playerPanelOpen) {
+                                val backwards = position.x < size.width / 2f
+                                val target = if (backwards) (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
+                                    else skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, 10)
+                                exoPlayer.seekTo(target)
+                                seekFeedback = (if (backwards) "−10s" else "+10s") to SystemClock.elapsedRealtime()
+                            }
+                        },
+                    )
                 }
         )
+
+        seekFeedback?.let { (label, _) ->
+            Box(Modifier.align(if (label.startsWith("−")) Alignment.CenterStart else Alignment.CenterEnd)
+                .padding(horizontal = 48.dp).liquidGlass(CircleShape).padding(20.dp)) {
+                Text(label, color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
 
         // Loading spinner
         if (isLoading && !hasError && !isInPip) {
@@ -1367,14 +1398,12 @@ fun DesktopPlayerScreen(
 
                 Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    PlayerPill("−10s", onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) })
+                    PlayerIconButton(CinelabIcons.PreviousEpisode, "Previous episode", enabled = isEpisode && previous != null) { requestEpisode(previous) }
                     PlayerIconButton(if (isPlaying) CinelabIcons.Pause else CinelabIcons.PlayArrow,
                         if (isPlaying) "Pause" else "Play", primary = true) {
                         if (isPlaying) exoPlayer.pause() else exoPlayer.play()
                     }
-                    PlayerPill("+10s", onClick = {
-                        exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, 10))
-                    })
+                    PlayerIconButton(CinelabIcons.NextEpisode, "Next episode", enabled = isEpisode && next != null) { requestNextEpisode() }
                 }
 
                 // Sources panel
@@ -1777,12 +1806,12 @@ private fun PlayerPill(text: String, modifier: Modifier = Modifier, primary: Boo
 
 @Composable
 private fun PlayerIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, description: String,
-    primary: Boolean = false, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(if (primary) 56.dp else 48.dp)) {
+    primary: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(if (primary) 56.dp else 48.dp)) {
         Box(Modifier.size(if (primary) 52.dp else 40.dp).then(
             if (primary) Modifier.clip(CircleShape).background(Color(0xFFE50914))
             else Modifier.liquidGlass(CircleShape)), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = description, tint = Color.White, modifier = Modifier.size(if (primary) 26.dp else 20.dp))
+            Icon(icon, contentDescription = description, tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f), modifier = Modifier.size(if (primary) 26.dp else 20.dp))
         }
     }
 }
