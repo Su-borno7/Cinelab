@@ -22,7 +22,7 @@ for line in sys.stdin:
     for known in ("IllegalMergeException", "DecoderInitializationException", "UnrecognizedInputFormatException"):
         if known in line:
             print("known exception " + known)
-    stages = re.search(r"\bTEST_STAGES ([a-z_,]+)", line)
+    stages = re.search(r"\bTEST_STAGES ([a-zA-Z0-9_,]+)", line)
     if stages:
         print("TEST_STAGES " + stages.group(1))
     startup = re.search(r"\bTEST_STARTUP (extraction=\d+ requests=\d+ state=-?\d+ items=-?\d+ ready=(?:true|false))", line)
@@ -145,7 +145,7 @@ if [ "${RUN_PLAYER_TESTS:-0}" = 1 ]; then
     python3 - "$raw" > "$out/instrumentation-sanitized.txt" <<'PYCODE'
 import re, sys
 for line in open(sys.argv[1], encoding="utf-8", errors="replace"):
-    stages = re.search(r"\bTEST_STAGES ([a-z_,]+)", line)
+    stages = re.search(r"\bTEST_STAGES ([a-zA-Z0-9_,]+)", line)
     if stages:
         print("TEST_STAGES " + stages.group(1))
     startup = re.search(r"\bTEST_STARTUP (extraction=\d+ requests=\d+ state=-?\d+ items=-?\d+ ready=(?:true|false))", line)

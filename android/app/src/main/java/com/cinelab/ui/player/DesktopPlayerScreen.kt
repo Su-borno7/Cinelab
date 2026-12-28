@@ -755,6 +755,7 @@ fun DesktopPlayerScreen(
             } else null
             PlayerStartupTrace.record("history_done")
             exoPlayer.setMediaSource(mergedSource)
+            PlayerStartupTrace.record("source_set")
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
             PlayerStartupTrace.record("prepared")
@@ -772,6 +773,7 @@ fun DesktopPlayerScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            PlayerStartupTrace.record("error_" + e.javaClass.simpleName)
             val sanitizedMessage = e.message?.replace(Regex("https?://[^\\s]+"), "[URL_REDACTED]") ?: "Unknown error"
             android.util.Log.e("DesktopPlayer", "Failed to load: $sanitizedMessage")
             hasError = true
