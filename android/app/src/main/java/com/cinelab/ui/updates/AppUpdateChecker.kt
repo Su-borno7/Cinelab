@@ -37,7 +37,13 @@ internal fun parseVersion(value: String): AppVersion? {
 internal fun releaseVersion(tag: String): AppVersion? =
     if (tag.startsWith("android-v") || tag.startsWith("v")) parseVersion(tag) else null
 
-internal data class UpdateRelease(val version: AppVersion, val url: String, val notes: String)
+internal data class UpdateRelease(
+    val version: AppVersion,
+    val url: String,
+    val notes: String,
+    val apkUrl: String? = null,
+    val sha256: String? = null,
+)
 internal sealed interface UpdateCheckResult {
     data class Available(val release: UpdateRelease) : UpdateCheckResult
     data object UpToDate : UpdateCheckResult
@@ -52,6 +58,39 @@ internal fun safeGithubUrl(value: String?): String? {
         if (uri.scheme.equals("https", true) && uri.host.equals("github.com", true) &&
             uri.userInfo == null && (uri.port == -1 || uri.port == 443)) value else null
     } catch (_: Exception) { null }
+}
+
+/** Exact allowlist; redirects must be checked again before requesting them. */
+internal fun trustedUpdateUrl(value: String?): Boolean {
+    if (value.isNullOrBlank()) return false
+    return try {
+        val uri = URI(value)
+        uri.scheme.equals("https", true) && uri.host?.lowercase() in setOf(
+            "github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"
+        ) && uri.userInfo == null && (uri.port == -1 || uri.port == 443)
+    } catch (_: Exception) { false }
+}
+
+internal fun validInitialApkUrl(value: String?): Boolean = trustedUpdateUrl(value) && try {
+    val uri = URI(value)
+    // CDN asset URLs can be opaque; selection separately requires an .apk asset name.
+    uri.path?.endsWith(".apk", ignoreCase = true) == true ||
+        uri.host.equals("objects.githubusercontent.com", true) ||
+        uri.host.equals("release-assets.githubusercontent.com", true)
+} catch (_: Exception) { false }
+
+/** Use the asset digest first; a release note checksum must identify this exact asset. */
+internal fun updateAssetDigest(metadata: String?, body: String, assetName: String): String? {
+    if (!metadata.isNullOrBlank() && metadata.startsWith("sha256:", ignoreCase = true)) {
+        val value = metadata.substringAfter(':')
+        require(value.matches(Regex("[a-fA-F0-9]{64}"))) { "Invalid SHA-256 digest" }
+        return value.lowercase()
+    }
+    val checksum = Regex("(?i)(?<![a-f0-9])[a-f0-9]{64}(?![a-f0-9])")
+    val matches = body.lineSequence().filter { it.contains(assetName) }
+        .flatMap { checksum.findAll(it).map { match -> match.value.lowercase() } }.distinct().toList()
+    require(matches.size <= 1) { "Conflicting SHA-256 digests" }
+    return matches.singleOrNull()
 }
 
 internal fun shouldPromptForUpdate(candidate: AppVersion, skipped: String?, manual: Boolean): Boolean {
@@ -70,12 +109,16 @@ internal fun selectLatestUpdate(json: String, current: String): UpdateCheckResul
             if (release.path("draft").asBoolean(false) || release.path("prerelease").asBoolean(false)) return@mapNotNull null
             val version = releaseVersion(release.path("tag_name").asText("")) ?: return@mapNotNull null
             if (version <= currentVersion) return@mapNotNull null
-            val asset = release.path("assets").takeIf { it.isArray }?.firstNotNullOfOrNull { item ->
-                if (item.path("name").asText("").endsWith(".apk", ignoreCase = true))
-                    safeGithubUrl(item.path("browser_download_url").asText(null)) else null
+            val body = release.path("body").asText("")
+            val asset = release.path("assets").takeIf { it.isArray }?.firstOrNull { item ->
+                item.path("name").asText("").endsWith(".apk", ignoreCase = true) &&
+                    validInitialApkUrl(item.path("browser_download_url").asText(null))
             }
-            UpdateRelease(version, asset ?: safeGithubUrl(release.path("html_url").asText(null)) ?: RELEASES_PAGE,
-                release.path("body").asText("").take(2_000))
+            val apk = asset?.path("browser_download_url")?.asText(null)
+            val digest = if (asset != null) updateAssetDigest(asset.path("digest").asText(null), body,
+                asset.path("name").asText("")) else null
+            UpdateRelease(version, apk ?: safeGithubUrl(release.path("html_url").asText(null)) ?: RELEASES_PAGE,
+                body.take(2_000), apkUrl = apk, sha256 = digest)
         }.maxByOrNull { it.version }
         if (latest == null) UpdateCheckResult.UpToDate else UpdateCheckResult.Available(latest)
     } catch (_: Exception) { UpdateCheckResult.Failed }

@@ -25,6 +25,7 @@ class AppUpdateCheckerTest {
         val release = (selectLatestUpdate(body, "1.0.60") as UpdateCheckResult.Available).release
         assertEquals(AppVersion(1, 0, 62), release.version)
         assertTrue(release.url.endsWith("app.apk"))
+        assertEquals(release.url, release.apkUrl)
         assertEquals("Notes", release.notes)
         assertEquals(UpdateCheckResult.UpToDate, selectLatestUpdate(body, "1.0.62"))
     }
