@@ -5,10 +5,8 @@ import com.cinelab.ui.sources.normalizeSearchTitle
 import com.lagradost.cloudstream3.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
@@ -19,6 +17,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -27,13 +26,38 @@ import kotlin.coroutines.resume
 
 internal data class SkipLookup(val detail: DetailData, val isEpisode: Boolean, val season: Int?, val episode: Int?, val durationMs: Long)
 
+private val imdbIdPattern = Regex("tt[0-9]+")
+private const val ANILIST_MIN_INTERVAL_MS = 2_100L
+
+/** Exact title first; prefer the supplied year, then the most popular valid candidate. */
+internal fun selectTmdbMatch(results: JSONArray, title: String, year: String?, episode: Boolean): Long? {
+    val normalizedTitle = normalizeSearchTitle(title)
+    if (normalizedTitle.isBlank()) return null
+    val requestedYear = year?.trim()?.takeIf { it.length == 4 && it.all(Char::isDigit) }
+    val titleField = if (episode) "name" else "title"
+    val dateField = if (episode) "first_air_date" else "release_date"
+    val matches = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.filter {
+        it.optLong("id", 0L) > 0L && normalizeSearchTitle(it.optString(titleField)) == normalizedTitle
+    }
+    val yearMatches = if (requestedYear == null) emptyList() else matches.filter {
+        it.optString(dateField).take(4) == requestedYear
+    }
+    return (yearMatches.ifEmpty { matches }).maxByOrNull {
+        it.optDouble("popularity", 0.0).takeIf(Double::isFinite) ?: 0.0
+    }?.optLong("id")
+}
+
+/** A too-recent request is declined, not delayed into the caller's timeout. */
+internal fun canStartAniListRequest(lastRequestMs: Long?, nowMs: Long): Boolean =
+    lastRequestMs == null || (nowMs >= lastRequestMs && nowMs - lastRequestMs >= ANILIST_MIN_INTERVAL_MS)
+
 /** Best effort only; no result or network failure must ever block playback. */
 internal object SkipSegmentsRepository {
     private val client = OkHttpClient.Builder().callTimeout(2, TimeUnit.SECONDS).build()
     private val cache = ConcurrentHashMap<SkipLookup, List<SkipSegment>>()
     private val animeIds = ConcurrentHashMap<String, Int>()
     private val animeLock = Mutex()
-    private var lastAnimeRequestMs = 0L
+    private var lastAnimeRequestMs: Long? = null
 
     suspend fun get(lookup: SkipLookup): List<SkipSegment> {
         if (lookup.durationMs <= 0 || (lookup.isEpisode && (lookup.season == null || lookup.episode == null))) return emptyList()
@@ -48,12 +72,12 @@ internal object SkipSegmentsRepository {
         } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
     }
 
-    private suspend fun fetch(lookup: SkipLookup): List<SkipSegment> {
+    private suspend fun fetch(lookup: SkipLookup): List<SkipSegment>? {
         val detail = lookup.detail
         val anime = detail.typeLabel?.contains("anime", ignoreCase = true) == true ||
             detail.typeLabel?.equals("OVA", ignoreCase = true) == true
         if (anime && lookup.isEpisode) {
-            val malId = detail.malId?.toIntOrNull() ?: findMalId(detail.title) ?: return emptyList()
+            val malId = detail.malId?.toIntOrNull() ?: findMalId(detail.title) ?: return null
             if (malId <= 0 || lookup.episode == null || lookup.episode <= 0) return emptyList()
             val url = "https://api.aniskip.com/v2/skip-times/$malId/${lookup.episode}".toHttpUrl().newBuilder()
                 .addQueryParameter("types", "op").addQueryParameter("types", "ed")
@@ -63,14 +87,14 @@ internal object SkipSegmentsRepository {
             return parseAniSkipHttpResponse(response.status, response.body, lookup.durationMs)
         }
         var tmdb = detail.tmdbId?.toLongOrNull()?.takeIf { it > 0 }
-        var imdb = detail.imdbId?.takeIf { it.matches(Regex("tt[0-9]+")) }
+        var imdb = detail.imdbId?.takeIf { it.matches(imdbIdPattern) }
         var tvdb = detail.tvdbId?.toLongOrNull()?.takeIf { it > 0 }
         if (tmdb == null && imdb == null && tvdb == null && BuildConfig.TMDB_API_KEY.isNotBlank()) {
-            tmdb = searchTmdb(detail.title, lookup.isEpisode)
+            tmdb = searchTmdb(detail.title, detail.year, lookup.isEpisode)
         }
         if (tmdb != null && imdb == null && BuildConfig.TMDB_API_KEY.isNotBlank()) {
             val ids = externalIds(tmdb, lookup.isEpisode)
-            imdb = ids?.optString("imdb_id")?.takeIf { it.matches(Regex("tt[0-9]+")) }
+            imdb = ids?.optString("imdb_id")?.takeIf { it.matches(imdbIdPattern) }
             tvdb = ids?.optLong("tvdb_id", 0)?.takeIf { it > 0 }
         }
         val id = when {
@@ -93,28 +117,32 @@ internal object SkipSegmentsRepository {
         return getBody(Request.Builder().url(fallback.build()).build())?.let { parseIntroDb(it, lookup.durationMs) }.orEmpty()
     }
 
-    private suspend fun findMalId(title: String): Int? = animeLock.withLock {
-        animeIds[title]?.let { return@withLock it }
-        val wait = if (lastAnimeRequestMs == 0L) 0L else 2_100L - (android.os.SystemClock.elapsedRealtime() - lastAnimeRequestMs)
-        if (wait > 0) delay(wait)
-        lastAnimeRequestMs = android.os.SystemClock.elapsedRealtime()
-        val query = JSONObject().put("query", "query (\$title: String) { Media(search: \$title, type: ANIME) { idMal } }")
-            .put("variables", JSONObject().put("title", title)).toString()
-        val request = Request.Builder().url("https://graphql.anilist.co")
-            .post(query.toRequestBody("application/json".toMediaType())).build()
-        val id = getBody(request)?.let { JSONObject(it).optJSONObject("data")?.optJSONObject("Media")?.optInt("idMal", 0) }
-        id?.takeIf { it > 0 }?.also { animeIds[title] = it }
+    private suspend fun findMalId(title: String): Int? {
+        animeIds[title]?.let { return it }
+        // Do not wait behind another lookup: this request has a strict playback budget.
+        if (!animeLock.tryLock()) return null
+        try {
+            animeIds[title]?.let { return it }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!canStartAniListRequest(lastAnimeRequestMs, now)) return null
+            lastAnimeRequestMs = now
+            val query = JSONObject().put("query", "query (\$title: String) { Media(search: \$title, type: ANIME) { idMal } }")
+                .put("variables", JSONObject().put("title", title)).toString()
+            val request = Request.Builder().url("https://graphql.anilist.co")
+                .post(query.toRequestBody("application/json".toMediaType())).build()
+            val id = getBody(request)?.let { JSONObject(it).optJSONObject("data")?.optJSONObject("Media")?.optInt("idMal", 0) }
+            return id?.takeIf { it > 0 }?.also { animeIds[title] = it }
+        } finally {
+            animeLock.unlock()
+        }
     }
 
-    private suspend fun searchTmdb(title: String, episode: Boolean): Long? {
+    private suspend fun searchTmdb(title: String, year: String?, episode: Boolean): Long? {
         val type = if (episode) "tv" else "movie"
         val url = "https://api.themoviedb.org/3/search/$type".toHttpUrl().newBuilder()
             .addQueryParameter("api_key", BuildConfig.TMDB_API_KEY).addQueryParameter("query", title).build()
         val results = getBody(Request.Builder().url(url).build())?.let { JSONObject(it).optJSONArray("results") } ?: return null
-        val matching = (0 until results.length()).mapNotNull { results.optJSONObject(it) }.filter {
-            normalizeSearchTitle(it.optString(if (episode) "name" else "title")) == normalizeSearchTitle(title)
-        }
-        return matching.singleOrNull()?.optLong("id", 0)?.takeIf { it > 0 }
+        return selectTmdbMatch(results, title, year, episode)
     }
 
     private suspend fun externalIds(tmdb: Long, episode: Boolean): JSONObject? {
