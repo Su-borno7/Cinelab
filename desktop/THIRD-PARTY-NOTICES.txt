@@ -12,11 +12,11 @@ decode (AC3/E-AC3/DTS/TrueHD audio, MKV/AVI/TS containers) into fragmented MP4
 with AAC audio. Cinelab does not link against FFmpeg's libraries and does not
 modify the binaries.
 
-- Binary: BtbN "FFmpeg-Builds" static GPL build, tag `autobuild-2026-12-13-12-49`
-  (FFmpeg `N-129944-ge061d2c014`), downloaded at package time and SHA-256-verified
+- Binary: BtbN "FFmpeg-Builds" static GPL build, tag `autobuild-2026-12-29-12-42`
+  (FFmpeg `N-131092-gd54a7f7220`), downloaded at package time and SHA-256-verified
   against hashes pinned in `.github/workflows/release-desktop.yml`.
 - Build scripts and configuration for the binary:
-  https://github.com/BtbN/FFmpeg-Builds (release tag `autobuild-2026-12-13-12-49`)
+  https://github.com/BtbN/FFmpeg-Builds (release tag `autobuild-2026-12-29-12-42`)
 - Exact FFmpeg source snapshot: FFmpeg commit `e061d2c014` —
   https://github.com/FFmpeg/FFmpeg/tree/e061d2c014
 - Licence: this GPL-enabled build is **GPL-2.0-or-later**; see https://ffmpeg.org/legal.html
