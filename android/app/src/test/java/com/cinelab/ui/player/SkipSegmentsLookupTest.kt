@@ -38,6 +38,13 @@ class SkipSegmentsLookupTest {
         assertNull(selectTmdbMatch(results, "", null, episode = false))
     }
 
+    @Test fun `extracts first season number`() {
+        listOf("Season 1", "Season 01", "S1", "S01", "1st Season").forEach {
+            assertEquals(1, parseSeasonNumber(it))
+        }
+        assertNull(parseSeasonNumber("Specials"))
+    }
+
     @Test fun `anilist interval fails fast until next lookup is allowed`() {
         assertTrue(canStartAniListRequest(null, 0))
         assertFalse(canStartAniListRequest(1_000, 3_099))

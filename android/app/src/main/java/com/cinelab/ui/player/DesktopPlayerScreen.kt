@@ -229,8 +229,8 @@ fun DesktopPlayerScreen(
             val detail = CinelabBridge.loadDetail(context, providerName, if (isEpisode) parentUrl else providerUrl)
                 ?: return@withContext emptyList()
             val position = if (isEpisode) com.cinelab.ui.screens.detail.episodePosition(detail.seasons, providerUrl) else null
-            val season = seasonName?.removePrefix("Season ")?.toIntOrNull()
-                ?: position?.first?.let { detail.seasons[it].name.removePrefix("Season ").toIntOrNull() }
+            val season = parseSeasonNumber(seasonName)
+                ?: position?.first?.let { parseSeasonNumber(detail.seasons[it].name) }
             val number = episodeNumber ?: position?.let { detail.seasons[it.first].episodes[it.second].number }
             val anime = detail.typeLabel?.contains("anime", true) == true || detail.typeLabel?.equals("OVA", true) == true
             SkipSegmentsRepository.get(SkipLookup(detail, isEpisode, season ?: if (anime) 1 else null, number, duration))
@@ -268,8 +268,9 @@ fun DesktopPlayerScreen(
         }
     }
 
-    // Extract links on mount
-    LaunchedEffect(providerName, providerUrl, isEpisode, linkExtractor) {
+    var extractionRetry by remember(providerName, providerUrl) { mutableIntStateOf(0) }
+    // Extract links on mount and explicit retry.
+    LaunchedEffect(providerName, providerUrl, isEpisode, linkExtractor, extractionRetry) {
         // Log only extraction type, not provider name (unvalidated data)
         android.util.Log.d("DesktopPlayer", "Extracting links (isEpisode=$isEpisode)")
         isExtracting = true
@@ -280,7 +281,11 @@ fun DesktopPlayerScreen(
             if (tryBackupSource != null) kotlinx.coroutines.withTimeoutOrNull(15_000L) {
                 withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
             } else withContext(Dispatchers.IO) { linkExtractor.extract(providerName, providerUrl, isEpisode) }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            // Exception messages can contain URLs, tokens and headers. Log only the class.
+            android.util.Log.w("DesktopPlayer", "Extractor failed: ${e.javaClass.simpleName.replace(Regex("[^A-Za-z0-9_.$]"), "")}")
+            null
+        }
         onExtractionFinished?.invoke(!extractedLinks.isNullOrEmpty(), SystemClock.elapsedRealtime() - start)
 
         if (extractedLinks.isNullOrEmpty()) {
@@ -593,13 +598,12 @@ fun DesktopPlayerScreen(
                 }
                 val isTextTrack = mediaLoadData.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT
 
-                if (isSubtitleSource || isTextTrack) {
+                if ((isSubtitleSource || isTextTrack) && !wasCanceled) {
                     val sanitizedMsg = error.message?.replace(Regex("https?://[^\\s]+"), "[URL]") ?: "unknown"
                     android.util.Log.w("DesktopPlayer",
                         "Subtitle source load error: ${error.javaClass.simpleName}: $sanitizedMsg " +
                         "(trackType=${mediaLoadData.trackType}, canceled=$wasCanceled, uriMatch=$isSubtitleSource)")
                     // Show toast on main thread — subtitle failed to load.
-                    // Don't exclude wasCanceled: terminal errors can have this flag.
                     android.os.Handler(android.os.Looper.getMainLooper()).post {
                         Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
                         selectedTrackFormatId = null
@@ -1268,8 +1272,12 @@ fun DesktopPlayerScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(CinelabIcons.Error, contentDescription = null, tint = Color(0xFFE50914), modifier = Modifier.size(64.dp))
                         Text(text = currentExtractionError, color = Color.White, fontSize = 16.sp)
-                        Button(onClick = onBack, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) {
-                            Text("Go Back")
+                        Text("Provider: $providerName", color = Color.White.copy(alpha = 0.8f))
+                        Text(if (isBackupAttempt) "Backup sources were tried; no further backups are available."
+                            else "No backup sources available.", color = Color.White.copy(alpha = 0.7f))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Button(onClick = onBack) { Text("Go Back") }
+                            Button(onClick = { extractionRetry++ }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE50914))) { Text("Retry") }
                         }
                     }
                 }
@@ -1364,6 +1372,29 @@ fun DesktopPlayerScreen(
                         PlayerPill("Cancel") { autoNextCancelled = true; nextCountdown = null }
                     }
                 }
+            }
+        }
+
+        if (!isInPip && !hasError && !isExtracting && extractionError == null) {
+            Column(modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().displayCutoutPadding()
+                .padding(end = 16.dp, bottom = if (showControls) 120.dp else 24.dp).zIndex(4f)) {
+                    val activeIntro = skipSegments.firstOrNull { it.kind == SkipKind.INTRO && it != skippedSegment &&
+                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
+                    val activeOutro = skipSegments.firstOrNull { it.kind == SkipKind.OUTRO && it != skippedSegment &&
+                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
+                    activeIntro?.let { segment ->
+                        PlayerPill("Skip Intro", modifier = Modifier.align(Alignment.End)) {
+                            skippedSegment = segment
+                            exoPlayer.seekTo(segment.endMs)
+                        }
+                    }
+                    activeOutro?.let { segment ->
+                        PlayerPill("Skip Outro", modifier = Modifier.align(Alignment.End)) {
+                            skippedSegment = segment
+                            if (isEpisode && autoNextEnabled && next != null) requestNextEpisode()
+                            else exoPlayer.seekTo(segment.endMs)
+                        }
+                    }
             }
         }
 
@@ -1758,23 +1789,6 @@ fun DesktopPlayerScreen(
                 // Bottom actions scroll on narrow landscape screens instead of shrinking hit targets.
                 Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    val activeIntro = skipSegments.firstOrNull { it.kind == SkipKind.INTRO && it != skippedSegment &&
-                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
-                    val activeOutro = skipSegments.firstOrNull { it.kind == SkipKind.OUTRO && it != skippedSegment &&
-                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
-                    activeIntro?.let { segment ->
-                        PlayerPill("Skip Intro", modifier = Modifier.align(Alignment.End)) {
-                            skippedSegment = segment
-                            exoPlayer.seekTo(segment.endMs)
-                        }
-                    }
-                    activeOutro?.let { segment ->
-                        PlayerPill("Skip Outro", modifier = Modifier.align(Alignment.End)) {
-                            skippedSegment = segment
-                            if (isEpisode && autoNextEnabled && next != null) requestNextEpisode()
-                            else exoPlayer.seekTo(segment.endMs)
-                        }
-                    }
                     SeekBar(currentPosition = currentPosition, duration = duration, bufferedPosition = bufferedPosition,
                         onSeek = { exoPlayer.seekTo(it) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

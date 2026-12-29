@@ -181,7 +181,7 @@ fun SettingsScreen(
         item(key = "explore") {
             SettingsCard(title = "EXPLORE & TRACKING", subtitle = "TMDB, Trakt, AnimeSkip") {
 
-                SettingsRow(label = "TMDB Explore", hint = "Not available yet") { UnavailableSetting() }
+                SettingsRow(label = "TMDB Explore", hint = "Discover titles in Explore") { }
 
                 SettingsRow(label = "Trakt scrobbling", hint = "Track watched episodes") {
                     Text(

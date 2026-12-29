@@ -33,78 +33,29 @@ import kotlinx.coroutines.ensureActive
 fun SearchScreen(navController: NavHostController) {
     val colors = LocalCinelabColors.current
     val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf<String?>(null) }
+    val model: SearchViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    val query = model.query
+    val selectedFilter = model.selectedFilter
+    val searchResults = model.searchResults
+    val resultGroups = model.resultGroups
+    val isSearching = model.isSearching
+    val hasSearched = model.hasSearched
+    val searchStatusMessage = model.searchStatusMessage
+    val completedProviders = model.completedProviders
+    val totalProviders = model.totalProviders
     val focusRequester = remember { FocusRequester() }
     val historyStore = remember(context) { SearchHistory(context) }
     val healthStore = remember(context) { SourceHealthStore(context) }
     var history by remember(historyStore) { mutableStateOf(historyStore.entries()) }
-
-    var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
-    var resultGroups by remember { mutableStateOf<List<SearchSourceGroup>>(emptyList()) }
-    LaunchedEffect(searchResults, query) {
-        val snapshot = searchResults
-        val currentQuery = query
-        if (snapshot.isEmpty()) { resultGroups = emptyList(); return@LaunchedEffect }
-        resultGroups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-            rankSearchResults(groupSearchResults(snapshot) { job?.ensureActive() }, currentQuery)
-        }
+    val searchEntry = navController.currentBackStackEntry
+    LaunchedEffect(searchEntry) {
+        val prefill = searchEntry?.savedStateHandle?.remove<String>(com.cinelab.ui.screens.explore.EXPLORE_SEARCH_QUERY)
+        if (!prefill.isNullOrBlank()) model.setQuery(context, prefill)
     }
-    var isSearching by remember { mutableStateOf(false) }
-    var hasSearched by remember { mutableStateOf(false) }
-    var searchStatusMessage by remember { mutableStateOf<String?>(null) }
-    var completedProviders by remember { mutableIntStateOf(0) }
-    var totalProviders by remember { mutableIntStateOf(0) }
-    var retryKey by remember { mutableIntStateOf(0) }
-
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-    }
-
-    // The effect owns the search: a query change cancels both the debounce and
-    // all provider children immediately, before the next debounce starts.
-    LaunchedEffect(query, retryKey) {
-        searchResults = emptyList()
-        searchStatusMessage = null
-        completedProviders = 0
-        totalProviders = 0
-        hasSearched = query.length >= 3
-        isSearching = query.length >= 3
-        if (query.length >= 3) {
-            kotlinx.coroutines.delay(400)
-            history = historyStore.add(query)
-            try {
-                CinelabBridge.searchProvidersProgressively(context, query).collect { event ->
-                    when (event) {
-                        is CinelabBridge.SearchEvent.Progress -> {
-                            searchResults = event.value.items
-                            completedProviders = event.value.completed
-                            totalProviders = event.value.total
-                        }
-                        is CinelabBridge.SearchEvent.Finished -> {
-                            when (val result = event.result) {
-                                is CinelabBridge.SearchResult.Complete -> searchResults = result.items
-                                is CinelabBridge.SearchResult.Partial -> {
-                                    searchResults = result.items
-                                    searchStatusMessage = "${result.failedProviderCount} provider(s) timed out or failed"
-                                }
-                                is CinelabBridge.SearchResult.DeadlineExceeded -> {
-                                    searchResults = result.items
-                                    searchStatusMessage = "Search timed out — showing partial results"
-                                }
-                                is CinelabBridge.SearchResult.Error -> searchStatusMessage = result.message
-                            }
-                            isSearching = false
-                        }
-                    }
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                searchStatusMessage = "Search failed"
-                isSearching = false
-            }
+        if (!model.focusRequested) {
+            model.focusRequested = true
+            if (model.query.isBlank()) focusRequester.requestFocus()
         }
     }
 
@@ -119,16 +70,12 @@ fun SearchScreen(navController: NavHostController) {
         // Search box
         SearchBox(
             query = query,
-            onQueryChange = { query = it },
+            onQueryChange = { model.setQuery(context, it) },
             onSearch = {
-                // No-op: search is already triggered by LaunchedEffect debouncer.
-                // This prevents duplicate searches when user presses Enter.
+                history = historyStore.add(query)
             },
             onClear = {
-                query = ""
-                searchResults = emptyList()
-                hasSearched = false
-                isSearching = false
+                model.setQuery(context, "")
             },
             focusRequester = focusRequester,
         )
@@ -143,7 +90,7 @@ fun SearchScreen(navController: NavHostController) {
             Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 history.forEach { entry ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(entry, modifier = Modifier.weight(1f).clickable { query = entry }.padding(12.dp),
+                        Text(entry, modifier = Modifier.weight(1f).clickable { model.setQuery(context, entry) }.padding(12.dp),
                             color = colors.text, maxLines = 1)
                         IconButton(onClick = { history = historyStore.remove(entry) }) {
                             Icon(CinelabIcons.Close, contentDescription = "Remove $entry from history", tint = colors.textMuted)
@@ -172,12 +119,12 @@ fun SearchScreen(navController: NavHostController) {
                         label = filter,
                         selected = selectedFilter == filter,
                         onClick = {
-                            selectedFilter = if (selectedFilter == filter) null else filter
+                            model.selectedFilter = if (selectedFilter == filter) null else filter
                         },
                     )
                 }
                 if (selectedFilter != null) {
-                    TextButton(onClick = { selectedFilter = null }) {
+                    TextButton(onClick = { model.selectedFilter = null }) {
                         Text(
                             text = "Clear filters",
                             fontSize = 11.sp,
@@ -246,7 +193,7 @@ fun SearchScreen(navController: NavHostController) {
                 else
                     "Try a different search term or check your extensions.",
                 ctaText = if (isProviderError) "Retry" else null,
-                onCta = if (isProviderError) ({ retryKey++ }) else null,
+                onCta = if (isProviderError) ({ model.setQuery(context, query, force = true) }) else null,
             )
         } else if (!hasSearched) {
             EmptyState(
@@ -282,6 +229,7 @@ fun SearchScreen(navController: NavHostController) {
                         title = group.poster.title,
                         posterUrl = group.poster.posterUrl ?: item.posterUrl,
                         onClick = {
+                            history = historyStore.add(query)
                             navController.navigate(CinelabDestination.Detail.createRoute(
                                 providerName = item.providerName.orEmpty(), providerUrl = item.providerUrl.orEmpty()))
                             navController.currentBackStackEntry?.savedStateHandle?.set(SOURCE_GROUP_STATE, group.toPayload())

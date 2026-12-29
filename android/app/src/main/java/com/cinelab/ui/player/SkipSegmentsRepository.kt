@@ -23,8 +23,12 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 internal data class SkipLookup(val detail: DetailData, val isEpisode: Boolean, val season: Int?, val episode: Int?, val durationMs: Long)
+
+private val seasonNumberPattern = Regex("[0-9]+")
+internal fun parseSeasonNumber(name: String?): Int? = name?.let { seasonNumberPattern.find(it)?.value?.toIntOrNull() }
 
 private val imdbIdPattern = Regex("tt[0-9]+")
 private const val ANILIST_MIN_INTERVAL_MS = 2_100L
@@ -53,7 +57,7 @@ internal fun canStartAniListRequest(lastRequestMs: Long?, nowMs: Long): Boolean 
 
 /** Best effort only; no result or network failure must ever block playback. */
 internal object SkipSegmentsRepository {
-    private val client = OkHttpClient.Builder().callTimeout(2, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().callTimeout(4, TimeUnit.SECONDS).build()
     private val cache = ConcurrentHashMap<SkipLookup, List<SkipSegment>>()
     private val animeIds = ConcurrentHashMap<String, Int>()
     private val animeLock = Mutex()
@@ -64,12 +68,18 @@ internal object SkipSegmentsRepository {
         cache[lookup]?.let { return it }
         return try {
             withContext(Dispatchers.IO) {
-                withTimeoutOrNull(2_000L) { fetch(lookup) }?.also {
+                withTimeoutOrNull(10_000L) { fetch(lookup) }?.also {
                     if (cache.size > 200) cache.clear()
                     cache[lookup] = it
-                } ?: emptyList()
+                } ?: run {
+                    android.util.Log.d("SkipSegments", "Lookup timed out or unresolved")
+                    emptyList()
+                }
             }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            android.util.Log.d("SkipSegments", "Lookup failed (network or invalid response)")
+            emptyList()
+        }
     }
 
     private suspend fun fetch(lookup: SkipLookup): List<SkipSegment>? {
@@ -83,8 +93,11 @@ internal object SkipSegmentsRepository {
                 .addQueryParameter("types", "op").addQueryParameter("types", "ed")
                 .addQueryParameter("types", "recap").addQueryParameter("types", "mixed-op")
                 .addQueryParameter("types", "mixed-ed").addQueryParameter("episodeLength", (lookup.durationMs / 1000).toString()).build()
-            val response = getResponse(Request.Builder().url(url).build()) ?: return emptyList()
-            return parseAniSkipHttpResponse(response.status, response.body, lookup.durationMs)
+            android.util.Log.d("SkipSegments", "Query AniSkip malId=$malId episode=${lookup.episode}")
+            val response = getResponse(Request.Builder().url(url).build()) ?: return null
+            return parseAniSkipHttpResponse(response.status, response.body, lookup.durationMs).also {
+                android.util.Log.d("SkipSegments", "AniSkip segments=${it.size}")
+            }
         }
         var tmdb = detail.tmdbId?.toLongOrNull()?.takeIf { it > 0 }
         var imdb = detail.imdbId?.takeIf { it.matches(imdbIdPattern) }
@@ -109,12 +122,17 @@ internal object SkipSegmentsRepository {
         val request = Request.Builder().url(url.build()).apply {
             if (BuildConfig.THEINTRODB_API_KEY.isNotBlank()) header("Authorization", "Bearer ${BuildConfig.THEINTRODB_API_KEY}")
         }.build()
+        android.util.Log.d("SkipSegments", "Query TheIntroDB ${id.first}=${id.second}")
         val primary = getBody(request)?.let { parseTheIntroDb(it, lookup.durationMs) }.orEmpty()
+        android.util.Log.d("SkipSegments", "TheIntroDB segments=${primary.size}")
         if (primary.isNotEmpty() || imdb == null) return primary
         val fallback = "https://api.introdb.app/segments".toHttpUrl().newBuilder().addQueryParameter("imdb_id", imdb)
         if (lookup.isEpisode) fallback.addQueryParameter("season", lookup.season.toString()).addQueryParameter("episode", lookup.episode.toString())
         else fallback.addQueryParameter("is_movie", "true")
-        return getBody(Request.Builder().url(fallback.build()).build())?.let { parseIntroDb(it, lookup.durationMs) }.orEmpty()
+        android.util.Log.d("SkipSegments", "Query IntroDB imdb_id=$imdb")
+        return getBody(Request.Builder().url(fallback.build()).build())?.let { parseIntroDb(it, lookup.durationMs) }.orEmpty().also {
+            android.util.Log.d("SkipSegments", "IntroDB segments=${it.size}")
+        }
     }
 
     private suspend fun findMalId(title: String): Int? {
@@ -161,13 +179,17 @@ internal object SkipSegmentsRepository {
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(null) }
+            override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resumeWithException(e) }
             override fun onResponse(call: Call, response: Response) {
                 response.use {
-                    val body = try {
-                        if (it.isSuccessful && (it.body?.contentLength() ?: 0L) <= 2_000_000L) it.body?.string() else null
-                    } catch (_: IOException) { null }
-                    if (continuation.isActive) continuation.resume(HttpResult(it.code, body))
+                    try {
+                        if (!it.isSuccessful && it.code != 404) throw IOException("HTTP failure")
+                        val body = if (it.isSuccessful && (it.body?.contentLength() ?: 0L) <= 2_000_000L) it.body?.string() else null
+                        if (it.isSuccessful && body == null) throw IOException("Missing response body")
+                        if (continuation.isActive) continuation.resume(HttpResult(it.code, body))
+                    } catch (e: IOException) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
                 }
             }
         })
