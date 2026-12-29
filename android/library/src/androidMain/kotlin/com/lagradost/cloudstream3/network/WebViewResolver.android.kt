@@ -105,7 +105,7 @@ actual class WebViewResolver actual constructor(
         request: Request,
         requestCallBack: (Request) -> Boolean
     ): Pair<Request?, List<Request>> {
-        if (kotlinx.coroutines.currentCoroutineContext()[BackgroundSearchPolicy] != null ||
+        if (kotlinx.coroutines.currentCoroutineContext()[BackgroundSearchPolicy.Key] != null ||
             request.tag(NonInteractiveRequest::class.java) != null) {
             throw java.io.IOException("Interactive verification unavailable during background search")
         }

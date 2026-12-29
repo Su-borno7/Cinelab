@@ -34,7 +34,7 @@ class PolicyRequests(responseParser: ResponseParser?) : Requests(responseParser 
         cacheTime: Int, cacheUnit: TimeUnit, timeout: Long, interceptor: Interceptor?,
         verify: Boolean, responseParser: ResponseParser?,
     ): NiceResponse {
-        if (currentCoroutineContext()[BackgroundSearchPolicy] == null) {
+        if (currentCoroutineContext()[BackgroundSearchPolicy.Key] == null) {
             return super.custom(method, url, headers, referer, params, cookies, data, files, json,
                 requestBody, allowRedirects, cacheTime, cacheUnit, timeout, interceptor, verify, responseParser)
         }
