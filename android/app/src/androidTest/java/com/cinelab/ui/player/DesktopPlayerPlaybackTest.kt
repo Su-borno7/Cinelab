@@ -154,12 +154,16 @@ class DesktopPlayerPlaybackTest {
         rule.activityRule.scenario.onActivity { activity ->
             activity.setContent { CinelabTheme {
                 // The regular controls are intentionally absent.
-                SkipSegmentPills(listOf(SkipSegment(SkipKind.INTRO, 0, 10_000)), null, 5_000, 40_000, false,
-                    onSkip = { clicked.set(it) })
+                var position by remember { mutableStateOf(5_000L) }
+                SkipSegmentPills(listOf(SkipSegment(SkipKind.INTRO, 0, 10_000),
+                    SkipSegment(SkipKind.OUTRO, 30_000, 39_000)), null, position, 40_000, false,
+                    onSkip = { clicked.set(it); position = 35_000L })
             } }
         }
         rule.onNodeWithText("Skip Intro").assertExists().performClick()
         assertEquals(SkipKind.INTRO, clicked.get()?.kind)
+        rule.onNodeWithText("Skip Outro").assertExists().performClick()
+        assertEquals(SkipKind.OUTRO, clicked.get()?.kind)
     }
 
     @Test fun playerThreadRemainsMainAfterBackgroundWork() {

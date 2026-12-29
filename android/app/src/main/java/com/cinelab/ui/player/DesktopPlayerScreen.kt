@@ -608,8 +608,8 @@ fun DesktopPlayerScreen(
                 wasCanceled: Boolean,
             ) {
                 if (!wasCanceled) return // Media3 is retrying this request.
-                val started = requests.remove(loadEventInfo.loadTaskId) ?: return
-                if (started.first != subtitleSelectionRevision || started.second != selectedTrackFormatId) return
+                val started = requests.remove(loadEventInfo.loadTaskId)
+                if (!isActiveSubtitleFailure(started, subtitleSelectionRevision, selectedTrackFormatId, wasCanceled)) return
                 android.util.Log.w("DesktopPlayer", "Active subtitle load failed: ${error.javaClass.simpleName}")
                 selectSubtitleFormat(null)
                 trackSelector.parameters = trackSelector.buildUponParameters()
