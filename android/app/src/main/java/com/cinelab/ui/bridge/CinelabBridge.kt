@@ -1022,7 +1022,6 @@ object CinelabBridge {
     suspend fun getInstalledPlugins(): List<PluginInfo> {
         return try {
             val online = (PluginManager.getPluginsOnline() + PluginManager.getPluginsLocal()).distinctBy { it.filePath }
-            val loadedPaths = synchronized(PluginManager.plugins) { PluginManager.plugins.keys.toSet() }
             
             // Build a map of internalName -> iconUrl from repository data
             val iconMap = mutableMapOf<String, String?>()
@@ -1052,7 +1051,7 @@ object CinelabBridge {
                     description = null,
                     iconUrl = iconMap[data.internalName],
                     repoName = repoNameMap[data.internalName] ?: "Repository",
-                    isEnabled = data.filePath in loadedPaths,
+                    isEnabled = PluginManager.isPluginEnabled(com.lagradost.cloudstream3.CloudStreamApp.context ?: return emptyList(), data.filePath),
                     filePath = data.filePath,
                 )
             }

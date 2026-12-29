@@ -320,7 +320,9 @@ object PluginManager {
             outdatedPlugins.amap { pluginData ->
                 if (pluginData.isDisabled) {
                     //updatedPlugins.add(activity.getString(R.string.single_plugin_disabled, pluginData.onlineData.second.name))
-                    unloadPlugin(pluginData.savedData.filePath)
+                    // Repository status is not the user's enablement choice. Keep the
+                    // installed provider available until the user disables it.
+                    Log.i(TAG, "Skipping update for remotely unavailable plugin: ${pluginData.savedData.internalName}")
                 } else if (pluginData.isOutdated) {
                     withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
                         downloadPlugin(
@@ -622,6 +624,9 @@ object PluginManager {
     private val pluginStateLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     private fun pluginStateLock(path: String): Mutex = pluginStateLocks.getOrPut(path) { Mutex() }
 
+    internal fun isPluginEnabled(context: Context, filePath: String): Boolean =
+        PluginEnablement(context).isEnabled(filePath)
+
     internal suspend fun setPluginEnabled(context: Context, filePath: String, enabled: Boolean): Boolean =
         pluginStateLock(filePath).withLock {
             val settings = PluginEnablement(context)
@@ -634,9 +639,10 @@ object PluginManager {
                     ?: return@withLock false
                 val file = File(filePath)
                 if (!file.exists() || !settings.setEnabled(filePath, true)) return@withLock false
-                val loaded = loadPluginLocked(context, file, data)
-                if (!loaded) settings.setEnabled(filePath, false)
-                loaded
+                // Persist the user's choice even if a transient load fails; the next
+                // startup/reload can retry without silently disabling the plugin.
+                loadPluginLocked(context, file, data)
+                true
             }
         }
 
