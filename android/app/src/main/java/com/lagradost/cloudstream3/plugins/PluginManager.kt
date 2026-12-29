@@ -960,31 +960,23 @@ object PluginManager {
 
         val updatedPlugins = mutableListOf<String>()
 
-        allPlugins.amap { pluginData ->
+        for (pluginData in allPlugins) {
             if (pluginData.isDisabled) {
-                Log.e(
-                    "PluginManager",
-                    "Unloading disabled plugin: ${pluginData.onlineData.plugin.name}"
-                )
-                unloadPlugin(pluginData.savedData.filePath)
-            } else {
-                val existingFile = File(pluginData.savedData.filePath)
-                if (existingFile.exists()) existingFile.delete()
-
-                if (withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
-                        downloadPlugin(
-                            activity,
-                            pluginData.onlineData.plugin.url,
-                            pluginData.onlineData.plugin.fileHash,
-                            pluginData.savedData.internalName,
-                            existingFile,
-                            true
-                        )
-                    } == true) {
-                    updatedPlugins.add(pluginData.onlineData.plugin.name)
-                }
+                Log.i(TAG, "Skipping remotely unavailable plugin: ${pluginData.savedData.internalName}")
+                continue
             }
-        }.also {
+            // The downloader replaces the existing file only after a complete download.
+            // Never delete the usable installed copy before a network operation.
+            val updated = updateAttempt({
+                withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
+                    downloadPlugin(activity, pluginData.onlineData.plugin.url,
+                        pluginData.onlineData.plugin.fileHash, pluginData.savedData.internalName,
+                        File(pluginData.savedData.filePath), true)
+                }
+            }) { Log.w(TAG, "Manual plugin update failed: ${pluginData.savedData.internalName}", it) }
+            if (updated == true) updatedPlugins.add(pluginData.onlineData.plugin.name)
+        }
+        run {
             main {
                 val message = if (updatedPlugins.isNotEmpty()) {
                     activity.getString(R.string.plugins_updated_manually, updatedPlugins.size)
