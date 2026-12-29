@@ -27,6 +27,7 @@ import com.cinelab.ui.theme.CinelabThemeDefaults
 import com.cinelab.ui.theme.LocalCinelabColors
 import com.cinelab.ui.theme.CinelabIcons
 import com.cinelab.ui.sources.*
+import kotlinx.coroutines.ensureActive
 
 @Composable
 fun SearchScreen(navController: NavHostController) {
@@ -40,7 +41,16 @@ fun SearchScreen(navController: NavHostController) {
     var history by remember(historyStore) { mutableStateOf(historyStore.entries()) }
 
     var searchResults by remember { mutableStateOf<List<PosterItem>>(emptyList()) }
-    val resultGroups = remember(searchResults, query) { rankSearchResults(groupSearchResults(searchResults), query) }
+    var resultGroups by remember { mutableStateOf<List<SearchSourceGroup>>(emptyList()) }
+    LaunchedEffect(searchResults, query) {
+        val snapshot = searchResults
+        val currentQuery = query
+        if (snapshot.isEmpty()) { resultGroups = emptyList(); return@LaunchedEffect }
+        resultGroups = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+            rankSearchResults(groupSearchResults(snapshot) { job?.ensureActive() }, currentQuery)
+        }
+    }
     var isSearching by remember { mutableStateOf(false) }
     var hasSearched by remember { mutableStateOf(false) }
     var searchStatusMessage by remember { mutableStateOf<String?>(null) }

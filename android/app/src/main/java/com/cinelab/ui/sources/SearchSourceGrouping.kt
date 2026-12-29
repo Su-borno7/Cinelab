@@ -4,10 +4,13 @@ import com.cinelab.ui.components.PosterItem
 import java.text.Normalizer
 import java.util.Locale
 
+private val nonTitleCharacters = Regex("[^\\p{L}\\p{N}]+")
+private val titleWhitespace = Regex("\\s+")
+
 /** Canonicalized conservatively: punctuation/spacing/case differ, but editions remain distinct. */
 internal fun normalizeSearchTitle(title: String): String =
     Normalizer.normalize(title, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
+        .replace(nonTitleCharacters, " ").trim().replace(titleWhitespace, " ")
 
 internal fun normalizeSearchType(type: String?): String = when (val value = type.orEmpty().trim().lowercase(Locale.ROOT)) {
     "movie" -> "movie"
@@ -32,30 +35,43 @@ internal data class SearchSourceGroup(val key: TitleKey, val sources: List<Poste
 }
 
 /** Known metadata must agree exactly; missing metadata is not a wildcard for remakes. */
-internal fun groupSearchResults(items: List<PosterItem>): List<SearchSourceGroup> {
+internal fun groupSearchResults(items: List<PosterItem>, checkpoint: () -> Unit = {}): List<SearchSourceGroup> {
     val groups = linkedMapOf<TitleKey, MutableList<PosterItem>>()
+    val candidates = mutableMapOf<Pair<String, String>, MutableList<TitleKey>>()
+    val itemKeys = java.util.IdentityHashMap<PosterItem, TitleKey>()
     items.forEach { item ->
+        checkpoint()
         val key = titleKey(item)
         // Never collapse unrelated blank titles.
         val safeKey = if (key.title.isBlank()) key.copy(title = "__untitled__ ${item.id}") else key
         // The same poster provides evidence for joining incomplete metadata, but never
         // override conflicting known years or types (remakes and different formats).
         val compatibleKey = if (key.title.isNotBlank() && !item.posterUrl.isNullOrBlank()) {
-            groups.entries.firstOrNull { (_, existing) ->
+            candidates[key.title to item.posterUrl]?.firstOrNull { candidateKey ->
+                val existing = groups.getValue(candidateKey)
                 existing.all { other ->
-                    val otherKey = titleKey(other)
+                    checkpoint()
+                    val otherKey = itemKeys.getValue(other)
                     otherKey.title == key.title && other.posterUrl == item.posterUrl &&
                         (key.year.isBlank() || otherKey.year.isBlank() || key.year == otherKey.year) &&
                         (key.type.isBlank() || otherKey.type.isBlank() || key.type == otherKey.type)
                 }
-            }?.key
+            }
         } else null
-        val sources = groups.getOrPut(compatibleKey ?: safeKey) { mutableListOf() }
+        val groupKey = compatibleKey ?: safeKey
+        val sources = groups.getOrPut(groupKey) { mutableListOf() }
         val duplicate = sources.any { existing ->
             if (!item.providerName.isNullOrBlank()) existing.providerName == item.providerName
             else existing.id == item.id
         }
-        if (!duplicate) sources.add(item)
+        if (!duplicate) {
+            sources.add(item)
+            itemKeys[item] = key
+            if (key.title.isNotBlank() && !item.posterUrl.isNullOrBlank()) {
+                val indexed = candidates.getOrPut(key.title to item.posterUrl) { mutableListOf() }
+                if (groupKey !in indexed) indexed.add(groupKey)
+            }
+        }
     }
     return groups.map { (key, sources) -> SearchSourceGroup(key, sources) }
 }

@@ -46,4 +46,24 @@ class SearchSourceGroupingTest {
             groups.forEach { assertEquals(true, it.sources.isNotEmpty()) }
         }
     }
+    @Test fun `large independent poster groups are indexed and unique`() {
+        val items = (0 until 3000).map { index ->
+            item("Title $index", "P$index").copy(posterUrl = "https://example.test/$index.jpg")
+        }
+        var checkpoints = 0
+        val groups = groupSearchResults(items) { checkpoints++ }
+        assertEquals(items.size, groups.size)
+        assertEquals(groups.size, groups.map { it.key.preferenceKey() }.toSet().size)
+        assertEquals(items.size, checkpoints)
+    }
+
+    @Test fun `cancellation interrupts obsolete grouping`() {
+        val items = (0 until 100).map { item("Title $it", "P$it") }
+        var calls = 0
+        try {
+            groupSearchResults(items) { if (++calls == 5) throw kotlinx.coroutines.CancellationException() }
+            org.junit.Assert.fail("expected cancellation")
+        } catch (_: kotlinx.coroutines.CancellationException) { }
+        assertEquals(5, calls)
+    }
 }
