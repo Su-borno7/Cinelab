@@ -26,6 +26,10 @@
  * - Host must match 127.0.0.1/localhost on our port (blocks DNS-rebinding);
  * - Origin, when present, must come from the app itself (file:// / null /
  *   loopback) — arbitrary web origins are refused;
+ * - the upstream URL — and every redirect hop on the way there — must be a
+ *   public http(s) address; loopback/private/link-local targets are refused
+ *   (SSRF guard). Explicitly-local media (/local, local /transcode inputs)
+ *   is exempt;
  * - the upstream fetch gets a *header-only* timeout (no total stream timeout);
  *   when the client disconnects the upstream request is aborted.
  */
@@ -40,6 +44,117 @@ const HEADER_TIMEOUT_MS = 15000;
 const MAX_TRANSCODES = 3;
 const MAX_PLAYLIST_BYTES = 8 * 1024 * 1024; // 8 MB — real m3u8/MPD manifests are far smaller
 const PLAYLIST_BODY_TIMEOUT_MS = 20000;
+const MAX_REDIRECTS = 5;
+
+/**
+ * True when `hostname` is a loopback / private / link-local / otherwise
+ * non-public address literal. DNS names are NOT resolved here — a public name
+ * that resolves into a private range cannot be told apart without a lookup, so
+ * this guard covers literal IPs (including IPv4-in-IPv6 and IPv6 loopback /
+ * ULA / link-local) and the well-known localhost names.
+ */
+function isPrivateHostname(hostname) {
+  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h === 'ip6-localhost' || h === 'ip6-loopback') return true;
+  // Dotted-quad IPv4 (the WHATWG URL parser has already normalised hex/octal/integer hosts).
+  const m4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(h);
+  if (m4) {
+    const a = Number(m4[1]);
+    const b = Number(m4[2]);
+    if (m4.slice(1).some((part) => Number(part) > 255)) return false; // not a real IPv4 address — a name
+    if (a === 0 || a === 10 || a === 127 || a === 255) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT shared address space
+    if (a === 169 && b === 254) return true; // link-local
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    return false;
+  }
+  if (h.includes(':')) {
+    if (h === '::' || h === '::1') return true;
+    // IPv4-mapped IPv6, dotted-quad form (::ffff:127.0.0.1)
+    const mappedDotted = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(h);
+    if (mappedDotted) return isPrivateHostname(mappedDotted[1]);
+    // IPv4-mapped IPv6, hextet form (::ffff:7f00:1)
+    const mappedHex = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(h);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1], 16);
+      const lo = parseInt(mappedHex[2], 16);
+      return isPrivateHostname([hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'));
+    }
+    const first = h.split(':')[0];
+    const firstN = parseInt(first || '0', 16);
+    if (Number.isFinite(firstN)) {
+      if ((firstN & 0xfe00) === 0xfc00) return true; // fc00::/7 — unique-local
+      if ((firstN & 0xffc0) === 0xfe80) return true; // fe80::/10 — link-local
+    }
+    return false;
+  }
+  return false;
+}
+
+function isPrivateTargetUrl(urlString) {
+  try {
+    const u = new URL(String(urlString));
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+    return isPrivateHostname(u.hostname);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * fetch() that refuses to steer the request into a private/loopback network:
+ * every redirect hop is validated before it is followed. Throws an error with
+ * code PRIVATE_REDIRECT when a hop points at a non-public address, and
+ * TOO_MANY_REDIRECTS past MAX_REDIRECTS. With allowPrivate set, the checks are
+ * skipped (tests run local fixture servers).
+ */
+async function fetchChecked(url, options, { allowPrivate = false, maxRedirects = MAX_REDIRECTS } = {}) {
+  let current = String(url);
+  for (let hop = 0; ; hop++) {
+    const res = await fetch(current, { ...options, redirect: 'manual' });
+    const status = res.status;
+    if (status >= 300 && status < 400) {
+      const location = res.headers.get('location');
+      if (!location) return { res, url: current }; // nothing to follow — the caller sees the 3xx
+      let next;
+      try { next = new URL(location, current).href; } catch {
+        const err = new Error('Upstream redirected to an invalid URL');
+        err.code = 'BAD_REDIRECT';
+        throw err;
+      }
+      try { await res.body?.cancel(); } catch { /* release the connection before the next hop */ }
+      if (!allowPrivate && isPrivateTargetUrl(next)) {
+        const err = new Error('Refusing to follow a redirect to a private or loopback address');
+        err.code = 'PRIVATE_REDIRECT';
+        throw err;
+      }
+      if (hop + 1 >= maxRedirects) {
+        const err = new Error('Too many redirects from upstream');
+        err.code = 'TOO_MANY_REDIRECTS';
+        throw err;
+      }
+      current = next;
+      continue;
+    }
+    return { res, url: current };
+  }
+}
+
+/** Resolve once the response drains OR the client goes away — never dangle on a dead peer. */
+function waitForDrain(res) {
+  return new Promise((resolve) => {
+    const cleanup = () => {
+      res.removeListener('drain', onDrain);
+      res.removeListener('close', onClose);
+    };
+    const onDrain = () => { cleanup(); resolve(); };
+    const onClose = () => { cleanup(); resolve(); };
+    res.once('drain', onDrain);
+    res.once('close', onClose);
+  });
+}
 
 function proxify(url, headersB64, token) {
   return `/media?u=${encodeURIComponent(url)}${headersB64 ? `&h=${headersB64}` : ''}${token ? `&t=${token}` : ''}`;
@@ -85,7 +200,7 @@ function filterResponseHeaders(upstream, { playlist } = {}) {
  */
 const rangeSupportCache = new Map(); // origin -> { ok, definitive, at }
 const RANGE_PROBE_UNCERTAIN_TTL_MS = 2 * 60 * 1000;
-function rangeSupportCached(target, headers) {
+function rangeSupportCached(target, headers, { allowPrivate = false } = {}) {
   let origin = null;
   try { origin = new URL(target).origin; } catch { origin = null; }
   if (origin) {
@@ -93,7 +208,7 @@ function rangeSupportCached(target, headers) {
     if (hit && (hit.definitive || Date.now() - hit.at < RANGE_PROBE_UNCERTAIN_TTL_MS)) return Promise.resolve(hit.ok);
     rangeSupportCache.delete(origin);
   }
-  return doProbeRangeSupport(target, headers).then(({ ok, definitive }) => {
+  return doProbeRangeSupport(target, headers, { allowPrivate }).then(({ ok, definitive }) => {
     if (origin) {
       if (rangeSupportCache.size >= 128) rangeSupportCache.clear();
       rangeSupportCache.set(origin, { ok, definitive, at: Date.now() });
@@ -102,15 +217,14 @@ function rangeSupportCached(target, headers) {
   });
 }
 
-async function doProbeRangeSupport(target, headers = {}, { timeoutMs = 4000 } = {}) {
+async function doProbeRangeSupport(target, headers = {}, { timeoutMs = 4000, allowPrivate = false } = {}) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(target, {
+    const { res } = await fetchChecked(target, {
       headers: Object.assign({}, headers, { Range: 'bytes=0-0' }),
-      redirect: 'follow',
       signal: ctl.signal,
-    });
+    }, { allowPrivate });
     try { await res.body?.cancel(); } catch { /* we only wanted the status line */ }
     return { ok: res.status === 206, definitive: true };
   } catch {
@@ -179,6 +293,10 @@ class MediaProxy {
     // (known download folders). A function is called lazily so construction order
     // does not matter; anything outside the roots is 403.
     this.localRootsOption = options.localRoots || [];
+    // Test escape hatch: fixture servers live on 127.0.0.1, so the loopback/private
+    // upstream guard can be disabled. Never set this in production — the renderer
+    // talks to the proxy with mostly-untrusted provider URLs.
+    this.allowPrivateUpstreams = options.allowPrivateUpstreams === true;
   }
 
   _localRoots() {
@@ -279,7 +397,14 @@ class MediaProxy {
     });
   }
 
+  /**
+   * Kill every ffmpeg child still running for /transcode and wait for nothing.
+   * Called on app shutdown so no sidecar process outlives the app.
+   */
   stop() {
+    for (const target of [...this.transcodeChildren.keys()]) {
+      this.retireAbandonedTranscodes(target); // SIGKILLs each child and releases its slot
+    }
     if (this.server) {
       this.server.close();
       this.server = null;
@@ -344,6 +469,11 @@ class MediaProxy {
     }
     // A local ffmpeg input is the RESOLVED path, never the raw query value.
     const input = localMedia ? localMedia.resolved : target;
+    // SSRF guard — the URL comes from provider plugins, not from the user.
+    if (!localMedia && !this.allowPrivateUpstreams && isPrivateTargetUrl(input)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('refused: private or loopback upstream');
+    }
     if (!this.transcode) {
       res.writeHead(503, { 'Content-Type': 'text/plain' });
       return res.end('transcode unavailable');
@@ -363,11 +493,35 @@ class MediaProxy {
     const audioRaw = Number(url.searchParams.get('a') || '0');
     const audioIndex = Number.isInteger(audioRaw) && audioRaw >= 0 && audioRaw <= 15 ? audioRaw : 0;
     const reEncodeVideo = url.searchParams.get('venc') === '1';
+    // Pre-flight the redirect chain so ffmpeg is not steered into a private
+    // network (it fetches independently of this process). Redirect-hop
+    // violations refuse the transcode; plain network failures do not —
+    // ffmpeg's own error path reports those better than a pre-flight can.
+    // Skipped under the test escape hatch (allowPrivateUpstreams): fixtures
+    // live on loopback and no-network environments must not pay for probes.
+    if (!localMedia && !this.allowPrivateUpstreams) {
+      const preCtl = new AbortController();
+      const preTimer = setTimeout(() => preCtl.abort(new Error('pre-flight timed out')), this.headerTimeoutMs);
+      try {
+        // Range keeps the probe cheap; ffmpeg still opens its own connection.
+        const preHeaders = Object.assign({ Range: 'bytes=0-0' }, headers);
+        const { res: preRes } = await fetchChecked(input, { headers: preHeaders, signal: preCtl.signal }, { allowPrivate: this.allowPrivateUpstreams });
+        try { await preRes.body?.cancel(); } catch { /* release the socket */ }
+      } catch (err) {
+        if (err && (err.code === 'PRIVATE_REDIRECT' || err.code === 'TOO_MANY_REDIRECTS' || err.code === 'BAD_REDIRECT')) {
+          res.writeHead(403, { 'Content-Type': 'text/plain' });
+          return res.end(`refused: ${err.message}`);
+        }
+        // Unreachable/flaky origin — proceed; ffmpeg will fail and sendFail() reports it.
+      } finally {
+        clearTimeout(preTimer);
+      }
+    }
     // Seek restarts: decide between fast input seeking and always-correct output seeking.
     // Local files always keep input seeking — the file protocol seeks natively.
     let outputSeek = false;
     if (offset > 0 && !localMedia) {
-      outputSeek = !(await rangeSupportCached(input, headers));
+      outputSeek = !(await rangeSupportCached(input, headers, { allowPrivate: this.allowPrivateUpstreams }));
     }
     const args = buildFfmpegArgs({ url: input, headers, ss: offset, audioIndex, reEncodeVideo, outputSeek });
     const spawnImpl = this.transcode.spawnImpl || spawn;
@@ -400,6 +554,7 @@ class MediaProxy {
     };
     child.stderr && child.stderr.on('data', (d) => {
       stderrTail = (stderrTail + d).slice(-4000);
+      noteBanner(stderrTail);
       if (!durationReported && this.onDuration) {
         // Parse the ACCUMULATED tail — the banner line can be split across chunks.
         const durationSec = parseFfmpegDuration(stderrTail);
@@ -410,11 +565,16 @@ class MediaProxy {
       }
     });
     // The client going away (closing the player, seeking via restart) kills ffmpeg.
-    res.on('close', () => { try { child.kill('SIGKILL'); } catch { /* already gone */ } });
+    let clientGone = false;
+    res.on('close', () => { clientGone = true; try { child.kill('SIGKILL'); } catch { /* already gone */ } });
 
     let responded = false;
+    // ffmpeg exited for any reason — the flush timer must not speak afterwards,
+    // or a dead transcode could still get its empty 200 committed.
+    let ffmpegSettled = false;
+    let bannerSeen = false;
     const writeOkHead = () => {
-      if (responded) return;
+      if (responded || ffmpegSettled) return; // dead ffmpeg must never get its empty 200
       responded = true;
       res.writeHead(200, {
         'Content-Type': 'video/mp4',
@@ -435,26 +595,41 @@ class MediaProxy {
     // Flush 200 headers quickly — an output-seek restart can legitimately sit before its
     // first frame for minutes (decode-and-discard from byte 0), and Chromium's media stack
     // kills headerless responses, which surfaced as "player loads forever then errors" on
-    // 1080p. The 1 s grace preserves the 502 diagnostic for instant argument/parse failures.
-    const flushTimer = setTimeout(writeOkHead, 1000);
+    // 1080p. Two guards keep that optimization from committing an empty 200 over a dead
+    // input: (1) the moment ffmpeg prints its input banner (proof the input opened), the
+    // 200 is sent immediately instead of waiting for the 1 s tick; (2) the 1 s tick itself
+    // refuses to write once ffmpeg has exited. A remote input that 403s or times out before
+    // its banner now gets a 502 with the stderr tail instead of an empty 200.
+    const flushTimer = setTimeout(() => { if (!ffmpegSettled) writeOkHead(); }, 1000);
     const clearFlush = () => clearTimeout(flushTimer);
+    const noteBanner = (tail) => {
+      if (bannerSeen) return;
+      if (/Input #\d|Duration:/.test(tail)) {
+        bannerSeen = true;
+        clearFlush();
+        writeOkHead();
+      }
+    };
+    const handleSettled = () => { clearFlush(); ffmpegSettled = true; };
 
     try {
       child.stdout.on('data', (chunk) => {
+        if (clientGone || ffmpegSettled) return;
         firstByte = true;
         clearFlush();
         writeOkHead();
         if (!res.write(chunk)) {
           // bounded backpressure: pause ffmpeg until the client drains
           child.stdout.pause();
-          res.once('drain', () => { try { child.stdout.resume(); } catch { /* gone */ } });
+          waitForDrain(res).then(() => { try { child.stdout.resume(); } catch { /* gone */ } });
         }
       });
-      child.stdout.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
-      child.on('error', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
-      child.on('close', () => { clearFlush(); if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
+      child.stdout.on('error', () => { handleSettled(); if (clientGone) return; if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
+      child.on('error', () => { handleSettled(); if (clientGone) return; if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
+      child.on('close', () => { handleSettled(); if (clientGone) return; if (!responded) sendFail(); else if (!res.writableEnded) res.end(); reportFail(); });
     } catch {
       clearFlush();
+      ffmpegSettled = true;
       sendFail();
     }
   }
@@ -541,7 +716,14 @@ class MediaProxy {
     // Abort the upstream when the *headers* have not arrived in time — and
     // never during a healthy (possibly hours-long) body stream. The timer is
     // cleared as soon as fetch resolves; the signal also fires when the client
-    // disconnects, so a closed player stops the upstream load.
+    // disconnects, so a closed player stops the upstream load. Redirect hops
+    // are validated one by one — the bridge-provider URLs this endpoint serves
+    // are untrusted, and a redirect into a private network would leak the
+    // request (and its signed headers) to services on this machine.
+    if (!this.allowPrivateUpstreams && isPrivateTargetUrl(target)) {
+      res.writeHead(403, { 'Content-Type': 'text/plain' });
+      return res.end('refused: private or loopback upstream');
+    }
     const controller = new AbortController();
     const headerTimer = setTimeout(
       () => controller.abort(new Error(`Upstream headers timed out after ${this.headerTimeoutMs}ms`)),
@@ -549,13 +731,22 @@ class MediaProxy {
     );
     res.on('close', () => controller.abort(new Error('Client disconnected')));
     let upstream;
+    let upstreamUrl = target;
     try {
-      upstream = await fetch(target, { headers, redirect: 'follow', signal: controller.signal });
+      const checked = await fetchChecked(target, { headers, signal: controller.signal }, { allowPrivate: this.allowPrivateUpstreams });
+      upstream = checked.res;
+      upstreamUrl = checked.url; // final URL after any redirects — used for playlist resolution
+    } catch (err) {
+      if (err && (err.code === 'PRIVATE_REDIRECT' || err.code === 'TOO_MANY_REDIRECTS' || err.code === 'BAD_REDIRECT')) {
+        res.writeHead(403, { 'Content-Type': 'text/plain' });
+        return res.end(`refused: ${err.message}`);
+      }
+      throw err;
     } finally {
       clearTimeout(headerTimer);
     }
 
-    const playlistish = isPlaylistContent(upstream.headers.get('content-type'), target);
+    const playlistish = isPlaylistContent(upstream.headers.get('content-type'), upstreamUrl);
     if (playlistish && upstream.ok) {
       // Bounded body read with its own abort timer — upstream already answered with
       // headers, but a body that never arrives must not hang the player request forever,
@@ -584,7 +775,7 @@ class MediaProxy {
       } finally {
         clearTimeout(bodyTimer);
       }
-      const rewritten = rewritePlaylist(text, target, headersB64, this.token);
+      const rewritten = rewritePlaylist(text, upstreamUrl, headersB64, this.token);
       res.writeHead(200, filterResponseHeaders(upstream, { playlist: true }));
       return res.end(rewritten);
     }
@@ -609,8 +800,11 @@ class MediaProxy {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
+        if (res.destroyed || res.writableEnded) break; // client went away — stop the upstream read
         if (!res.write(Buffer.from(value))) {
-          await new Promise((resolve) => res.once('drain', resolve));
+          // Resolves on drain OR on client close — a dead peer must not hang the loop.
+          await waitForDrain(res);
+          if (res.destroyed || res.writableEnded) break;
         }
       }
     } finally {
@@ -645,4 +839,13 @@ function rewritePlaylist(text, baseUrl, headersB64, token) {
   return out.join('\n');
 }
 
-module.exports = { MediaProxy, rewritePlaylist, proxify, safeTokenEqual, HEADER_TIMEOUT_MS };
+module.exports = {
+  MediaProxy,
+  rewritePlaylist,
+  proxify,
+  safeTokenEqual,
+  HEADER_TIMEOUT_MS,
+  isPrivateHostname,
+  isPrivateTargetUrl,
+  _internal: { fetchChecked, waitForDrain },
+};

@@ -147,3 +147,53 @@ test('tmdb resolves the repository key and passes it to the API', async (t) => {
   assert.ok(apiCall, 'a TMDB API call must be made');
   assert.ok(apiCall.includes(`api_key=${GH_KEY}`), 'the repository key must be used');
 });
+
+/* ── 401 fallback chain (session-rejected keys) ────────────────────────────── */
+
+const SHARED_KEY = 'c'.repeat(32); // the repository key TMDB rejects in these tests
+
+test('HTTP 401 on the shared key is retried once with the manual key, then never used again', async (t) => {
+  const calls = [];
+  stubFetch(t, (url) => {
+    calls.push(String(url));
+    if (String(url).includes('raw.githubusercontent.com')) return okResponse(SHARED_KEY);
+    if (String(url).includes('api_key=' + SHARED_KEY)) return { ok: false, status: 401, text: async () => '{"status_message":"Invalid API key"}' };
+    if (String(url).includes('api_key=' + MANUAL_KEY)) {
+      return { ok: true, status: 200, text: async () => JSON.stringify({ results: [{ id: 1, media_type: 'movie', title: 'Fallback Hit' }], page: 1, total_pages: 1, total_results: 1 }) };
+    }
+    throw new Error('Unexpected fetch: ' + url);
+  });
+  const { tmdbKey, tmdb } = freshModules();
+  tmdbKey.invalidateCache();
+
+  const out = await tmdb.discover(fakeState(MANUAL_KEY), { mediaType: 'movie', section: 'popular', page: 1 });
+  assert.equal(out.items.length, 1);
+  assert.equal(out.items[0].name, 'Fallback Hit');
+  assert.equal(calls.filter((u) => u.includes('api_key=' + SHARED_KEY)).length, 1, 'shared key tried exactly once');
+  assert.equal(calls.filter((u) => u.includes('api_key=' + MANUAL_KEY)).length, 1, 'manual key retried exactly once');
+
+  // once rejected, the shared key is skipped entirely for the rest of the session
+  calls.length = 0;
+  const again = await tmdb.discover(fakeState(MANUAL_KEY), { mediaType: 'movie', section: 'popular', page: 2 });
+  assert.equal(calls.filter((u) => u.includes('api_key=' + SHARED_KEY)).length, 0, 'rejected key never used again');
+  assert.ok(calls.some((u) => u.includes('api_key=' + MANUAL_KEY)), 'manual key used directly');
+});
+
+test('when both keys are rejected, TMDB_BAD_KEY is thrown and the shared key is not served again', async (t) => {
+  const calls = [];
+  stubFetch(t, (url) => {
+    calls.push(String(url));
+    if (String(url).includes('raw.githubusercontent.com')) return okResponse(SHARED_KEY);
+    return { ok: false, status: 401, text: async () => '{"status_message":"Invalid API key"}' };
+  });
+  const { tmdbKey, tmdb } = freshModules();
+  tmdbKey.invalidateCache();
+
+  await assert.rejects(
+    () => tmdb.discover(fakeState(MANUAL_KEY), { mediaType: 'movie', section: 'popular', page: 3 }),
+    (err) => err && err.code === 'TMDB_BAD_KEY',
+  );
+  // the shared key is marked rejected — a later resolveKey must not return it
+  const key = await tmdbKey.resolveKey(fakeState(''));
+  assert.equal(key, null, 'rejected shared key is skipped; no manual key configured → null');
+});

@@ -2576,6 +2576,7 @@ const player = {
   current: null,
   title: '',
   progressKey: null,
+  skipMetadataHandler: null, // armed loadedmetadata listener for skip segments — removed on close/switch
   transcode: null,          // { offsetSec, durationSec } while the ffmpeg sidecar generates the stream
   audioTracks: [],          // audio streams from the last probe (for the dual-audio picker)
   audioIndex: 0,            // chosen audio stream (0-based, -map 0:a:N)
@@ -2924,24 +2925,39 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
     session = { title: title || '', sources, tried: new Set(), pickedSource: null };
     rememberDetailSession(session);
   }
-  const noteFailureAndSwitch = async (failedProvider) => {
+  const noteFailureAndSwitch = async (failedProvider, reason) => {
     try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
+    if (session) {
+      session.failures = session.failures || [];
+      session.failures.push({ provider: failedProvider, error: String((reason && reason.message) || reason || 'no playable streams') });
+    }
     if (!session) return false;
     return fallbackToNextSource(failedProvider, detailUrl);
+  };
+  // Terminal failure UI: name every provider that was tried (with its error) and offer an in-place Retry.
+  const showExhausted = (lastReason) => {
+    const failures = (session && Array.isArray(session.failures) && session.failures.length)
+      ? session.failures
+      : [{ provider, error: String((lastReason && lastReason.message) || lastReason || 'no playable streams') }];
+    const detail = failures.map((f) => `${f.provider}${f.error ? ` — ${f.error}` : ''}`).join('; ');
+    toastWithAction(`No playable streams found. Tried: ${detail}`, 'Retry', () => {
+      if (session) { session.tried = new Set(); session.failures = []; session.pickedSource = null; }
+      return startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList });
+    }, 15000, 'Retry started');
   };
   try {
     const res = await api.bridge.loadLinks(provider, data, episode && episode.episode != null ? String(episode.episode) : null);
     const links = (res && res.links) || [];
     const subtitles = (res && res.subtitles) || [];
     if (!links.length) {
-      if (await noteFailureAndSwitch(provider)) return;
-      toast('No playable streams found on any source.', 'error');
+      if (await noteFailureAndSwitch(provider, 'no playable streams')) return;
+      showExhausted('no playable streams');
       return;
     }
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources: session ? session.sources : null });
   } catch (err) {
-    if (await noteFailureAndSwitch(provider)) return;
-    toast(`Stream resolution failed: ${err.message || err}`, 'error');
+    if (await noteFailureAndSwitch(provider, err)) return;
+    showExhausted(err);
   } finally {
     dismissResolving();
     if (button) button.disabled = false;
@@ -3072,6 +3088,7 @@ async function openLocalMedia(url, { title, subtitle } = {}) {
   player.skipSegments = [];
   player.skippedSkipSegments = new Set();
   player.activeSkipSegment = null;
+  clearSkipListener();
   player.failureHandled = true; // never source-hop a local file
   player.links = [];
   player.subtitles = [];
@@ -3116,6 +3133,7 @@ function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry
   player.skipSegments = [];
   player.skippedSkipSegments = new Set();
   player.activeSkipSegment = null;
+  clearSkipListener(); // a pending metadata listener from the previous title must not fire into this session
   player.failureHandled = false; // one fallback decision per player session
   $('#pc-skip').hidden = true;
   player.links = links;
@@ -3291,32 +3309,51 @@ function skipTypeLabel(type) {
   return 'segment';
 }
 
+/** Detach the pending skip-segments metadata listener, if any. */
+function clearSkipListener() {
+  if (player.skipMetadataHandler) {
+    try { video.removeEventListener('loadedmetadata', player.skipMetadataHandler); } catch { /* element may be gone */ }
+    player.skipMetadataHandler = null;
+  }
+}
+
 function loadSkipSegments() {
   const settings = state.settings || {};
-  if (!settings.skipIntroOutro || !player.episode) return;
-  const season = player.episode.season ?? 1;
-  const number = player.episode.episode ?? 1;
+  if (!settings.skipIntroOutro) return;
+  const key = player.progressKey; // captured BEFORE any await — stale responses must not land
+  if (!key) return;
+  const season = player.episode?.season ?? 1;
+  const number = player.episode?.episode ?? 1;
+  const entry = player.entry || {};
+  const mediaType = player.episode ? 'tv' : (/movie/i.test(String(entry.type || '')) ? 'movie' : undefined);
+  const year = Number(entry.year) || undefined;
+  const isCurrent = () => player.progressKey === key && !$('#player-overlay').hidden;
   const fetchSegments = async () => {
     try {
       const durationSec = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : undefined;
-      const segments = await api.skip.segments({ title: player.title, season, episode: number, durationSec });
-      // Guard against a stale response landing after the user closed the player or moved to another title.
-      if (!$('#player-overlay').hidden && player.progressKey) {
-        player.skipSegments = Array.isArray(segments) ? segments : [];
-      }
+      const segments = await api.skip.segments({ title: player.title, season, episode: number, durationSec, year, mediaType });
+      if (isCurrent()) player.skipSegments = Array.isArray(segments) ? segments : [];
     } catch {
-      player.skipSegments = [];
+      if (isCurrent()) player.skipSegments = [];
     }
   };
-  if (Number.isFinite(video.duration) && video.duration > 0) fetchSegments();
-  else video.addEventListener('loadedmetadata', fetchSegments, { once: true });
+  if (Number.isFinite(video.duration) && video.duration > 0) {
+    fetchSegments();
+    return;
+  }
+  clearSkipListener(); // one listener per playback session — never stack across switches
+  player.skipMetadataHandler = () => {
+    player.skipMetadataHandler = null;
+    fetchSegments();
+  };
+  video.addEventListener('loadedmetadata', player.skipMetadataHandler, { once: true });
 }
 
 function updateSkipUi() {
   const btn = $('#pc-skip');
   const segments = player.skipSegments;
   if (!segments.length) { btn.hidden = true; player.activeSkipSegment = null; return; }
-  const t = video.currentTime;
+  const t = absoluteCurrentSec();
   let seg = null;
   for (const s of segments) {
     if (t >= s.start && t < s.end) { seg = s; break; }
@@ -3326,7 +3363,7 @@ function updateSkipUi() {
   const label = skipTypeLabel(seg.type);
   if (state.settings?.skipAuto) {
     player.skippedSkipSegments.add(seg.start);
-    video.currentTime = seg.end;
+    seekToAbsolute(seg.end);
     btn.hidden = true;
     toast(`Skipped ${label}`, 'info', 1800);
     return;
@@ -4154,6 +4191,7 @@ async function teardownPlayerMedia() {
   player.seekRecoveryUsed = false;
   player.transcodeAvailable = false;
   silenceWatchStop();
+  clearSkipListener();
   $('#pc-skip').hidden = true;
   player.skipSegments = [];
   player.activeSkipSegment = null;
@@ -4550,7 +4588,7 @@ $('#pc-skip').addEventListener('click', () => {
   const seg = player.activeSkipSegment;
   if (!seg) return;
   player.skippedSkipSegments.add(seg.start);
-  video.currentTime = seg.end;
+  seekToAbsolute(seg.end);
   $('#pc-skip').hidden = true;
 });
 
@@ -5422,6 +5460,7 @@ async function openLocalTranscoded(job, target, probe) {
   player.skipSegments = [];
   player.skippedSkipSegments = new Set();
   player.activeSkipSegment = null;
+  clearSkipListener();
   player.failureHandled = true; // never source-hop a local file
   player.links = [];
   player.subtitles = [];
@@ -6223,9 +6262,9 @@ async function renderSettings() {
   };
   const secretSet = settings.secretSet || {};
   tracking.appendChild(settingRow('TMDB API key', 'Release installers bundle a key at build time (GitHub Actions secret, never committed) — paste your own themoviedb.org key here only as a fallback', keyInput(secretSet, 'tmdbApiKey', 'Leave empty to use the built-in key…', (v) => patchSettings({ tmdbApiKey: v }))));
-  tracking.appendChild(settingRow('Skip intro & outro', 'Crowdsourced IntroDB segments (needs TMDB key); AniSkip for anime when a client ID is set', toggle(!!settings.skipIntroOutro, (v) => patchSettings({ skipIntroOutro: v }))));
+  tracking.appendChild(settingRow('Skip intro & outro', 'Crowdsourced IntroDB segments (needs TMDB key); AniSkip v2 for anime — works without any ID', toggle(!!settings.skipIntroOutro, (v) => patchSettings({ skipIntroOutro: v }))));
   tracking.appendChild(settingRow('Auto-skip segments', 'Seek automatically instead of showing a Skip button', toggle(!!settings.skipAuto, (v) => patchSettings({ skipAuto: v }))));
-  tracking.appendChild(settingRow('AnimeSkip client ID', 'Optional — enables AniSkip anime timing data (anime-skip.com)', keyInput(secretSet, 'animeSkipClientId', 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
+  tracking.appendChild(settingRow('AnimeSkip client ID (anime-skip.com)', 'Optional — only for the legacy anime-skip.com service. The built-in AniSkip v2 (api.aniskip.com) needs no ID.', keyInput(secretSet, 'animeSkipClientId', 'Client ID…', (v) => patchSettings({ animeSkipClientId: v }))));
   tracking.appendChild(settingRow('Trakt client ID', 'Register a free app at trakt.tv/oauth/applications and enable device code', keyInput(secretSet, 'traktClientId', 'Client ID…', (v) => patchSettings({ traktClientId: v }))));
   tracking.appendChild(settingRow('Trakt client secret', 'Stored on this device only; used solely for the sign-in flow', keyInput(secretSet, 'traktClientSecret', 'Client secret…', (v) => patchSettings({ traktClientSecret: v }), 'password')));
   tracking.appendChild(settingRow('OpenSubtitles API key', 'Free key from opensubtitles.com (Consumers API) — lets you search & download subtitles right inside the player (Sources & subtitles panel). Stored on this device only', keyInput(secretSet, 'openSubtitlesApiKey', 'API key…', (v) => patchSettings({ openSubtitlesApiKey: v }), 'password')));

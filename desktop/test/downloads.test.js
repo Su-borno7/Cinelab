@@ -1119,3 +1119,35 @@ test('cancel followed immediately by retry does not run the same job twice concu
     restore();
   }
 });
+
+test('flush() SIGKILLs an in-flight ffmpeg remux; the job persists as interrupted for a clean resume', async () => {
+  const dir = tmp();
+  const stateFile = path.join(dir, 'downloads.json');
+  let child = null;
+  const dm = new DownloadManager({
+    getDownloadDir: () => path.join(dir, 'd'),
+    stateFile,
+    getFfmpegPath: () => '/fake/ffmpeg',
+    spawnImpl: () => {
+      child = new EventEmitter();
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = (signal) => {
+        child.__killed = signal;
+        process.nextTick(() => child.emit('close', -1, signal));
+        return true;
+      };
+      return child;
+    },
+  });
+  const job = dm.enqueue({ name: 'Shutdown Remux', url: 'https://cdn.example.com/live.m3u8', ffmpeg: true });
+  await waitFor(() => child !== null);
+  dm.flush(); // the app is quitting — no encoder may outlive it
+  assert.equal(child.__killed, 'SIGKILL', 'flush() SIGKILLed the ffmpeg child');
+  await waitFor(() => job.status === 'interrupted');
+  assert.equal(job.powerInterrupted, false, 'sleep-shutdown marker consumed by the failure path');
+  const persisted = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const entry = persisted.find((j) => j.id === job.id);
+  assert.ok(entry, 'the remux job was persisted');
+  assert.equal(entry.status, 'interrupted', 'persisted as interrupted so resumeInterrupted() picks it up on next launch');
+});

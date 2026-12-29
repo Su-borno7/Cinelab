@@ -16,8 +16,10 @@
  *
  * Every failure path resolves to an empty list: a missing segment is a
  * missing convenience, never a reason to disturb playback. Both caches are
- * LRU-capped with a 1-hour TTL and empty results are cached too, so an
- * all-day binge does not hammer the APIs.
+ * LRU-capped with a 1-hour TTL and genuine "no data" results are cached too,
+ * so an all-day binge does not hammer the APIs — but transient failures
+ * (IntroDB 429, AniList/network errors) are NEVER cached, so the next visit
+ * retries instead of serving a poisoned empty answer.
  */
 const { fetchJson, postJson } = require('./http');
 const { LruCache } = require('./cache');
@@ -26,6 +28,7 @@ const tmdb = require('./tmdb');
 const INTRODB_URL = 'https://api.introdb.app/segments';
 const ANILIST_URL = 'https://graphql.anilist.co';
 const ANISKIP_URL = 'https://api.anime-skip.com/graphql';
+const ANISKIP_V2_URL = 'https://api.aniskip.com/v2/skip-times';
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const ANILIST_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -90,6 +93,7 @@ async function introDbSegments({ imdbId, season, episode, durationSec }) {
   url.searchParams.set('episode', String(episodeN));
 
   let segments = [];
+  let cacheable = true; // 429 means "asked again later" — never poison the cache with it
   try {
     const data = await fetchJson(url.toString(), { headers: { Accept: 'application/json' } });
     if (data && typeof data === 'object') {
@@ -106,38 +110,55 @@ async function introDbSegments({ imdbId, season, episode, durationSec }) {
     if (err.status === 429) {
       const retry = parseRetryAfterSeconds(err.headers?.get?.('retry-after'));
       introDbRateLimitedUntil = Date.now() + retry * 1000;
+      cacheable = false;
     }
     // 404 / network / malformed — treat as "no data", never throw.
     segments = [];
   }
+  if (!cacheable) return segments;
   return cache.set(key, segments, CACHE_TTL_MS);
 }
 
-/** Resolve an AniList media id for a title. null on any failure. */
-async function anilistIdForTitle(title) {
+/**
+ * Resolve the AniList media entry for a title: { id, idMal } or null.
+ * idMal feeds the keyless AniSkip v2 endpoint; id feeds the legacy client-id
+ * GraphQL path. A query that succeeds with no match is cached as null (a
+ * legitimate negative); a query that FAILS is returned uncached (transient).
+ */
+async function anilistMediaForTitle(title) {
   const q = String(title || '').trim();
   if (!q) return null;
   const key = `anilist:${q.toLowerCase()}`;
   const cached = anilistCache.get(key);
   if (cached !== undefined) return cached;
 
-  let id = null;
+  let media = null;
   try {
     const { data } = await postJson(ANILIST_URL, {
       query: `query ($search: String) {
         Page(perPage: 1) {
           media(search: $search, type: ANIME, sort: SEARCH_MATCH, isAdult: false) {
             id
+            idMal
           }
         }
       }`,
       variables: { search: q },
     });
-    id = data?.data?.Page?.media?.[0]?.id ?? null;
+    const m = data?.data?.Page?.media?.[0];
+    const id = Number(m?.id);
+    const idMal = Number(m?.idMal);
+    media = Number.isFinite(id) && id > 0 ? { id, idMal: Number.isFinite(idMal) && idMal > 0 ? idMal : null } : null;
   } catch {
-    id = null;
+    return null; // transient failure — not cached, so the next visit retries
   }
-  return anilistCache.set(key, id, ANILIST_TTL_MS);
+  return anilistCache.set(key, media, ANILIST_TTL_MS);
+}
+
+/** Resolve an AniList media id for a title. null on any failure. */
+async function anilistIdForTitle(title) {
+  const media = await anilistMediaForTitle(title);
+  return media ? media.id : null;
 }
 
 const ANISKIP_SKIPPABLE = new Set([
@@ -167,6 +188,7 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
   const gql = (query) => postJson(ANISKIP_URL, { query }, { headers });
 
   let segments = [];
+  const noData = (message) => { const err = new Error(message); err.noData = true; return err; };
   // Interpolated into GraphQL source: strip everything but a conservative id charset.
   const safeAnilistId = String(anilistId).replace(/[^0-9A-Za-z_-]/g, '');
   if (!safeAnilistId) return [];
@@ -174,23 +196,23 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
     // STEP 1 — internal show id from the external (ANILIST) id
     const showRes = await gql(`query { findShowsByExternalId(service: ANILIST, serviceId: "${safeAnilistId}") { id } }`);
     const shows = showRes?.data?.data?.findShowsByExternalId;
-    if (!Array.isArray(shows) || !shows.length) throw new Error('no show');
+    if (!Array.isArray(shows) || !shows.length) throw noData('no show');
     const showId = String(shows[0].id).replace(/[^0-9A-Za-z_-]/g, '');
-    if (!showId) throw new Error('unusable show id');
+    if (!showId) throw noData('unusable show id');
 
     // STEP 2 — episode id from show id
     const epRes = await gql(`query { findEpisodesByShowId(showId: "${showId}") { id number } }`);
     const episodes = epRes?.data?.data?.findEpisodesByShowId;
-    if (!Array.isArray(episodes) || !episodes.length) throw new Error('no episodes');
+    if (!Array.isArray(episodes) || !episodes.length) throw noData('no episodes');
     const target = episodes.find((ep) => String(ep.number) === String(episodeN));
-    if (!target) throw new Error('episode not found');
+    if (!target) throw noData('episode not found');
 
     // STEP 3 — timestamps for the episode
     const episodeId = String(target.id).replace(/[^0-9A-Za-z_-]/g, '');
-    if (!episodeId) throw new Error('unusable episode id');
+    if (!episodeId) throw noData('unusable episode id');
     const tsRes = await gql(`query { findTimestampsByEpisodeId(episodeId: "${episodeId}") { at type { name } } }`);
     const timestamps = tsRes?.data?.data?.findTimestampsByEpisodeId;
-    if (!Array.isArray(timestamps) || !timestamps.length) throw new Error('no timestamps');
+    if (!Array.isArray(timestamps) || !timestamps.length) throw noData('no timestamps');
 
     timestamps.sort((a, b) => Number(a.at) - Number(b.at));
     const raw = [];
@@ -208,8 +230,44 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
       raw.push({ start, end, type });
     }
     segments = sanitizeSegments(raw, durationSec);
-  } catch {
+  } catch (err) {
     segments = [];
+    if (!err || err.noData !== true) return []; // transient failure — do not poison the cache
+  }
+  return cache.set(key, segments, CACHE_TTL_MS);
+}
+
+/**
+ * AniSkip v2 (keyless) — skip-times for a MyAnimeList id + episode.
+ * Returns [] on any failure; "no results" is cached, transient errors are not.
+ */
+async function aniSkipV2Segments({ malId, episode, durationSec }) {
+  const mal = Number(malId);
+  if (!Number.isFinite(mal) || mal <= 0) return [];
+  const episodeN = Number.isFinite(+episode) && +episode > 0 ? Math.floor(+episode) : 1;
+  const key = `aniskipv2:${mal}:${episodeN}`;
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  let segments = [];
+  try {
+    const url = new URL(`${ANISKIP_V2_URL}/${mal}/${episodeN}`);
+    for (const t of ['op', 'ed', 'recap']) url.searchParams.append('types[]', t);
+    const data = await fetchJson(url.toString(), { headers: { Accept: 'application/json' } });
+    const results = data && Array.isArray(data.results) ? data.results : [];
+    const raw = [];
+    for (const r of results) {
+      const typeName = String(r?.skipType || '').toLowerCase();
+      const type = typeName === 'op' ? TYPE.INTRO : typeName === 'ed' ? TYPE.OUTRO : typeName === 'recap' ? TYPE.RECAP : null;
+      if (!type) continue;
+      const start = Number(r?.interval?.startTime);
+      const end = Number(r?.interval?.endTime);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+      raw.push({ start, end, type });
+    }
+    segments = sanitizeSegments(raw, durationSec);
+  } catch {
+    return []; // transient (network / 429 / 5xx) — retry next time, never cache
   }
   return cache.set(key, segments, CACHE_TTL_MS);
 }
@@ -219,19 +277,23 @@ async function aniSkipSegments({ anilistId, episode, durationSec, clientId }) {
  * skip integration in Settings. AniSkip (title-specific) replaces IntroDB
  * (crowd average) when it has data.
  */
-async function segmentsForEpisode(state, { title, season, episode, durationSec } = {}) {
+async function segmentsForEpisode(state, { title, season, episode, durationSec, year, mediaType } = {}) {
   const settings = state?.getSettings() || {};
   if (!settings.skipIntroOutro) return [];
 
   const seasonN = Number.isFinite(+season) && +season > 0 ? Math.floor(+season) : 1;
   const episodeN = Number.isFinite(+episode) && +episode > 0 ? Math.floor(+episode) : 1;
   const duration = Number.isFinite(+durationSec) && +durationSec > 0 ? +durationSec : undefined;
+  const yearN = Number.isFinite(Number(String(year || '').slice(0, 4))) && Number(String(year || '').slice(0, 4)) > 0
+    ? String(year).slice(0, 4)
+    : undefined;
+  const mediaTypeN = mediaType === 'movie' || mediaType === 'tv' ? mediaType : undefined;
 
   // IntroDB path — needs an IMDb id, resolved via the user's TMDB key.
   let introDb = [];
   if ((await tmdb.hasKey(state)) && title) {
     try {
-      const match = await tmdb.bestMatch(state, { title });
+      const match = await tmdb.bestMatch(state, { title, year: yearN, mediaType: mediaTypeN });
       if (match?.imdbId) {
         introDb = await introDbSegments({ imdbId: match.imdbId, season: seasonN, episode: episodeN, durationSec: duration });
       }
@@ -240,13 +302,19 @@ async function segmentsForEpisode(state, { title, season, episode, durationSec }
     }
   }
 
-  // AniSkip path — needs an AniList id (public API) and the user's client id.
+  // AniSkip paths — keyless v2 via the AniList MAL id first; the legacy
+  // client-id GraphQL API is the fallback when the user configured it.
   let anime = [];
-  const clientId = String(settings.animeSkipClientId || '').trim();
-  if (clientId && title) {
-    const anilistId = await anilistIdForTitle(title);
-    if (anilistId) {
-      anime = await aniSkipSegments({ anilistId, episode: episodeN, durationSec: duration, clientId });
+  if (title) {
+    const media = await anilistMediaForTitle(title);
+    if (media?.idMal) {
+      anime = await aniSkipV2Segments({ malId: media.idMal, episode: episodeN, durationSec: duration });
+    }
+    if (!anime.length) {
+      const clientId = String(settings.animeSkipClientId || '').trim();
+      if (clientId && media?.id) {
+        anime = await aniSkipSegments({ anilistId: media.id, episode: episodeN, durationSec: duration, clientId });
+      }
     }
   }
 
@@ -270,5 +338,5 @@ module.exports = {
   segmentsForEpisode,
   parseRetryAfterSeconds,
   // Exported for tests / diagnostics.
-  _internal: { introDbSegments, aniSkipSegments, anilistIdForTitle, mapAniSkipType, ANISKIP_SKIPPABLE },
+  _internal: { introDbSegments, aniSkipSegments, aniSkipV2Segments, anilistIdForTitle, anilistMediaForTitle, mapAniSkipType, ANISKIP_SKIPPABLE },
 };

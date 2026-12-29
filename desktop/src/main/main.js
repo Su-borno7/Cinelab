@@ -26,6 +26,7 @@ const tmdb = require('./tmdb');
 const skip = require('./skip');
 const trakt = require('./trakt');
 const { mediaRoots, isInsideRoots } = require('./localMedia');
+const { LruCache } = require('./cache');
 
 const ACCENT = '#E50914';
 
@@ -38,6 +39,7 @@ let sourceHealth = null;
 let reachability = null;
 
 let mainWindow = null;
+let pendingFirstOpenCredit = false; // set at startup; shown by ready-to-show so the dialog has a parent
 let windowCreated = false;
 let autoUpdaterManager = null;
 
@@ -147,7 +149,21 @@ function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    // First-open credit — parented to the main window so it is a proper
+    // window-modal dialog instead of a free-floating system box.
+    if (pendingFirstOpenCredit && mainWindow && !mainWindow.isDestroyed()) {
+      pendingFirstOpenCredit = false;
+      dialog.showMessageBox(mainWindow, {
+        type: 'info',
+        title: 'Cinelab',
+        message: 'Made with 💙 by Suborno',
+        buttons: ['OK'],
+        noLink: true,
+      }).catch((err) => console.log('[first-open] credit dialog failed:', err && err.message ? err.message : err));
+    }
+  });
   mainWindow.on('maximize', () => mainWindow.webContents.send('window:maximized', true));
   mainWindow.on('unmaximize', () => mainWindow.webContents.send('window:maximized', false));
   // did-finish-load fires for every navigation/reload; the renderer re-subscribes
@@ -191,8 +207,12 @@ function broadcastDownloads() {
  * platform cannot self-update — macOS CI builds are unsigned, so Squirrel.Mac
  * would refuse the update.
  */
-/** ffmpeg sidecar paths + cached availability (probed once per run). */
-const transcodeState = { paths: null, available: null, probeCache: new Map() };
+/** ffmpeg sidecar paths + cached availability (probed once per run). The probe
+ *  cache is a bounded LRU (15-minute TTL inside LruCache) — a long session of
+ *  seeking through many titles must not grow it without limit. */
+const PROBE_CACHE_MAX = 200;
+const PROBE_CACHE_TTL_MS = 15 * 60 * 1000;
+const transcodeState = { paths: null, available: null, probeCache: new LruCache(PROBE_CACHE_MAX) };
 function resolveTranscode() {
   if (!transcodeState.paths) {
     transcodeState.paths = transcodeUtil.resolveFfmpegPaths({
@@ -383,11 +403,11 @@ function registerIpc() {
     const input = localPath || target;
     const safeHeaders = headers && typeof headers === 'object' && !Array.isArray(headers) ? headers : {};
     const cached = transcodeState.probeCache.get(input);
-    if (cached && Date.now() - cached.at < 15 * 60 * 1000) return cached.result;
+    if (cached) return cached;
     const paths = resolveTranscode();
     // 8 s, not the 20 s default: the player only waits a few seconds for this anyway
     const result = await transcodeUtil.probeRemote(paths.ffprobe, { url: input, headers: localPath ? {} : safeHeaders, timeoutMs: 8000 });
-    transcodeState.probeCache.set(input, { at: Date.now(), result });
+    transcodeState.probeCache.set(input, result, PROBE_CACHE_TTL_MS);
     return result;
   });
 
@@ -890,13 +910,7 @@ app.whenReady().then(async () => {
   // never sees or writes the marker.
   if (!state.getFlag('madeWithSubornoShownV1')) {
     state.setFlag('madeWithSubornoShownV1', true);
-    dialog.showMessageBox({
-      type: 'info',
-      title: 'Cinelab',
-      message: 'Made with 💙 by Suborno',
-      buttons: ['OK'],
-      noLink: true,
-    }).catch((err) => console.log('[first-open] credit dialog failed:', err && err.message ? err.message : err));
+    pendingFirstOpenCredit = true; // shown by createWindow's ready-to-show handler, parented to mainWindow
   }
   seedVerifiedCatalogueRepo();
   autoCheckUpdates();

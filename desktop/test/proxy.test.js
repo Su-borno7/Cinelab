@@ -47,7 +47,7 @@ function startUpstream(handler, t) {
 
 test('/media rejects missing and wrong tokens, accepts the IPC-issued one', async (t) => {
   const base = await startUpstream((req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('hello'); }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -65,7 +65,7 @@ test('/media rejects missing and wrong tokens, accepts the IPC-issued one', asyn
 
 test('Host header mismatch is refused even with a valid token (DNS-rebinding guard)', async (t) => {
   const base = await startUpstream((req, res) => { res.writeHead(200); res.end('ok'); }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -79,7 +79,7 @@ test('Host header mismatch is refused even with a valid token (DNS-rebinding gua
 
 test('cross-origin web pages are refused; file:// and null origins pass', async (t) => {
   const base = await startUpstream((req, res) => { res.writeHead(200); res.end('ok'); }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -110,7 +110,7 @@ test('upstream that never sends headers fails fast; a slow body is NOT cut off',
     setTimeout(() => res.end('chunk-3;'), 350);
   }, t);
 
-  const proxy = new MediaProxy({ headerTimeoutMs: 150 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 150 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -138,7 +138,7 @@ test('client disconnect mid-stream aborts the upstream request', async (t) => {
     res.on('close', () => clearInterval(timer));
   }, t);
 
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -174,7 +174,7 @@ test('a gzip upstream that ignores Accept-Encoding: identity is decoded with no 
     res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'content-length': gz.length });
     res.end(gz);
   }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -187,7 +187,7 @@ test('a gzip upstream that ignores Accept-Encoding: identity is decoded with no 
 
 test('a failing .m3u8 upstream is forwarded as-is, not rewritten into a “playlist”', async (t) => {
   const base = await startUpstream((req, res) => { res.writeHead(404, { 'content-type': 'text/html' }); res.end('<h1>nope</h1>'); }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -200,7 +200,7 @@ test('a failing .m3u8 upstream is forwarded as-is, not rewritten into a “playl
 test('proxy requests identity encoding from upstream', async (t) => {
   let acceptEncoding = null;
   const base = await startUpstream((req, res) => { acceptEncoding = req.headers['accept-encoding']; res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': 2 }); res.end('ok'); }, t);
-  const proxy = new MediaProxy({ headerTimeoutMs: 1000 });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, headerTimeoutMs: 1000 });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -214,7 +214,7 @@ test('/local serves a media file under the download root with Range support', as
   const file = path.join(dir, 'movie.mp4.part'); // growing-remux staging name
   const payload = Buffer.alloc(8192, 7);
   fs.writeFileSync(file, payload);
-  const proxy = new MediaProxy({ localRoots: [dir] });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, localRoots: [dir] });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -255,7 +255,7 @@ test('/local refuses bad tokens, paths outside the root, and non-media extension
   const readme = path.join(dir, 'notes.txt');
   fs.writeFileSync(readme, 'not media');
 
-  const proxy = new MediaProxy({ localRoots: [dir] });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, localRoots: [dir] });
   await proxy.start();
   t.after(() => proxy.stop());
 

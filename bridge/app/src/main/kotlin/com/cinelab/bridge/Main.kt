@@ -68,8 +68,12 @@ object Main {
         // reload() takes the WRITE lock. A single exclusive lock used to serialise every provider
         // call, so with a full provider set most requests timed out while waiting in line.
         val pluginLock = ReentrantReadWriteLock(true)
-        // Per-session secret handed over by the desktop app; empty = no check (dev runs).
+        // Per-session secret handed over by the desktop app. Missing/empty = fail CLOSED — every request is refused.
         val sessionToken = System.getenv("CINELAB_BRIDGE_TOKEN").orEmpty()
+        if (sessionToken.isEmpty()) {
+            // Loud, not silent: the bridge is reachable but locks every request out.
+            System.err.println("I/Cinelab: WARNING — CINELAB_BRIDGE_TOKEN is not set; the bridge will refuse ALL requests.")
+        }
         // Plugin files may only be loaded from this directory (empty = unchecked, dev runs).
         val pluginsDir = System.getenv("CINELAB_PLUGINS_DIR")?.takeIf { it.isNotBlank() }?.let { File(it).canonicalFile }
         val startNanos = System.nanoTime()
@@ -118,9 +122,12 @@ object Main {
             try {
                 // Only the desktop app (which knows the token) may talk to the bridge.
                 // Without this, any web page could POST to 127.0.0.1:<port>/reload and make
-                // the JVM load arbitrary plugin files.
-                if (exchange.requestHeaders.getFirst("Origin") != null ||
-                    (sessionToken.isNotEmpty() && exchange.requestHeaders.getFirst("X-Cinelab-Token") != sessionToken)
+                // the JVM load arbitrary plugin files. Missing/empty token fails closed.
+                if (!BridgeAuth.isAuthorized(
+                        exchange.requestHeaders.getFirst("Origin"),
+                        exchange.requestHeaders.getFirst("X-Cinelab-Token"),
+                        sessionToken
+                    )
                 ) {
                     error(exchange, 403, "forbidden")
                     return

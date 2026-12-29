@@ -48,6 +48,9 @@ function bakedKey() {
 
 let cache = null; // { key, fetchedAt }
 let inflight = null;
+// Keys TMDB has rejected with HTTP 401 this session — skipped from resolution
+// so the manual key (or the other shared source) takes over instead.
+const rejectedKeys = new Set();
 
 function isUsableKey(text) {
   const key = String(text || '').trim().split(/\r?\n/)[0].trim();
@@ -93,25 +96,40 @@ async function githubKey({ forceRefresh = false } = {}) {
   return inflight;
 }
 
-/** The effective key: baked-in release key first, repository fetch, then the manual setting. */
+/**
+ * The effective key: baked-in release key first, repository fetch, then the
+ * manual setting. A key TMDB already rejected during this session is skipped
+ * so a bad shared key never locks the user out of Explore.
+ */
 async function resolveKey(state) {
-  const baked = bakedKey();
+  const usable = (k) => (k && !rejectedKeys.has(k) ? k : null);
+  const baked = usable(bakedKey());
   if (baked) return baked;
-  const github = await githubKey();
+  const github = usable(await githubKey());
   if (github) return github;
   const manual = String((state && state.getSettings && state.getSettings().tmdbApiKey) || '').trim();
-  return manual || null;
+  return usable(manual);
+}
+
+/**
+ * Mark a key as rejected by TMDB (HTTP 401). Subsequent resolveKey() calls
+ * fall through to the next key in line — normally the user's manual setting.
+ */
+function reportUnauthorized(key) {
+  const k = String(key || '').trim();
+  if (k) rejectedKeys.add(k);
 }
 
 async function hasKey(state) {
   return !!(await resolveKey(state));
 }
 
-/** Test hook — drop the in-memory caches. */
+/** Test hook — drop the in-memory caches and the rejected-key set. */
 function invalidateCache() {
   cache = null;
   inflight = null;
   baked = undefined;
+  rejectedKeys.clear();
 }
 
 module.exports = {
@@ -120,6 +138,7 @@ module.exports = {
   githubKey,
   bakedKey,
   invalidateCache,
+  reportUnauthorized,
   TMDB_KEY_URL,
   _internal: { KEY_RE, isUsableKey },
 };

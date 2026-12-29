@@ -75,7 +75,7 @@ test('a lazy function-valued localRoots lets the proxy serve a past-folder downl
   fs.writeFileSync(elsewhereFile, Buffer.alloc(128, 4));
 
   const rootsOption = () => mediaRoots({ current, history: [], filePaths: [pastFile] });
-  const proxy = new MediaProxy({ localRoots: rootsOption });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, localRoots: rootsOption });
   await proxy.start();
   t.after(() => proxy.stop());
 

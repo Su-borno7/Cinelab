@@ -86,6 +86,10 @@ jobs:
           if-no-files-found: ignore
 
       - name: Smoke test bridge (health endpoint)
+        env:
+          # Throwaway token for the CI smoke run only. The bridge fails CLOSED
+          # (every request refused) when no token is handed over — see BridgeAuth.kt.
+          CINELAB_BRIDGE_TOKEN: ci-smoke-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -e
           cd bridge/app/build/install/cinelab-bridge
@@ -105,15 +109,22 @@ jobs:
             exit 1
           fi
           echo "bridge reported port $PORT"
-          if ! curl -fsS "http://127.0.0.1:$PORT/health" | tee /tmp/bridge-health.json; then
-            echo "health request failed; smoke log follows:"
+          # Fail closed: an unauthenticated call must get exactly 403, or the gate is broken.
+          ANON_CODE=$(curl -s -o /tmp/bridge-health-anon.txt -w '%{http_code}' "http://127.0.0.1:$PORT/health")
+          if [ "$ANON_CODE" != "403" ]; then
+            echo "expected HTTP 403 for an unauthenticated /health, got $ANON_CODE — the fail-closed gate is not working"
+            cat /tmp/bridge-health-anon.txt
+            exit 1
+          fi
+          if ! curl -fsS -H "X-Cinelab-Token: $CINELAB_BRIDGE_TOKEN" "http://127.0.0.1:$PORT/health" | tee /tmp/bridge-health.json; then
+            echo "health request with token failed; smoke log follows:"
             tail -30 /tmp/bridge-smoke.log
             tail -25 /tmp/bridge-smoke.log | sed 's/%/%25/g' | cut -c1-500 | while IFS= read -r line; do printf '::error::smoke: %s\n' "$line"; done
             exit 1
           fi
           grep -q '"ok"[[:space:]]*:[[:space:]]*true' /tmp/bridge-health.json || { echo "health not ok"; cat /tmp/bridge-health.json; tail -15 /tmp/bridge-smoke.log | while IFS= read -r line; do printf '::error::smoke: %s\n' "$line"; done; exit 1; }
-          if ! curl -fsS "http://127.0.0.1:$PORT/providers" | tee /tmp/bridge-providers.json; then
-            echo "providers request failed; smoke log follows:"
+          if ! curl -fsS -H "X-Cinelab-Token: $CINELAB_BRIDGE_TOKEN" "http://127.0.0.1:$PORT/providers" | tee /tmp/bridge-providers.json; then
+            echo "providers request with token failed; smoke log follows:"
             tail -30 /tmp/bridge-smoke.log
             tail -25 /tmp/bridge-smoke.log | sed 's/%/%25/g' | cut -c1-500 | while IFS= read -r line; do printf '::error::smoke: %s\n' "$line"; done
             exit 1

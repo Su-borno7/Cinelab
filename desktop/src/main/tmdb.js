@@ -3,10 +3,11 @@
  * TMDB (themoviedb.org) client — powers the Explore screen and best-effort
  * ID resolution for skip segments and Trakt scrobbling.
  *
- * The app ships with NO baked-in API key: each user supplies their own free
- * key (Settings → Explore & tracking), mirroring how akashdh11's Cinelab
- * treats its TMDB key. Attribution to TMDB is required by their terms and is
- * shown on the Explore screen.
+ * Keys come from the Cinelab GitHub repository (see tmdbKey.js) or the baked
+ * release key; the user's own key (Settings → Explore & tracking) is the
+ * fallback and takes over automatically when the shared key is rejected with
+ * HTTP 401. Attribution to TMDB is required by their terms and is shown on
+ * the Explore screen.
  *
  * Results are cached in-memory (lists 10 minutes, ID lookups 24 hours),
  * LRU-capped, so re-opening Explore does not hammer the API.
@@ -43,21 +44,43 @@ async function hasKey(state) {
   return !!(await resolveApiKey(state));
 }
 
+function badKeyError() {
+  const friendly = new Error('TMDB rejected the API key (HTTP 401). Check it in Settings → Explore & tracking.');
+  friendly.code = 'TMDB_BAD_KEY';
+  return friendly;
+}
+
 async function tmdbFetch(state, path, params = {}) {
   const key = await resolveApiKey(state);
   if (!key) throw missingKeyError();
-  const url = new URL(BASE + path);
-  url.searchParams.set('api_key', key);
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
-  }
+  const doFetch = (k) => {
+    const url = new URL(BASE + path);
+    url.searchParams.set('api_key', k);
+    for (const [name, v] of Object.entries(params)) {
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(name, String(v));
+    }
+    return fetchJson(url.toString());
+  };
   try {
-    return await fetchJson(url.toString());
+    return await doFetch(key);
   } catch (err) {
-    if (err.status === 401) {
-      const friendly = new Error('TMDB rejected the API key (HTTP 401). Check it in Settings → Explore & tracking.');
-      friendly.code = 'TMDB_BAD_KEY';
-      throw friendly;
+    if (err && err.status === 401) {
+      // The shared (baked/repository) key may be stale — drop it and retry
+      // once with the next key in line, usually the user's manual setting.
+      tmdbKey.reportUnauthorized(key);
+      const fallback = await tmdbKey.resolveKey(state);
+      if (fallback && fallback !== key) {
+        try {
+          return await doFetch(fallback);
+        } catch (err2) {
+          if (err2 && err2.status === 401) {
+            tmdbKey.reportUnauthorized(fallback);
+            throw badKeyError();
+          }
+          throw err2;
+        }
+      }
+      throw badKeyError();
     }
     throw err;
   }
@@ -224,12 +247,22 @@ async function bestMatch(state, { title, year, mediaType } = {}) {
   const typed = mt ? results.filter((r) => (r.media_type || '') === mt) : [];
   const pool = typed.length ? typed : results;
 
-  let pick = pool[0];
-  if (year) {
-    const y = String(year).slice(0, 4);
-    const exact = pool.find((r) => (r.release_date || r.first_air_date || '').startsWith(y));
-    if (exact) pick = exact;
-  }
+  // Rank: exact title first, then a 4-digit year match, then popularity.
+  const norm = (v) => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const qNorm = norm(q);
+  const titleOf = (r) => norm(r.title || r.name);
+  const originalOf = (r) => norm(r.original_title || r.original_name);
+  const isExact = (r) => !!qNorm && (titleOf(r) === qNorm || originalOf(r) === qNorm);
+  const yearOf = (r) => String(r.release_date || r.first_air_date || '').slice(0, 4);
+  const y = year ? String(year).slice(0, 4) : '';
+  const isYear = (r) => !!y && yearOf(r) === y;
+  const popularity = (r) => Number(r.popularity) || 0;
+  const ranked = [...pool].sort((a, b) => {
+    if (isExact(a) !== isExact(b)) return isExact(a) ? -1 : 1;
+    if (isYear(a) !== isYear(b)) return isYear(a) ? -1 : 1;
+    return popularity(b) - popularity(a);
+  });
+  const pick = ranked[0];
   const item = normalizeItem(pick);
   const ids = await externalIds(state, { mediaType: item.mediaType, id: item.id });
   return { id: item.id, mediaType: item.mediaType, name: item.name, year: item.year, imdbId: ids.imdbId };

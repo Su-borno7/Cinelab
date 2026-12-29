@@ -241,8 +241,15 @@ class DownloadManager {
     if (this._saveTimer.unref) this._saveTimer.unref();
   }
 
-  /** Synchronous flush for app shutdown. */
+  /** Synchronous flush for app shutdown — also makes sure no ffmpeg remux outlives the app. */
   flush() {
+    for (const job of this.jobs.values()) {
+      if (!job.child) continue; // only remux jobs carry an ffmpeg child
+      // Mark interrupted (as with sleep) so a quit mid-remux resumes cleanly
+      // instead of surfacing as a failure, and SIGKILL the encoder.
+      job.powerInterrupted = true;
+      try { job.child.kill('SIGKILL'); } catch { /* already gone */ }
+    }
     this._save({ flush: true });
   }
 
@@ -402,7 +409,7 @@ class DownloadManager {
         next.error = null;
       } else if (next.powerInterrupted) {
         next.status = 'interrupted';
-        next.error = 'Download paused while the computer was sleeping';
+        next.error = 'Download paused (sleep or shutdown) — it will resume on its own';
         next.powerInterrupted = false;
       } else if (isTransientDownloadError(err) && (next.autoRetries || 0) < this.autoRetryDelays.length) {
         next.autoRetries = (next.autoRetries || 0) + 1;

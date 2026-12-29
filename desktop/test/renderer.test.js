@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null, skipIntroOutro = false } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -41,7 +41,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
   });
   const settings = {
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
-    hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true,
+    hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true, skipIntroOutro: !!skipIntroOutro,
     downloadDir: '/tmp/cinelab-downloads', language: 'en', reduceMotion: false,
     subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: !!checkUpdatesOnLaunch,
     secretSet: secretSet || {},
@@ -3742,4 +3742,123 @@ test('follow-up r2 issue 2: one download behind another dialog produces exactly 
   await flush();
   await flush();
   assert.equal(root.hidden, true, 'no second ready prompt after dismissing the first');
+});
+
+/* ─────────── bug-fix round: skip segments & failure feedback ─────────── */
+
+test('movie Play: skip segments load for movies and mediaType/year/title are sent to the main process', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv', skipIntroOutro: true });
+  const doc = window.document;
+  let skipArgs = null;
+  fake.api.skip.segments = async (payload) => { skipArgs = payload; return [{ start: 3600, end: 3660, type: 'intro' }]; };
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  // jsdom reports duration NaN — the app waits for loadedmetadata before fetching
+  assert.equal(skipArgs, null, 'segments not fetched before metadata is known');
+  video.dispatchEvent(new window.Event('loadedmetadata'));
+  await flush();
+  assert.ok(skipArgs, 'segments were requested');
+  assert.equal(skipArgs.title, 'Test Movie');
+  assert.equal(skipArgs.season, 1, 'movie resolves with season default');
+  assert.equal(skipArgs.mediaType, 'movie');
+  assert.equal(skipArgs.year, 2024);
+  assert.equal(doc.querySelector('#pc-skip').hidden, true, 'skip button only appears inside a segment');
+});
+
+test('skip button and #pc-skip click work on transcoded streams (absolute timeline)', async () => {
+  const { window, fake } = await boot({ ffmpeg: true, probe: { durationSec: 7200, audioCodec: 'eac3', videoCodec: 'h264' }, linkUrl: 'https://cdn.example.com/video.mkv', skipIntroOutro: true });
+  const doc = window.document;
+  fake.api.skip.segments = async () => [{ start: 3600, end: 3660, type: 'intro' }];
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+  await flush();
+  const playButtons = [...doc.querySelectorAll('#screen-detail button')].filter((b) => /play/i.test(b.textContent));
+  playButtons[0].click();
+  await flush();
+  await flush();
+  await flush();
+  const video = doc.querySelector('#player-video');
+  video.dispatchEvent(new window.Event('loadedmetadata'));
+  await flush();
+  // Seek to 1 h into the film — the ffmpeg sidecar restarts with -ss 3600
+  const seek = doc.querySelector('#seek');
+  seek.getBoundingClientRect = () => ({ left: 0, right: 800, top: 0, bottom: 22, width: 800, height: 22, x: 0, y: 0, toJSON() { return {}; } });
+  seek.setPointerCapture = () => {};
+  seek.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: 400, bubbles: true }));
+  await flush();
+  await flush();
+  await flush();
+  const calls = fake.calls.transcodeUrlCalls;
+  assert.equal(calls[calls.length - 1].ss, 3600, 'restart issued for the absolute offset');
+  // The sidecar stream now starts at 3600 — video.currentTime is LOCAL to the stream
+  video.currentTime = 5; // 3605 absolute
+  video.dispatchEvent(new window.Event('timeupdate'));
+  await flush();
+  const skipBtn = doc.querySelector('#pc-skip');
+  assert.equal(skipBtn.hidden, false, 'skip button appears at the absolute position inside the segment');
+  assert.equal(skipBtn.textContent, 'Skip intro');
+  // Clicking Skip seeks the sidecar to the segment end (3660), not to 60
+  skipBtn.click();
+  await flush();
+  await flush();
+  assert.equal(fake.calls.transcodeUrlCalls[fake.calls.transcodeUrlCalls.length - 1].ss, 3660, 'skip used the absolute end of the segment');
+});
+
+test('no playable streams on every source: toast names the tried providers and Retry re-resolves', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true, links: [] });
+  const doc = window.document;
+  const originalSearch = fake.api.bridge.search;
+  fake.api.bridge.search = async (query, provider, page) => ({
+    provider, query, page, hasNext: false,
+    items: provider === 'fakeprovider'
+      ? [{ name: 'Moonrise Kingdom', url: 'https://example.com/moonrise-a', type: 'Movie', posterUrl: null, year: 2012 }]
+      : [{ name: 'Moonrise Kingdom (2012)', url: 'https://example.com/moonrise-b', type: 'Movie', posterUrl: null, year: 2012 }],
+  });
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'moonrise';
+  doc.querySelector('#search-go').click();
+  await flush();
+  const merged = [...doc.querySelectorAll('#search-results .poster-card')].find((c) => c.querySelector('.sources-chip'));
+  assert.ok(merged, 'merged two-source card rendered');
+  merged.click();
+  await flush();
+  const playBtn = () => [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn().click();
+  await flush();
+  await flush();
+  await flush();
+  // The first provider failed with empty links → app fell back to the sibling
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'no player yet — first source empty');
+  playBtn().click(); // the sibling provider is what the detail now shows
+  await flush();
+  await flush();
+  await flush();
+  const failureToast = [...doc.querySelectorAll('#toast-root .toast')].find((t) => /No playable streams found/.test(t.textContent));
+  assert.ok(failureToast, 'failure toast shown');
+  assert.match(failureToast.textContent, /fakeprovider/, 'first provider named');
+  assert.match(failureToast.textContent, /fakeprovider2/, 'second provider named');
+  const retryBtn = [...failureToast.querySelectorAll('button')].find((b) => /Retry/.test(b.textContent));
+  assert.ok(retryBtn, 'Retry action offered');
+  // Fix the provider, press Retry — resolution re-runs and the player opens
+  const callsBefore = fake.calls.loadLinks;
+  fake.api.bridge.loadLinks = async (provider, data, episode) => {
+    fake.calls.loadLinks += 1;
+    return {
+      links: [{ source: 'TestHost', name: 'Test host', url: 'https://cdn.example.com/video.m3u8', referer: null, quality: 720, headers: {}, type: 'M3U8', isM3u8: true, isDash: false, audioTracks: [] }],
+      subtitles: [],
+    };
+  };
+  retryBtn.click();
+  await flush();
+  await flush();
+  await flush();
+  assert.ok(fake.calls.loadLinks > callsBefore, 'Retry re-resolved links');
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player opened after Retry');
+  fake.api.bridge.search = originalSearch;
 });

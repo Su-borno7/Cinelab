@@ -184,7 +184,7 @@ test('/transcode: token gate, 200 video/mp4 stream, and -ss pass-through (Range-
     res.writeHead(200, { 'content-type': 'video/x-matroska', 'content-length': '100' }); res.end('x');
   }, t);
   const { spawnImpl, calls } = fakeSpawn({ chunks: [payload.subarray(0, 8), payload.subarray(8)] });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -212,7 +212,7 @@ test('/transcode: seek falls back to output seeking when the origin ignores Rang
     res.writeHead(200, { 'content-type': 'video/x-matroska', 'content-length': '100' }); res.end('x');
   }, t);
   const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -229,7 +229,7 @@ test('/transcode: seek falls back to output seeking when the origin ignores Rang
 
 test('/transcode: a=1&venc=1 select the second audio track and re-encode video', async (t) => {
   const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0, { audioIndex: 1, reEncodeVideo: true });
@@ -248,7 +248,7 @@ test('/transcode: ffmpeg stderr banner reports the stream duration (once)', asyn
   const payload = Buffer.from('FAKEMP4DATA');
   const { spawnImpl } = fakeSpawn({ chunks: [payload], stderr: 'Input #0, matroska, from URL:\n  Duration: 01:23:45.67, start: 0.000000, bitrate: 500 kb/s\n' });
   const seen = [];
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onDuration: (url, dur) => seen.push([url, dur]) });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onDuration: (url, dur) => seen.push([url, dur]) });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
@@ -271,7 +271,7 @@ test('/transcode: onDuration fires even when the Duration line is split across s
     return child;
   };
   const seen = [];
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: splitSpawn }, onDuration: (u, d) => seen.push([u, d]) });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: splitSpawn }, onDuration: (u, d) => seen.push([u, d]) });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/split.mkv', null, 0);
@@ -301,7 +301,7 @@ test('/transcode: 200 headers flush BEFORE ffmpeg produces its first byte', asyn
     setTimeout(() => { s.push(Buffer.from('FRAG')); s.push(null); child.emit('close', 0); }, 2500);
     return child;
   };
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: slowSpawn } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl: slowSpawn } });
   await proxy.start();
   t.after(() => proxy.stop());
   // ss=0 keeps the Range probe out of the path — headers must flush at ~1 s regardless.
@@ -320,7 +320,7 @@ test('/transcode: 200 headers flush BEFORE ffmpeg produces its first byte', asyn
 
 test('/transcode: ffmpeg producing nothing yields 502', async (t) => {
   const { spawnImpl } = fakeSpawn({ chunks: [], code: 1, stderr: 'Server returned 403 Forbidden' });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
@@ -333,7 +333,7 @@ test('/transcode: ffmpeg producing nothing yields 502', async (t) => {
 test('/transcode: ffmpeg dying without producing bytes calls onTranscodeFail with the stderr tail', async (t) => {
   const { spawnImpl } = fakeSpawn({ chunks: [], code: 1, stderr: 'x264 encoder not found\n' });
   const seen = [];
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
@@ -348,7 +348,7 @@ test('/transcode: ffmpeg dying without producing bytes calls onTranscodeFail wit
 test('/transcode: onTranscodeFail does NOT fire when ffmpeg streams bytes', async (t) => {
   const { spawnImpl } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
   const seen = [];
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, onTranscodeFail: (info) => seen.push(info) });
   await proxy.start();
   t.after(() => proxy.stop());
   const url = proxy.transcodeUrlFor('https://ex.com/a.mkv', null, 0);
@@ -364,7 +364,7 @@ test('/transcode: a network-uncertain Range probe is cached briefly (no re-probe
   let hits = 0;
   const base = await startLocalUpstream((req, res) => { hits += 1; req.socket.destroy(); }, t);
   const { spawnImpl } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl } });
   await proxy.start();
   t.after(() => proxy.stop());
   for (let i = 0; i < 2; i += 1) {
@@ -411,7 +411,7 @@ test('/transcode: serves a local file inside the downloads root — ffmpeg gets 
   const file = path.join(dir, 'movie.mkv');
   fs.writeFileSync(file, Buffer.alloc(64, 3));
   const { spawnImpl, calls } = fakeSpawn({ chunks: [Buffer.from('FRAG')] });
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
   await proxy.start();
   t.after(() => proxy.stop());
 
@@ -444,7 +444,7 @@ test('/transcode: refuses paths outside the root, non-media extensions, file:// 
   const txt = path.join(dir, 'notes.txt');
   fs.writeFileSync(txt, 'not media');
   const spawnImpl = () => { throw new Error('ffmpeg must not spawn for refused targets'); };
-  const proxy = new MediaProxy({ transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
+  const proxy = new MediaProxy({ allowPrivateUpstreams: true, transcode: { ffmpegPath: '/fake/ffmpeg', spawnImpl }, localRoots: [dir] });
   await proxy.start();
   t.after(() => proxy.stop());
 

@@ -26,12 +26,16 @@ class Bridge {
    *   pluginsDir:    absolute folder holding the user's .cs3 plugins; the bridge refuses /reload paths outside it
    *   onLog: (line) => void
    */
-  constructor({ resourcesPath, devBridgeDir, userDataDir, pluginsDir, onLog }) {
+  constructor({ resourcesPath, devBridgeDir, userDataDir, pluginsDir, onLog, startTimeoutMs, stopGraceMs }) {
     this.resourcesPath = resourcesPath;
     this.devBridgeDir = devBridgeDir || null;
     this.userDataDir = userDataDir;
     this.pluginsDir = pluginsDir || null;
     this.onLog = onLog || (() => {});
+    // How long to wait for CINELAB_PORT before declaring the JVM wedged. Injectable for tests.
+    this.startTimeoutMs = Number.isFinite(startTimeoutMs) && startTimeoutMs > 0 ? startTimeoutMs : 60000;
+    // SIGTERM → SIGKILL escalation window for stop(). Injectable for tests.
+    this.stopGraceMs = Number.isFinite(stopGraceMs) && stopGraceMs > 0 ? stopGraceMs : 1500;
     this.proc = null;
     this.port = null;
     this.ready = false;
@@ -128,10 +132,19 @@ class Bridge {
       let settled = false;
       const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
       const timer = setTimeout(() => {
-        this.lastError = 'Bridge did not report its port within 60s';
+        this.lastError = `Bridge did not report its port within ${this.startTimeoutMs}ms`;
         this._log('bridge: ' + this.lastError);
+        // The JVM is wedged — SIGKILL it and drop the settled promise so a
+        // later start() actually re-spawns instead of reusing the dead one.
+        const wedged = this.proc;
+        if (wedged) {
+          try { wedged.kill('SIGKILL'); } catch { /* already gone */ }
+          this.proc = null;
+        }
+        this.ready = false;
+        this._readyPromise = null;
         done(false);
-      }, 60000);
+      }, this.startTimeoutMs);
       try {
         const bridgeEnv = { ...process.env, CINELAB_BRIDGE_TOKEN: this.token };
         if (this.pluginsDir) bridgeEnv.CINELAB_PLUGINS_DIR = this.pluginsDir;
@@ -142,22 +155,41 @@ class Bridge {
         clearTimeout(timer);
         return done(false);
       }
-      const onData = (chunk) => {
-        for (const line of String(chunk).split(/\r?\n/)) {
-          if (!line.trim()) continue;
-          this._log(line);
-          const match = /CINELAB_PORT=(\d+)/.exec(line);
-          if (match) {
-            this.port = Number(match[1]);
-            this.ready = true;
-            this.lastError = null;
-            clearTimeout(timer);
-            done(true);
-          }
+      // Buffer per stream and split complete lines only — a CINELAB_PORT marker
+      // can arrive split across chunk boundaries, and String(chunk) per chunk
+      // would truncate it and wedge startup until the timeout fired.
+      const handleLine = (line) => {
+        if (!line.trim()) return;
+        this._log(line);
+        const match = /CINELAB_PORT=(\d+)/.exec(line);
+        if (match) {
+          this.port = Number(match[1]);
+          this.ready = true;
+          this.lastError = null;
+          clearTimeout(timer);
+          done(true);
         }
       };
-      this.proc.stdout.on('data', onData);
-      this.proc.stderr.on('data', onData);
+      const makeStreamHandler = () => {
+        let buffer = '';
+        const handler = (chunk) => {
+          buffer += chunk.toString('utf8');
+          const parts = buffer.split(/\r?\n/);
+          buffer = parts.pop(); // incomplete tail stays buffered for the next chunk
+          for (const line of parts) handleLine(line);
+        };
+        handler.flush = () => {
+          if (buffer.trim()) handleLine(buffer);
+          buffer = '';
+        };
+        return handler;
+      };
+      const onStdout = makeStreamHandler();
+      const onStderr = makeStreamHandler();
+      this.proc.stdout.on('data', onStdout);
+      this.proc.stderr.on('data', onStderr);
+      this.proc.stdout.on('end', onStdout.flush);
+      this.proc.stderr.on('end', onStderr.flush);
       this.proc.on('exit', (code) => {
         this._log(`bridge: exited with code ${code}`);
         const wasReady = this.ready;
@@ -179,6 +211,9 @@ class Bridge {
         this.lastError = String(err);
         this._log('bridge: ' + this.lastError);
         clearTimeout(timer);
+        this.ready = false;
+        this.proc = null;
+        this._readyPromise = null; // allow restart
         done(false);
       });
     });
@@ -187,8 +222,16 @@ class Bridge {
 
   stop() {
     this._stopping = true;
-    if (this.proc) {
-      try { this.proc.kill('SIGTERM'); } catch { /* already gone */ }
+    const proc = this.proc;
+    if (proc) {
+      try { proc.kill('SIGTERM'); } catch { /* already gone */ }
+      // Give the JVM a short grace window to shut down cleanly, then SIGKILL it
+      // so a wedged bridge can never outlive the app as an orphan.
+      const killer = setTimeout(() => {
+        try { proc.kill('SIGKILL'); } catch { /* already exited */ }
+      }, this.stopGraceMs);
+      if (killer.unref) killer.unref();
+      try { proc.once('exit', () => clearTimeout(killer)); } catch { clearTimeout(killer); }
       this.proc = null;
     }
     this.ready = false;
