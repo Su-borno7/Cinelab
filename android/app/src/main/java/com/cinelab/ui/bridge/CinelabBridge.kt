@@ -427,7 +427,9 @@ object CinelabBridge {
     ): SearchResult {
         if (query.isBlank()) return SearchResult.Complete(emptyList())
 
-        val providers = providerLoader().filterNot { isInteractiveSearchHost(it.mainUrl) }
+        val providers = providerLoader().filterNot { api ->
+            try { isInteractiveSearchHost(api.mainUrl) } catch (_: Exception) { false }
+        }
         if (providers.isEmpty()) return SearchResult.Complete(emptyList())
 
         val semaphore = Semaphore(maxConcurrent)
@@ -455,14 +457,17 @@ object CinelabBridge {
                                     val repo = APIRepository(api)
                                     val searchResp = repo.search(query, 1)
                                     if (searchResp is Resource.Success) {
-                                        searchResp.value.items.map { sr ->
+                                        searchResp.value.items.mapNotNull { sr ->
+                                            // Third-party plugins may violate Kotlin non-null contracts.
+                                            val url = (sr.url as String?)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                                            val title = (sr.name as String?)?.takeIf { it.isNotBlank() } ?: "Untitled"
                                             PosterItem(
-                                                id = "${api.name}_${sr.url}",
-                                                title = sr.name,
+                                                id = "${api.name}_$url",
+                                                title = title,
                                                 posterUrl = sr.posterUrl,
                                                 typeLabel = sr.type?.name?.lowercase()?.replaceFirstChar { it.uppercase() },
                                                 providerName = api.name,
-                                                providerUrl = sr.url,
+                                                providerUrl = url,
                                                 year = when (sr) {
                                                     is com.lagradost.cloudstream3.MovieSearchResponse -> sr.year
                                                     is com.lagradost.cloudstream3.TvSeriesSearchResponse -> sr.year

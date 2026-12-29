@@ -37,4 +37,13 @@ class SearchSourceGroupingTest {
         val c = item("Title", "C", "2021").copy(posterUrl = a.posterUrl)
         assertEquals(listOf(2, 1), groupSearchResults(listOf(a, b, c)).map { it.sourceCount })
     }
+    @Test fun `keys remain unique for blank and repeated results across progressive snapshots`() {
+        val data = listOf(item("", "A"), item("", "A"), item("", "B"), item("Title", "A"),
+            item("title", "B"), item("TITLE", "C", "2023"))
+        for (size in 0..data.size) {
+            val groups = rankSearchResults(groupSearchResults(data.take(size)), "title")
+            assertEquals(groups.size, groups.map { it.key.preferenceKey() }.toSet().size)
+            groups.forEach { assertEquals(true, it.sources.isNotEmpty()) }
+        }
+    }
 }
