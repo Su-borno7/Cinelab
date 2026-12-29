@@ -158,7 +158,6 @@ class CinelabActivity : AppCompatActivity() {
             if (!PluginManager.checkSafeModeFile()) {
                 // Load installed code first, without waiting for remote repositories.
                 PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
-                PluginManager.loadedOnlinePlugins = true
 
                 android.util.Log.d("CinelabActivity", "After online plugins - allProviders: ${APIHolder.allProviders.size}")
 

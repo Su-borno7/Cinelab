@@ -530,6 +530,7 @@ object PluginManager {
                 Log.w(TAG, "Failed to load plugin: ${pluginData.internalName}", it)
             }
         }
+        loadedOnlinePlugins = true
     }
 
     /**
