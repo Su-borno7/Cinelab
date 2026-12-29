@@ -248,6 +248,10 @@ class DesktopPlayerPlaybackTest {
                     rememberProgress = false, onBack = { closed.set(true) })
             } }
         }
+        awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY } }
+        if (rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isEmpty()) {
+            rule.onNodeWithTag("desktop-player-video").performClick()
+        }
         awaitWithDiagnostics { rule.onAllNodesWithText("Subtitles:", substring = true).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithContentDescription("Download").performClick()
         awaitWithDiagnostics(10_000) { rule.onAllNodesWithText("Provider is not available. Enable its extension and try again.").fetchSemanticsNodes().isNotEmpty() }
