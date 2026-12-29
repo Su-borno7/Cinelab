@@ -175,7 +175,11 @@ android {
         buildConfigField(
             "String",
             "TMDB_API_KEY",
-            "\"" + (System.getenv("TMDB_API_KEY") ?: localProperties["tmdb.key"] ?: "") + "\""
+            "\"" + (System.getenv("TMDB_API_KEY") ?: project.findProperty("TMDB_API_KEY")?.toString() ?: localProperties["tmdb.key"] ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        )
+        buildConfigField(
+            "String", "THEINTRODB_API_KEY",
+            "\"" + (System.getenv("THEINTRODB_API_KEY") ?: project.findProperty("THEINTRODB_API_KEY")?.toString() ?: localProperties["theintrodb.key"] ?: "").replace("\\", "\\\\").replace("\"", "\\\"") + "\""
         )
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

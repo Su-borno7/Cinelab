@@ -8,6 +8,9 @@ import com.lagradost.cloudstream3.APIHolder
 import com.lagradost.cloudstream3.HomePageList
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.LoadResponse
+import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getTMDbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
 import com.lagradost.cloudstream3.MainActivity
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
@@ -611,6 +614,8 @@ object CinelabBridge {
                     cast = lr.actors?.map { DetailActorData(it.actor.name, it.roleString, it.actor.image) } ?: emptyList(),
                     seasons = seasons,
                     recommendations = recommendations,
+                    imdbId = lr.getImdbId(), tmdbId = lr.getTMDbId(), malId = lr.getMalId(),
+                    tvdbId = lr.syncData["tvdb"] ?: lr.syncData["tvdb_id"],
                 )
             }
         } catch (e: CancellationException) {

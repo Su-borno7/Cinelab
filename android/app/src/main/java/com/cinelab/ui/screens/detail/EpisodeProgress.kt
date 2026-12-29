@@ -5,7 +5,7 @@ internal fun isEpisodeWatched(progress: Pair<Long, Long>?): Boolean =
     progress != null && progress.second > 0 && progress.first.toDouble() / progress.second >= 0.9
 
 /** Cross numbered seasons only; anime dub/language buckets must not be mixed. */
-private fun episodePosition(seasons: List<SeasonData>, currentUrl: String): Pair<Int, Int>? {
+internal fun episodePosition(seasons: List<SeasonData>, currentUrl: String): Pair<Int, Int>? {
     val exact = seasons.flatMapIndexed { seasonIndex, season ->
         season.episodes.mapIndexedNotNull { index, episode ->
             if (episode.url == currentUrl) seasonIndex to index else null

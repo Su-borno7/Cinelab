@@ -296,6 +296,7 @@ fun CinelabNavShell(
                     isEpisode = isEpisode,
                     parentUrl = parentUrl,
                     posterUrl = posterUrl,
+                    seasonName = season, episodeNumber = episode,
                     isBackupAttempt = tried.isNotEmpty(),
                     onExtractionFinished = if (sourceGroup == null) null else { success, elapsed ->
                         health.record(providerName, success, elapsed)
@@ -307,9 +308,9 @@ fun CinelabNavShell(
                         navController.navigate(CinelabDestination.Player.createRoute(providerName, url, nextTitle, true, parentUrl, posterUrl)) {
                             popUpTo(CinelabDestination.Player.route) { inclusive = true }
                         }
-                        if (groupPayload != null && nextSeason != null && nextNumber != null) {
-                            navController.currentBackStackEntry?.savedStateHandle?.apply {
-                                set(com.cinelab.ui.sources.SOURCE_GROUP_STATE, groupPayload)
+                        navController.currentBackStackEntry?.savedStateHandle?.apply {
+                            if (groupPayload != null) set(com.cinelab.ui.sources.SOURCE_GROUP_STATE, groupPayload)
+                            if (nextSeason != null && nextNumber != null) {
                                 set(com.cinelab.ui.sources.SOURCE_SEASON_STATE, nextSeason)
                                 set(com.cinelab.ui.sources.SOURCE_EPISODE_STATE, nextNumber)
                             }

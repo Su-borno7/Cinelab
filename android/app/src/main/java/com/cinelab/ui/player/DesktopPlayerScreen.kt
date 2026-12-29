@@ -132,6 +132,8 @@ fun DesktopPlayerScreen(
     isEpisode: Boolean = false,
     parentUrl: String = "",
     posterUrl: String = "",
+    seasonName: String? = null,
+    episodeNumber: Int? = null,
     onNextEpisode: (String, String, String?, Int?) -> Unit = { _, _, _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     rememberProgress: Boolean = true,
@@ -217,6 +219,28 @@ fun DesktopPlayerScreen(
     }
 
     fun requestNextEpisode() = requestEpisode(next)
+
+    var skipSegments by remember(providerName, providerUrl, parentUrl) { mutableStateOf<List<SkipSegment>>(emptyList()) }
+    var skippedSegment by remember(providerName, providerUrl) { mutableStateOf<SkipSegment?>(null) }
+    LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode, seasonName, episodeNumber, duration) {
+        skipSegments = emptyList()
+        if (duration <= 0 || providerName.isBlank() || (isEpisode && parentUrl.isBlank())) return@LaunchedEffect
+        val found = withContext(Dispatchers.IO) {
+            val detail = CinelabBridge.loadDetail(context, providerName, if (isEpisode) parentUrl else providerUrl)
+                ?: return@withContext emptyList()
+            val position = if (isEpisode) com.cinelab.ui.screens.detail.episodePosition(detail.seasons, providerUrl) else null
+            val season = seasonName?.removePrefix("Season ")?.toIntOrNull()
+                ?: position?.first?.let { detail.seasons[it].name.removePrefix("Season ").toIntOrNull() }
+            val number = episodeNumber ?: position?.let { detail.seasons[it.first].episodes[it.second].number }
+            val anime = detail.typeLabel?.contains("anime", true) == true || detail.typeLabel?.equals("OVA", true) == true
+            SkipSegmentsRepository.get(SkipLookup(detail, isEpisode, season ?: if (anime) 1 else null, number, duration))
+        }
+        skipSegments = found
+    }
+    LaunchedEffect(currentPosition, skippedSegment) {
+        val skipped = skippedSegment
+        if (skipped != null && (currentPosition < skipped.startMs || currentPosition >= skipped.endMs)) skippedSegment = null
+    }
 
     LaunchedEffect(providerName, providerUrl, parentUrl, isEpisode, nextEpisodeResolver) {
         next = null
@@ -1734,6 +1758,23 @@ fun DesktopPlayerScreen(
                 // Bottom actions scroll on narrow landscape screens instead of shrinking hit targets.
                 Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    val activeIntro = skipSegments.firstOrNull { it.kind == SkipKind.INTRO && it != skippedSegment &&
+                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
+                    val activeOutro = skipSegments.firstOrNull { it.kind == SkipKind.OUTRO && it != skippedSegment &&
+                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
+                    activeIntro?.let { segment ->
+                        PlayerPill("Skip Intro", modifier = Modifier.align(Alignment.End)) {
+                            skippedSegment = segment
+                            exoPlayer.seekTo(segment.endMs)
+                        }
+                    }
+                    activeOutro?.let { segment ->
+                        PlayerPill("Skip Outro", modifier = Modifier.align(Alignment.End)) {
+                            skippedSegment = segment
+                            if (isEpisode && autoNextEnabled && next != null) requestNextEpisode()
+                            else exoPlayer.seekTo(segment.endMs)
+                        }
+                    }
                     SeekBar(currentPosition = currentPosition, duration = duration, bufferedPosition = bufferedPosition,
                         onSeek = { exoPlayer.seekTo(it) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

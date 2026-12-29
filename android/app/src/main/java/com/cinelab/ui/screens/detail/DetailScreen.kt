@@ -151,13 +151,11 @@ fun DetailScreen(
 
     fun openPlayer(route: String, season: String? = null, episode: Int? = null) {
         navController.navigate(route)
-        if (group != null && groupPayload != null) {
-            navController.currentBackStackEntry?.savedStateHandle?.apply {
-                set(SOURCE_GROUP_STATE, groupPayload)
-                if (season != null && episode != null) {
-                    set(SOURCE_SEASON_STATE, season)
-                    set(SOURCE_EPISODE_STATE, episode)
-                }
+        navController.currentBackStackEntry?.savedStateHandle?.apply {
+            if (group != null && groupPayload != null) set(SOURCE_GROUP_STATE, groupPayload)
+            if (season != null && episode != null) {
+                set(SOURCE_SEASON_STATE, season)
+                set(SOURCE_EPISODE_STATE, episode)
             }
         }
     }
@@ -900,6 +898,10 @@ data class DetailData(
     val cast: List<ActorData>,
     val seasons: List<SeasonData>,
     val recommendations: List<PosterItem>,
+    val imdbId: String? = null,
+    val tmdbId: String? = null,
+    val tvdbId: String? = null,
+    val malId: String? = null,
 )
 
 data class ActorData(
