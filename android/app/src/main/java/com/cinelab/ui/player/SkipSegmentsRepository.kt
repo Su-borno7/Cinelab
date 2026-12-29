@@ -59,7 +59,8 @@ internal object SkipSegmentsRepository {
                 .addQueryParameter("types", "op").addQueryParameter("types", "ed")
                 .addQueryParameter("types", "recap").addQueryParameter("types", "mixed-op")
                 .addQueryParameter("types", "mixed-ed").addQueryParameter("episodeLength", (lookup.durationMs / 1000).toString()).build()
-            return getBody(Request.Builder().url(url).build())?.let { parseAniSkip(it, lookup.durationMs) }.orEmpty()
+            val response = getResponse(Request.Builder().url(url).build()) ?: return emptyList()
+            return parseAniSkipHttpResponse(response.status, response.body, lookup.durationMs)
         }
         var tmdb = detail.tmdbId?.toLongOrNull()?.takeIf { it > 0 }
         var imdb = detail.imdbId?.takeIf { it.matches(Regex("tt[0-9]+")) }
@@ -123,7 +124,12 @@ internal object SkipSegmentsRepository {
         return getBody(Request.Builder().url(url).build())?.let(::JSONObject)
     }
 
-    private suspend fun getBody(request: Request): String? = suspendCancellableCoroutine { continuation ->
+    private data class HttpResult(val status: Int, val body: String?)
+
+    private suspend fun getBody(request: Request): String? =
+        getResponse(request)?.takeIf { it.status in 200..299 }?.body
+
+    private suspend fun getResponse(request: Request): HttpResult? = suspendCancellableCoroutine { continuation ->
         val call = client.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -133,7 +139,7 @@ internal object SkipSegmentsRepository {
                     val body = try {
                         if (it.isSuccessful && (it.body?.contentLength() ?: 0L) <= 2_000_000L) it.body?.string() else null
                     } catch (_: IOException) { null }
-                    if (continuation.isActive) continuation.resume(body)
+                    if (continuation.isActive) continuation.resume(HttpResult(it.code, body))
                 }
             }
         })

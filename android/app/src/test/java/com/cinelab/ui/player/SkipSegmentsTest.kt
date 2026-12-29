@@ -19,6 +19,8 @@ class SkipSegmentsTest {
         val body = """{"found":true,"results":[{"skipType":"mixed-op","interval":{"startTime":10.5,"endTime":20.5},"episodeLength":100}]}"""
         assertEquals(listOf(SkipSegment(SkipKind.INTRO, 21_000, 41_000)), parseAniSkip(body, 200_000))
         assertTrue(parseAniSkip("""{"found":false,"results":[]}""", 200_000).isEmpty())
+        assertTrue(parseAniSkipHttpResponse(404, body, 200_000).isEmpty())
+        assertEquals(parseAniSkip(body, 200_000), parseAniSkipHttpResponse(200, body, 200_000))
     }
 
     @Test fun `introdb fallback and invalid ranges`() {

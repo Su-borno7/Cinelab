@@ -41,6 +41,9 @@ internal fun parseTheIntroDb(body: String, durationMs: Long): List<SkipSegment> 
         }
 }
 
+internal fun parseAniSkipHttpResponse(statusCode: Int, body: String?, durationMs: Long): List<SkipSegment> =
+    if (statusCode !in 200..299 || body == null) emptyList() else parseAniSkip(body, durationMs)
+
 internal fun parseAniSkip(body: String, durationMs: Long): List<SkipSegment> {
     val root = JSONObject(body)
     if (!root.optBoolean("found", false)) return emptyList()
