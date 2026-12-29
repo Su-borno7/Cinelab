@@ -53,6 +53,34 @@ class ProgressiveProvidersTest {
             }
         }
 
+    @Test fun `challenge host is skipped while healthy provider returns`() = runBlocking {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val challenge = object : MainAPI() {
+            override var name = "challenge"
+            override var mainUrl = "https://www.nepu.io"
+            override suspend fun search(query: String, page: Int): SearchResponseList {
+                calls.incrementAndGet()
+                error("interactive challenge should not run")
+            }
+        }
+        val result = CinelabBridge.searchAllProviders(context, "query", providerLoader = { listOf(challenge, provider("healthy")) })
+        assertEquals(0, calls.get())
+        assertEquals("healthy", (result as CinelabBridge.SearchResult.Complete).items.single().title)
+    }
+
+    @Test fun `concurrent progressive snapshots have unique groups and never shrink`() = runBlocking {
+        val snapshots = java.util.Collections.synchronizedList(mutableListOf<CinelabBridge.SearchProgress>())
+        val providers = (0 until 20).map { provider("provider$it") }
+        CinelabBridge.searchAllProviders(context, "query", maxConcurrent = 8, providerLoader = { providers },
+            onProgress = { snapshots.add(it) })
+        val copy = synchronized(snapshots) { snapshots.toList() }
+        assertEquals((0..20).toList(), copy.map { it.completed })
+        copy.forEach { snapshot ->
+            val groups = com.cinelab.ui.sources.rankSearchResults(com.cinelab.ui.sources.groupSearchResults(snapshot.items), "query")
+            assertEquals(groups.size, groups.map { it.key.preferenceKey() }.toSet().size)
+        }
+    }
+
     @Test fun `home emits fast rows before slow provider and keeps both`() = runBlocking {
         val gate = CompletableDeferred<Unit>()
         val updates = Channel<List<com.cinelab.ui.screens.home.HomeRow>>(Channel.UNLIMITED)
