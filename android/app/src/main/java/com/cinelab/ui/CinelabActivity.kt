@@ -156,25 +156,8 @@ class CinelabActivity : AppCompatActivity() {
             }
 
             if (!PluginManager.checkSafeModeFile()) {
-                val prefs = PreferenceManager.getDefaultSharedPreferences(this@CinelabActivity)
-                val autoUpdate = prefs.getBoolean(
-                    getString(com.lagradost.cloudstream3.R.string.auto_update_plugins_key),
-                    true
-                )
-                val now = System.currentTimeMillis()
-                val lastPluginUpdateCheck = prefs.getLong("plugin_update_check_last_key", 0L)
-                val isPluginUpdateCheckDue = now - lastPluginUpdateCheck > 3600000L
-
-                android.util.Log.d("CinelabActivity", "Before loading - allProviders: ${APIHolder.allProviders.size}")
-
-                if (autoUpdate && isPluginUpdateCheckDue) {
-                    prefs.edit().putLong("plugin_update_check_last_key", now).apply()
-                    android.util.Log.d("CinelabActivity", "Updating all online plugins...")
-                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_updateAllOnlinePluginsAndLoadThem(this@CinelabActivity)
-                } else {
-                    android.util.Log.d("CinelabActivity", "Loading all online plugins...")
-                    PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
-                }
+                // Load installed code first, without waiting for remote repositories.
+                PluginManager.___DO_NOT_CALL_FROM_A_PLUGIN_loadAllOnlinePlugins(this@CinelabActivity)
 
                 android.util.Log.d("CinelabActivity", "After online plugins - allProviders: ${APIHolder.allProviders.size}")
 
@@ -214,6 +197,18 @@ class CinelabActivity : AppCompatActivity() {
 
             // Notify that plugins are initialized
             _pluginsInitialized.value = true
+
+            // Stage updates only after Home/Search can use the installed plugins.
+            // Do not unload active providers or record a failed/partial attempt as success.
+            val appContext = applicationContext
+            if (!PluginManager.isSafeMode() &&
+                com.lagradost.cloudstream3.plugins.PluginUpdatePreferences.isEnabled(appContext) &&
+                com.lagradost.cloudstream3.plugins.PluginUpdatePreferences.isDue(appContext, System.currentTimeMillis())) {
+                val clean = com.lagradost.cloudstream3.plugins.updateAttempt({
+                    PluginManager.stageOnlinePluginUpdates(this@CinelabActivity)
+                }) { android.util.Log.w("CinelabActivity", "Plugin update check failed", it) }
+                if (clean == true) com.lagradost.cloudstream3.plugins.PluginUpdatePreferences.markSuccessful(appContext, System.currentTimeMillis())
+            }
         }
     }
 }

@@ -357,6 +357,45 @@ object PluginManager {
         Log.i(TAG, "Plugin update done!")
     }
 
+    // A single process-wide update pass avoids duplicate activity startup work. Updates
+    // are staged without unloading active providers; the next startup loads new code.
+    private val stagedUpdateLock = Mutex()
+
+    internal suspend fun stageOnlinePluginUpdates(activity: Activity): Boolean {
+        if (!stagedUpdateLock.tryLock()) return false
+        try {
+            val repositories = (getKey<Array<RepositoryData>>(REPOSITORIES_KEY) ?: emptyArray()) + PREBUILT_REPOSITORIES
+            val online = mutableListOf<PluginWrapper>()
+            var success = true
+            for (repository in repositories.distinctBy { it.url }) {
+                val results = updateAttempt({ withTimeoutOrNull(REPO_FETCH_TIMEOUT_MS) { getRepoPlugins(repository) } }) {
+                    Log.w(TAG, "Repository update check failed", it)
+                }
+                if (results == null) { success = false; continue }
+                online.addAll(results)
+            }
+            for (saved in getPluginsOnline()) {
+                val candidate = online.asSequence().filter { it.plugin.internalName == saved.internalName }
+                    .map { OnlinePluginData(saved, it) }.firstOrNull { it.validOnlineData(activity) } ?: continue
+                if (candidate.isDisabled || !candidate.isOutdated) continue
+                val updated = updateAttempt({
+                    pluginStateLock(saved.filePath).withLock {
+                        if (!PluginEnablement(activity).isEnabled(saved.filePath)) true
+                        else withTimeoutOrNull(PLUGIN_DOWNLOAD_TIMEOUT_MS) {
+                            downloadPlugin(activity, candidate.onlineData.plugin.url, candidate.onlineData.plugin.fileHash,
+                                saved.internalName, File(saved.filePath), false)
+                        } == true
+                    }
+                }) { Log.w(TAG, "Plugin update failed: ${saved.internalName}", it) }
+                if (updated != true) {
+                    Log.w(TAG, "Plugin update did not complete: ${saved.internalName}")
+                    success = false
+                }
+            }
+            return success
+        } finally { stagedUpdateLock.unlock() }
+    }
+
     /**
      * Automatically download plugins not yet existing on local
      * 1. Gets all online data from online plugins repo

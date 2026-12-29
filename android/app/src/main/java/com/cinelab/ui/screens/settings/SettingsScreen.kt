@@ -40,7 +40,7 @@ fun SettingsScreen(
 
     // All settings backed by real storage
     var rememberPosition by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
-    var autoUpdateExt by remember { mutableStateOf(CinelabBridge.getPref(context, "auto_update_plugins", true)) }
+    var autoUpdateExt by remember { mutableStateOf(com.lagradost.cloudstream3.plugins.PluginUpdatePreferences.isEnabled(context)) }
     var jsDelivrProxy by remember { mutableStateOf(CinelabBridge.getKeyBool(context, "jsdelivr_proxy_key", false)) }
     var nsfwEnabled by remember { mutableStateOf(CinelabBridge.getPref(context, "enable_nsfw_on_providers_key", false)) }
 
@@ -216,7 +216,7 @@ fun SettingsScreen(
                 SettingsRow(label = "Auto-update on launch", hint = "Keep extensions current") {
                     Switch(
                         checked = autoUpdateExt,
-                        onCheckedChange = { autoUpdateExt = it; CinelabBridge.setPref(context, "auto_update_plugins", it) },
+                        onCheckedChange = { autoUpdateExt = it; com.lagradost.cloudstream3.plugins.PluginUpdatePreferences.setEnabled(context, it) },
                         colors = switchColors(),
                     )
                 }
