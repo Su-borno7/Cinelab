@@ -18,9 +18,9 @@ import { Reveal } from "../hooks/useReveal";
 // advance (the live API path already resolves the newest assets when it
 // works, so this only affects the offline fallback).
 const DESKTOP_WINDOWS_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-win-x64.exe";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.51/Cinelab-1.0.51-win-x64.exe";
 const DESKTOP_LINUX_URL =
-  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.50/Cinelab-1.0.50-linux-x86_64.AppImage";
+  "https://github.com/Su-borno7/Cinelab/releases/download/desktop-v1.0.51/Cinelab-1.0.51-linux-x86_64.AppImage";
 const ANDROID_APK_URL =
   "https://github.com/Su-borno7/Cinelab/releases/download/android-v1.0.62/Cinelab-1.0.62-android.apk";
 const RELEASES_API = "https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=25";
