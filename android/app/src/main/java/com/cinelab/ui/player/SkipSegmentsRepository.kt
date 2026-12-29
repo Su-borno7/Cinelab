@@ -55,30 +55,38 @@ internal fun selectTmdbMatch(results: JSONArray, title: String, year: String?, e
 internal fun canStartAniListRequest(lastRequestMs: Long?, nowMs: Long): Boolean =
     lastRequestMs == null || (nowMs >= lastRequestMs && nowMs - lastRequestMs >= ANILIST_MIN_INTERVAL_MS)
 
+/** Cache successful lookups only. Null, timeout and failures remain retryable. */
+internal class SkipLookupCache<K : Any> {
+    private val values = ConcurrentHashMap<K, List<SkipSegment>>()
+    suspend fun get(key: K, timeoutMs: Long, load: suspend () -> List<SkipSegment>?): List<SkipSegment> {
+        values[key]?.let { return it }
+        return try {
+            withTimeoutOrNull(timeoutMs) { load() }?.also {
+                if (values.size > 200) values.clear()
+                values[key] = it
+            } ?: run {
+                android.util.Log.d("SkipSegments", "Lookup timed out or unresolved")
+                emptyList()
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            android.util.Log.d("SkipSegments", "Lookup failed (network or invalid response)")
+            emptyList()
+        }
+    }
+}
+
 /** Best effort only; no result or network failure must ever block playback. */
 internal object SkipSegmentsRepository {
     private val client = OkHttpClient.Builder().callTimeout(4, TimeUnit.SECONDS).build()
-    private val cache = ConcurrentHashMap<SkipLookup, List<SkipSegment>>()
+    private val cache = SkipLookupCache<SkipLookup>()
     private val animeIds = ConcurrentHashMap<String, Int>()
     private val animeLock = Mutex()
     private var lastAnimeRequestMs: Long? = null
 
     suspend fun get(lookup: SkipLookup): List<SkipSegment> {
         if (lookup.durationMs <= 0 || (lookup.isEpisode && (lookup.season == null || lookup.episode == null))) return emptyList()
-        cache[lookup]?.let { return it }
-        return try {
-            withContext(Dispatchers.IO) {
-                withTimeoutOrNull(10_000L) { fetch(lookup) }?.also {
-                    if (cache.size > 200) cache.clear()
-                    cache[lookup] = it
-                } ?: run {
-                    android.util.Log.d("SkipSegments", "Lookup timed out or unresolved")
-                    emptyList()
-                }
-            }
-        } catch (e: CancellationException) { throw e } catch (_: Exception) {
-            android.util.Log.d("SkipSegments", "Lookup failed (network or invalid response)")
-            emptyList()
+        return withContext(Dispatchers.IO) {
+            cache.get(lookup, 10_000L) { fetch(lookup) }
         }
     }
 

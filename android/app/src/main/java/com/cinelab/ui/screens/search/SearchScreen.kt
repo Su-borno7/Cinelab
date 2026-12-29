@@ -72,7 +72,7 @@ fun SearchScreen(navController: NavHostController) {
             query = query,
             onQueryChange = { model.setQuery(context, it) },
             onSearch = {
-                history = historyStore.add(query)
+                history = model.saveQuery(historyStore)
             },
             onClear = {
                 model.setQuery(context, "")
@@ -229,7 +229,7 @@ fun SearchScreen(navController: NavHostController) {
                         title = group.poster.title,
                         posterUrl = group.poster.posterUrl ?: item.posterUrl,
                         onClick = {
-                            history = historyStore.add(query)
+                            history = model.saveQuery(historyStore)
                             navController.navigate(CinelabDestination.Detail.createRoute(
                                 providerName = item.providerName.orEmpty(), providerUrl = item.providerUrl.orEmpty()))
                             navController.currentBackStackEntry?.savedStateHandle?.set(SOURCE_GROUP_STATE, group.toPayload())

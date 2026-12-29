@@ -458,7 +458,9 @@ object CinelabBridge {
                             try {
                                 val items = withTimeout(perProviderTimeoutMs) {
                                     val repo = APIRepository(api)
-                                    val searchResp = repo.search(query, 1)
+                                    val searchResp = kotlinx.coroutines.withContext(com.lagradost.cloudstream3.network.BackgroundSearchPolicy) {
+                                        repo.search(query, 1)
+                                    }
                                     if (searchResp is Resource.Success) {
                                         searchResp.value.items.mapNotNull { sr ->
                                             // Third-party plugins may violate Kotlin non-null contracts.

@@ -149,6 +149,19 @@ class DesktopPlayerPlaybackTest {
         rule.onNodeWithText("Off").assertExists()
     }
 
+    @Test fun skipPillsStayActionableWithControlsHidden() {
+        val clicked = AtomicReference<SkipSegment>()
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                // The regular controls are intentionally absent.
+                SkipSegmentPills(listOf(SkipSegment(SkipKind.INTRO, 0, 10_000)), null, 5_000, 40_000, false,
+                    onSkip = { clicked.set(it) })
+            } }
+        }
+        rule.onNodeWithText("Skip Intro").assertExists().performClick()
+        assertEquals(SkipKind.INTRO, clicked.get()?.kind)
+    }
+
     @Test fun playerThreadRemainsMainAfterBackgroundWork() {
         val onMain = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Default) {
             onPlayerThread {

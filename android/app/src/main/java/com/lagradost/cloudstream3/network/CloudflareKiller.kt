@@ -60,6 +60,10 @@ class CloudflareKiller : Interceptor {
                 if(!(response.header("Server") in CLOUDFLARE_SERVERS && response.code in ERROR_CODES)) {
                     return@runBlocking response
                 } else {
+                    if (request.tag(NonInteractiveRequest::class.java) != null) {
+                        response.close()
+                        throw java.io.IOException("Interactive verification unavailable during background search")
+                    }
                     response.close()
                     bypassCloudflare(request)?.let {
                         Log.d(TAG, "Succeeded bypassing cloudflare: ${request.url}")

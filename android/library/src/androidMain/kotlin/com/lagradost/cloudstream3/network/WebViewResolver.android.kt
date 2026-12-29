@@ -65,6 +65,9 @@ actual class WebViewResolver actual constructor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        if (request.tag(NonInteractiveRequest::class.java) != null) {
+            throw java.io.IOException("Interactive verification unavailable during background search")
+        }
         return runBlocking {
             val fixedRequest = resolveUsingWebView(request).first
             return@runBlocking chain.proceed(fixedRequest ?: request)
@@ -102,6 +105,10 @@ actual class WebViewResolver actual constructor(
         request: Request,
         requestCallBack: (Request) -> Boolean
     ): Pair<Request?, List<Request>> {
+        if (kotlinx.coroutines.currentCoroutineContext()[BackgroundSearchPolicy] != null ||
+            request.tag(NonInteractiveRequest::class.java) != null) {
+            throw java.io.IOException("Interactive verification unavailable during background search")
+        }
         val url = request.url.toString()
         val headers = request.headers
         Log.i(TAG, "Initial web-view request: $url")

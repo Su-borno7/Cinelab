@@ -198,13 +198,14 @@ fun DesktopPlayerScreen(
     // Actual Media3 subtitle tracks (from player after preparation)
     var media3SubtitleTracks by remember { mutableStateOf<List<TrackInfo>>(emptyList()) }
     var selectedTrackFormatId by remember { mutableStateOf<String?>(null) } // null = off, otherwise formatId
+    var subtitleSelectionRevision by remember { mutableLongStateOf(0L) }
+    fun selectSubtitleFormat(id: String?) {
+        subtitleSelectionRevision++
+        selectedTrackFormatId = id
+    }
     var showSubtitlesPanel by remember { mutableStateOf(false) }
     var hasTriedVideoOnlyFallback by remember { mutableStateOf(false) } // Prevent retry loops
     var hasActiveSubtitleSources by remember { mutableStateOf(false) } // Track if subtitles were actually added to merge
-    // Set of active subtitle URIs for matching load errors.
-    // SingleSampleMediaSource may report TRACK_TYPE_UNKNOWN in onLoadError,
-    // so we match by URI instead of trackType.
-    var activeSubtitleUris by remember { mutableStateOf<Set<String>>(emptySet()) }
 
     var previous by remember(providerName, providerUrl, parentUrl) { mutableStateOf<PlayerNextEpisode?>(null) }
     var seekFeedback by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -365,7 +366,7 @@ fun DesktopPlayerScreen(
                     sessionSubtitles[id] = loaded
                     sessionTracks = sessionTracks.add(loaded.uri, loaded.label, loaded.mimeType)
                     selectedSessionSubtitle = id
-                    selectedTrackFormatId = null
+                    selectSubtitleFormat(null)
                     trackSelector.parameters = trackSelector.buildUponParameters()
                         .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                         .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
@@ -577,12 +578,28 @@ fun DesktopPlayerScreen(
 
     // Add listener once, not on every source change
     DisposableEffect(exoPlayer) {
-        // AnalyticsListener to detect per-source load errors (subtitle-specific failures).
-        // Media3 1.9.x SingleSampleMediaSource may report TRACK_TYPE_UNKNOWN for its
-        // load errors, so we identify subtitle failures by matching the load URI against
-        // known subtitle URIs rather than relying on trackType alone.
-        // Terminal errors may also have wasCanceled=true, so we don't exclude them.
+        // Media3 SingleSampleMediaPeriod reports terminal errors with wasCanceled=true;
+        // normal loader cancellations are delivered to onLoadCanceled instead.
+        val requests = mutableMapOf<Long, Pair<Long, String>>()
         val analyticsListener = object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+            override fun onLoadStarted(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) {
+                val id = mediaLoadData.trackFormat?.id ?: return
+                if (id == selectedTrackFormatId) requests[loadEventInfo.loadTaskId] = subtitleSelectionRevision to id
+            }
+            override fun onLoadCanceled(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) { requests.remove(loadEventInfo.loadTaskId) }
+            override fun onLoadCompleted(
+                eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+            ) { requests.remove(loadEventInfo.loadTaskId) }
             override fun onLoadError(
                 eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
                 loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
@@ -590,25 +607,15 @@ fun DesktopPlayerScreen(
                 error: java.io.IOException,
                 wasCanceled: Boolean,
             ) {
-                // Identify subtitle sources by URI match (trackType may be UNKNOWN
-                // for SingleSampleMediaSource in Media3 1.9.x)
-                val loadUri = loadEventInfo.uri?.toString() ?: ""
-                val isSubtitleSource = activeSubtitleUris.any { subUri ->
-                    loadUri == subUri || loadUri.contains(subUri) || subUri.contains(loadUri)
-                }
-                val isTextTrack = mediaLoadData.trackType == androidx.media3.common.C.TRACK_TYPE_TEXT
-
-                if ((isSubtitleSource || isTextTrack) && !wasCanceled) {
-                    val sanitizedMsg = error.message?.replace(Regex("https?://[^\\s]+"), "[URL]") ?: "unknown"
-                    android.util.Log.w("DesktopPlayer",
-                        "Subtitle source load error: ${error.javaClass.simpleName}: $sanitizedMsg " +
-                        "(trackType=${mediaLoadData.trackType}, canceled=$wasCanceled, uriMatch=$isSubtitleSource)")
-                    // Show toast on main thread — subtitle failed to load.
-                    android.os.Handler(android.os.Looper.getMainLooper()).post {
-                        Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
-                        selectedTrackFormatId = null
-                    }
-                }
+                if (!wasCanceled) return // Media3 is retrying this request.
+                val started = requests.remove(loadEventInfo.loadTaskId) ?: return
+                if (started.first != subtitleSelectionRevision || started.second != selectedTrackFormatId) return
+                android.util.Log.w("DesktopPlayer", "Active subtitle load failed: ${error.javaClass.simpleName}")
+                selectSubtitleFormat(null)
+                trackSelector.parameters = trackSelector.buildUponParameters()
+                    .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
+                Toast.makeText(context, "Subtitle could not be loaded", Toast.LENGTH_SHORT).show()
             }
         }
         exoPlayer.addAnalyticsListener(analyticsListener)
@@ -648,7 +655,7 @@ fun DesktopPlayerScreen(
                 if (isPeriodMismatch && hasActiveSubtitleSources && !hasTriedVideoOnlyFallback) {
                     android.util.Log.w("DesktopPlayer", "Period count mismatch, falling back to video-only")
                     hasTriedVideoOnlyFallback = true
-                    selectedTrackFormatId = null
+                    selectSubtitleFormat(null)
 
                     val currentPositionMs = exoPlayer.currentPosition
                     val wasPlaying = exoPlayer.playWhenReady
@@ -704,7 +711,7 @@ fun DesktopPlayerScreen(
         
             // Update subtitle tracks from new source
             providerSubtitleTracks = link.subtitles
-            selectedTrackFormatId = null // Reset subtitle selection to "Off"
+            selectSubtitleFormat(null) // Reset subtitle selection to "Off"
             media3SubtitleTracks = emptyList() // Clear Media3 tracks until player is ready
             hasTriedVideoOnlyFallback = false // Reset fallback flag for new source
             hasActiveSubtitleSources = false // Will be set true if subtitles are successfully merged
@@ -791,14 +798,6 @@ fun DesktopPlayerScreen(
             
                 android.util.Log.d("DesktopPlayer", "Created ${subtitleMediaSources.size} subtitle sources out of ${providerSubtitleTracks.size} provider tracks")
 
-                // Track subtitle URIs for matching load errors in AnalyticsListener.
-                // We normalize URIs to match regardless of encoding differences.
-                activeSubtitleUris = providerSubtitleTracks
-                    .mapNotNull { track ->
-                        try { android.net.Uri.parse(track.url).toString() } catch (_: Exception) { null }
-                    }
-                    .toSet()
-            
                 // Merge video and subtitle sources using varargs
                 // If merging fails (e.g., period count mismatch), fall back to video-only
                 val mergedSource = if (subtitleMediaSources.isNotEmpty()) {
@@ -1376,25 +1375,14 @@ fun DesktopPlayerScreen(
         }
 
         if (!isInPip && !hasError && !isExtracting && extractionError == null) {
-            Column(modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().displayCutoutPadding()
-                .padding(end = 16.dp, bottom = if (showControls) 120.dp else 24.dp).zIndex(4f)) {
-                    val activeIntro = skipSegments.firstOrNull { it.kind == SkipKind.INTRO && it != skippedSegment &&
-                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
-                    val activeOutro = skipSegments.firstOrNull { it.kind == SkipKind.OUTRO && it != skippedSegment &&
-                        skipSegmentVisible(it, currentPosition, duration, playbackState == Player.STATE_ENDED) }
-                    activeIntro?.let { segment ->
-                        PlayerPill("Skip Intro", modifier = Modifier.align(Alignment.End)) {
-                            skippedSegment = segment
-                            exoPlayer.seekTo(segment.endMs)
-                        }
-                    }
-                    activeOutro?.let { segment ->
-                        PlayerPill("Skip Outro", modifier = Modifier.align(Alignment.End)) {
-                            skippedSegment = segment
-                            if (isEpisode && autoNextEnabled && next != null) requestNextEpisode()
-                            else exoPlayer.seekTo(segment.endMs)
-                        }
-                    }
+            SkipSegmentPills(skipSegments, skippedSegment, currentPosition, duration,
+                playbackState == Player.STATE_ENDED,
+                modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().displayCutoutPadding()
+                    .padding(end = 16.dp, bottom = if (showControls) 120.dp else 24.dp).zIndex(4f),
+            ) { segment ->
+                skippedSegment = segment
+                if (segment.kind == SkipKind.OUTRO && isEpisode && autoNextEnabled && next != null) requestNextEpisode()
+                else exoPlayer.seekTo(segment.endMs)
             }
         }
 
@@ -1576,7 +1564,7 @@ fun DesktopPlayerScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(modifier = Modifier.weight(1f), onClick = {
                                             selectedSessionSubtitle = session.id
-                                            selectedTrackFormatId = null
+                                            selectSubtitleFormat(null)
                                             trackSelector.parameters = trackSelector.buildUponParameters()
                                                 .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                                                 .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, true).build()
@@ -1602,7 +1590,7 @@ fun DesktopPlayerScreen(
                                         onClick = {
                                             selectedSessionSubtitle = null
                                             subtitleViewRef[0]?.setCues(emptyList())
-                                            selectedTrackFormatId = null
+                                            selectSubtitleFormat(null)
                                             // Disable all subtitle tracks by clearing overrides and disabling track type
                                             trackSelector.parameters = trackSelector.buildUponParameters()
                                                 .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
@@ -1644,13 +1632,12 @@ fun DesktopPlayerScreen(
                                                     track.mediaTrackGroup,
                                                     listOf(track.trackIndex)
                                                 )
+                                                selectSubtitleFormat(track.formatId)
                                                 trackSelector.parameters = trackSelector.buildUponParameters()
                                                     .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
                                                     .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT)
                                                     .addOverride(override)
                                                     .build()
-                                                // Update UI state - will be verified by isTrackSelected()
-                                                selectedTrackFormatId = track.formatId
                                             } else {
                                                 // Log only track index, not displayLabel (provider-derived)
                                                 android.util.Log.w("DesktopPlayer", "Track group not found or index invalid for track $index, refreshing track list")
@@ -1833,6 +1820,17 @@ fun DesktopPlayerScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun SkipSegmentPills(segments: List<SkipSegment>, skipped: SkipSegment?, position: Long,
+    duration: Long, ended: Boolean, modifier: Modifier = Modifier, onSkip: (SkipSegment) -> Unit) {
+    Column(modifier = modifier) {
+        listOf(SkipKind.INTRO to "Skip Intro", SkipKind.OUTRO to "Skip Outro").forEach { (kind, label) ->
+            segments.firstOrNull { it.kind == kind && it != skipped && skipSegmentVisible(it, position, duration, ended) }
+                ?.let { segment -> PlayerPill(label, modifier = Modifier.align(Alignment.End)) { onSkip(segment) } }
         }
     }
 }

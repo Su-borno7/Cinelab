@@ -9,8 +9,16 @@ import com.cinelab.ui.components.PosterItem
 import com.cinelab.ui.sources.*
 import kotlinx.coroutines.*
 
+internal fun interface SearchLoader {
+    fun search(context: Context, query: String): kotlinx.coroutines.flow.Flow<CinelabBridge.SearchEvent>
+}
+
 /** Owned by the Search back-stack entry, not the screen's composition. */
-internal class SearchViewModel : ViewModel() {
+internal class SearchViewModel(private val loader: SearchLoader = SearchLoader { context, query ->
+    CinelabBridge.searchProvidersProgressively(context, query)
+}) : ViewModel() {
+    fun saveQuery(history: SearchHistory): List<String> = history.add(query)
+
     var query by mutableStateOf("")
         private set
     var selectedFilter by mutableStateOf<String?>(null)
@@ -49,7 +57,7 @@ internal class SearchViewModel : ViewModel() {
         searchJob = viewModelScope.launch {
             delay(400)
             try {
-                CinelabBridge.searchProvidersProgressively(appContext, value).collect { event ->
+                loader.search(appContext, value).collect { event ->
                     when (event) {
                         is CinelabBridge.SearchEvent.Progress -> {
                             updateResults(event.value.items, value)

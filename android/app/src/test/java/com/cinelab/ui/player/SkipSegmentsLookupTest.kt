@@ -51,4 +51,14 @@ class SkipSegmentsLookupTest {
         assertTrue(canStartAniListRequest(1_000, 3_100))
         assertFalse(canStartAniListRequest(3_100, 1_000))
     }
+    @Test fun `transient failures do not poison lookup cache`() = kotlinx.coroutines.test.runTest {
+        val cache = SkipLookupCache<String>()
+        val expected = listOf(SkipSegment(SkipKind.INTRO, 1000, 5000))
+        var calls = 0
+        assertTrue(cache.get("id", 1000) { calls++; null }.isEmpty())
+        assertTrue(cache.get("id", 1000) { calls++; throw java.io.IOException() }.isEmpty())
+        assertEquals(expected, cache.get("id", 1000) { calls++; expected })
+        assertEquals(expected, cache.get("id", 1000) { error("cached lookup fetched again") })
+        assertEquals(3, calls)
+    }
 }
