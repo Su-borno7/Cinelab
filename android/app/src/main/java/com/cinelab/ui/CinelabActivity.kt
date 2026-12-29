@@ -171,7 +171,13 @@ class CinelabActivity : AppCompatActivity() {
 
             // Now that plugins are loaded, call initAll() to initialize all providers
             android.util.Log.d("CinelabActivity", "Calling APIHolder.initAll()...")
-            APIHolder.initAll()
+            APIHolder.allProviders.withLock {
+                APIHolder.allProviders.forEach { provider ->
+                    try { provider.init() }
+                    catch (e: Exception) { android.util.Log.w("CinelabActivity", "Provider initialization failed: ${provider.name}", e) }
+                }
+            }
+            APIHolder.apiMap = null
             
             android.util.Log.d("CinelabActivity", "After initAll - allProviders: ${APIHolder.allProviders.size}")
 

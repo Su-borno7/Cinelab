@@ -526,11 +526,9 @@ object PluginManager {
 
         // Load all plugins as fast as possible!
         (getPluginsOnline()).toList().amap { pluginData ->
-            loadPlugin(
-                context,
-                File(pluginData.filePath),
-                pluginData
-            )
+            updateAttempt({ loadPlugin(context, File(pluginData.filePath), pluginData) }) {
+                Log.w(TAG, "Failed to load plugin: ${pluginData.internalName}", it)
+            }
         }
     }
 
@@ -697,6 +695,7 @@ object PluginManager {
         val fileName = file.nameWithoutExtension
         val filePath = file.absolutePath
         currentlyLoading = fileName
+        var inserted = false
         Log.i(TAG, "Loading plugin: $data")
 
         return try {
@@ -762,6 +761,7 @@ object PluginManager {
             }
             synchronized(plugins) {
                 plugins[filePath] = pluginInstance
+                inserted = true
             }
             synchronized(classLoaders) {
                 classLoaders[loader] = pluginInstance
@@ -778,6 +778,8 @@ object PluginManager {
             currentlyLoading = null
             true
         } catch (e: Throwable) {
+            if (inserted) unloadPlugin(filePath)
+            if (e is kotlinx.coroutines.CancellationException) throw e
             Log.e(TAG, "Failed to load $file: ${Log.getStackTraceString(e)}")
             showToast(
                 // context.getActivity(), // we are not always on the main thread
@@ -901,6 +903,8 @@ object PluginManager {
                 setPluginData(data)
                 true
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             logError(e)
             return false
