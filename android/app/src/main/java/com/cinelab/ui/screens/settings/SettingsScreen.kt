@@ -47,7 +47,6 @@ fun SettingsScreen(
     val playerPreferences = remember(context) { PlayerPreferences(context) }
     var subtitleSize by remember { mutableStateOf(playerPreferences.subtitleSize) }
     var subtitleColor by remember { mutableStateOf(playerPreferences.subtitleColor) }
-    var skipIntroSeconds by remember { mutableIntStateOf(playerPreferences.skipIntroSeconds) }
     var autoNextEpisode by remember { mutableStateOf(playerPreferences.autoNextEpisode) }
 
     // Appearance settings
@@ -147,19 +146,6 @@ fun SettingsScreen(
         // not consume them. Avoid presenting them as working controls.
         item(key = "playback") {
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
-                SettingsRow(label = "Skip intro duration", hint = "Used by the player’s manual skip button") {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        GhostButton(text = "−", small = true, onClick = {
-                            skipIntroSeconds = (skipIntroSeconds - 5).coerceAtLeast(5)
-                            playerPreferences.skipIntroSeconds = skipIntroSeconds
-                        })
-                        Text("${skipIntroSeconds}s", color = colors.text)
-                        GhostButton(text = "+", small = true, onClick = {
-                            skipIntroSeconds = (skipIntroSeconds + 5).coerceAtMost(300)
-                            playerPreferences.skipIntroSeconds = skipIntroSeconds
-                        })
-                    }
-                }
                 SettingsRow(label = "Auto next episode", hint = "Show a countdown when an episode ends") {
                     Switch(checked = autoNextEpisode, onCheckedChange = {
                         autoNextEpisode = it; playerPreferences.autoNextEpisode = it
@@ -262,6 +248,8 @@ fun SettingsScreen(
                     )
                 }
 
+                Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",
+                    color = colors.textMuted, fontSize = 11.sp, modifier = Modifier.padding(vertical = 8.dp))
                 Text(com.cinelab.ui.updates.UPDATE_CREDIT, color = colors.accent,
                     fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 12.dp))
 

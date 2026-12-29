@@ -7,10 +7,6 @@ import androidx.preference.PreferenceManager
 internal class PlayerPreferences(context: Context) {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
-    var skipIntroSeconds: Int
-        get() = prefs.getInt("cinelab_skip_intro_seconds", 85).coerceIn(5, 300)
-        set(value) { prefs.edit().putInt("cinelab_skip_intro_seconds", value.coerceIn(5, 300)).apply() }
-
     var autoNextEpisode: Boolean
         get() = prefs.getBoolean("cinelab_auto_next_episode", true)
         set(value) { prefs.edit().putBoolean("cinelab_auto_next_episode", value).apply() }
@@ -33,18 +29,11 @@ internal enum class SubtitleColor(val label: String, val argb: Int) {
     CYAN("Cyan", android.graphics.Color.CYAN),
 }
 
-internal fun skipIntroTarget(positionMs: Long, durationMs: Long, seconds: Int): Long {
+internal fun seekForwardTarget(positionMs: Long, durationMs: Long, seconds: Int): Long {
     val start = positionMs.coerceAtLeast(0)
     val offset = seconds.coerceIn(5, 300) * 1000L
     val target = if (start > Long.MAX_VALUE - offset) Long.MAX_VALUE else start + offset
     return if (durationMs > 0) target.coerceAtMost(durationMs) else target
-}
-
-/** Skip is useful only during the opening and never at the end of playback. */
-internal fun shouldShowSkipIntro(playbackState: Int, positionMs: Long, durationMs: Long, seconds: Int): Boolean {
-    if (playbackState == androidx.media3.common.Player.STATE_ENDED) return false
-    if (durationMs > 0 && positionMs >= (durationMs - 2_000L).coerceAtLeast(0L)) return false
-    return positionMs < seconds.coerceIn(5, 300) * 1_000L + 15_000L
 }
 
 /** Countdown only starts once for an ended episode with a known successor. */

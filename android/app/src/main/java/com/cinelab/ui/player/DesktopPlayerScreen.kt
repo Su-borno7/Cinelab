@@ -177,7 +177,6 @@ fun DesktopPlayerScreen(
     var nextCountdown by remember(providerName, providerUrl) { mutableStateOf<Int?>(null) }
     val downloadTitleUrl = if (isEpisode) parentUrl else providerUrl
     val canDownload = providerName.isNotBlank() && providerUrl.isNotBlank() && downloadTitleUrl.isNotBlank()
-    var skipSeconds by remember { mutableIntStateOf(subtitleAppearance.skipIntroSeconds) }
     var playerSubtitleSize by remember { mutableStateOf(subtitleAppearance.subtitleSize) }
     var playerSubtitleColor by remember { mutableStateOf(subtitleAppearance.subtitleColor) }
     var rememberPosition by remember { mutableStateOf(CinelabBridge.getPref(context, "remember_pos", true)) }
@@ -1294,7 +1293,7 @@ fun DesktopPlayerScreen(
                             if (!isInPip && !playerPanelOpen) {
                                 val backwards = position.x < size.width / 2f
                                 val target = if (backwards) (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
-                                    else skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, 10)
+                                    else seekForwardTarget(exoPlayer.currentPosition, exoPlayer.duration, 10)
                                 exoPlayer.seekTo(target)
                                 seekFeedback = (if (backwards) "−10s" else "+10s") to SystemClock.elapsedRealtime()
                             }
@@ -1689,13 +1688,6 @@ fun DesktopPlayerScreen(
                             }
                             item {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Skip intro: ${skipSeconds}s", modifier = Modifier.weight(1f), color = Color.White)
-                                    PlayerPill("−5s") { skipSeconds = (skipSeconds - 5).coerceAtLeast(5); subtitleAppearance.skipIntroSeconds = skipSeconds }
-                                    PlayerPill("+5s") { skipSeconds = (skipSeconds + 5).coerceAtMost(300); subtitleAppearance.skipIntroSeconds = skipSeconds }
-                                }
-                            }
-                            item {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text("Subtitle size", modifier = Modifier.weight(1f), color = Color.White)
                                     PlayerPill(playerSubtitleSize.label) {
                                         playerSubtitleSize = SubtitleSize.entries[(playerSubtitleSize.ordinal + 1) % SubtitleSize.entries.size]
@@ -1742,11 +1734,6 @@ fun DesktopPlayerScreen(
                 // Bottom actions scroll on narrow landscape screens instead of shrinking hit targets.
                 Column(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .navigationBarsPadding().displayCutoutPadding().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    if (shouldShowSkipIntro(playbackState, currentPosition, duration, skipSeconds)) {
-                        PlayerPill("Skip Intro (+${skipSeconds}s)", modifier = Modifier.align(Alignment.End)) {
-                            exoPlayer.seekTo(skipIntroTarget(exoPlayer.currentPosition, exoPlayer.duration, skipSeconds))
-                        }
-                    }
                     SeekBar(currentPosition = currentPosition, duration = duration, bufferedPosition = bufferedPosition,
                         onSeek = { exoPlayer.seekTo(it) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
