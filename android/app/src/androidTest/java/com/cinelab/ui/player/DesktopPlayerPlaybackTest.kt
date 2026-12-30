@@ -7,6 +7,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.swipe
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,6 +155,35 @@ class DesktopPlayerPlaybackTest {
         }
         rule.onNodeWithText("Subtitles:", substring = true).performClick()
         rule.onNodeWithText("Off").assertExists()
+    }
+
+    @Test fun sliderThumbAlignedAndTouchScrubbingWorksAtSeekAndVolumeWidths() {
+        val current = mutableStateOf(0f)
+        val width = mutableStateOf(320.dp)
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                SlimPlayerSlider(current.value, { current.value = it },
+                    Modifier.width(width.value).testTag("test-slider"), buffered = 0.7f)
+            } }
+        }
+        for (sliderWidth in listOf(320.dp, 84.dp)) {
+            rule.runOnIdle { width.value = sliderWidth }
+            for (fraction in listOf(0f, 0.5f, 1f)) {
+                rule.runOnIdle { current.value = fraction }
+                val track = rule.onNodeWithTag("player-slider-track", useUnmergedTree = true)
+                    .fetchSemanticsNode().boundsInRoot
+                val thumb = rule.onNodeWithTag("player-slider-thumb", useUnmergedTree = true)
+                    .fetchSemanticsNode().boundsInRoot
+                assertEquals(track.center.y, thumb.center.y, 2f)
+                assertEquals(track.left + track.width * fraction, thumb.center.x, 2f)
+            }
+            rule.onNodeWithTag("test-slider").performTouchInput { click(Offset(width * 0.25f, height / 2f)) }
+            rule.runOnIdle { assertTrue("tap should seek", current.value in 0.1f..0.4f) }
+            rule.onNodeWithTag("test-slider").performTouchInput {
+                swipe(Offset(width * 0.25f, height / 2f), Offset(width * 0.8f, height / 2f))
+            }
+            rule.runOnIdle { assertTrue("drag should seek", current.value > 0.7f) }
+        }
     }
 
     @Test fun skipPillsStayActionableWithControlsHidden() {

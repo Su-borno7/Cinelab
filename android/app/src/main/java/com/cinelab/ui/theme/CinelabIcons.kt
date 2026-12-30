@@ -400,14 +400,10 @@ object CinelabIcons {
     val Fullscreen: ImageVector by lazy {
         ImageVector.Builder(name = "Fullscreen", defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
             path(fill = SolidColor(Color.Black)) {
-                moveTo(7f, 14f); horizontalLineTo(5f); verticalLineTo(5f)
-                horizontalLineTo(14f); verticalLineTo(7f); horizontalLineTo(7f); close()
-                moveTo(5f, 19f); horizontalLineTo(10f); verticalLineTo(17f)
-                horizontalLineTo(7f); verticalLineTo(14f); horizontalLineTo(5f); close()
-                moveTo(17f, 17f); verticalLineTo(14f); horizontalLineTo(19f)
-                verticalLineTo(19f); horizontalLineTo(14f); verticalLineTo(17f); close()
-                moveTo(14f, 5f); verticalLineTo(7f); horizontalLineTo(17f)
-                verticalLineTo(10f); horizontalLineTo(19f); verticalLineTo(5f); close()
+                moveTo(5f, 10f); horizontalLineTo(7f); verticalLineTo(7f); horizontalLineTo(10f); verticalLineTo(5f); horizontalLineTo(5f); close()
+                moveTo(14f, 5f); verticalLineTo(7f); horizontalLineTo(17f); verticalLineTo(10f); horizontalLineTo(19f); verticalLineTo(5f); close()
+                moveTo(5f, 19f); horizontalLineTo(10f); verticalLineTo(17f); horizontalLineTo(7f); verticalLineTo(14f); horizontalLineTo(5f); close()
+                moveTo(17f, 17f); verticalLineTo(14f); horizontalLineTo(19f); verticalLineTo(19f); horizontalLineTo(14f); verticalLineTo(17f); close()
             }
         }.build()
     }
@@ -492,9 +488,7 @@ object CinelabIcons {
                 moveTo(5f, 16f); horizontalLineTo(8f); verticalLineTo(19f)
                 horizontalLineTo(10f); verticalLineTo(14f); horizontalLineTo(5f)
                 close()
-                moveTo(8f, 5f); horizontalLineTo(5f); verticalLineTo(10f)
-                horizontalLineTo(10f); verticalLineTo(8f); horizontalLineTo(8f)
-                close()
+                moveTo(8f, 5f); verticalLineTo(8f); horizontalLineTo(5f); verticalLineTo(10f); horizontalLineTo(10f); verticalLineTo(5f); close()
                 moveTo(14f, 19f); horizontalLineTo(16f); verticalLineTo(16f)
                 horizontalLineTo(19f); verticalLineTo(14f); horizontalLineTo(14f)
                 close()

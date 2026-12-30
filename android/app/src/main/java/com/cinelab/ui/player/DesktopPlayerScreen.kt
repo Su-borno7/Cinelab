@@ -1878,12 +1878,18 @@ private fun SeekBar(
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SlimPlayerSlider(value: Float, onValueChange: (Float) -> Unit,
+internal fun SlimPlayerSlider(value: Float, onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier, buffered: Float = 0f) {
     Slider(value = value.coerceIn(0f, 1f), onValueChange = onValueChange, modifier = modifier,
-        thumb = { Box(Modifier.size(12.dp).background(Color(0xFFE50914), CircleShape)) },
+        // Material measures the thumb with the slider's minimum touch height. Center the
+        // visible dot within that measured area, rather than drawing at its top edge.
+        thumb = {
+            Box(Modifier.width(12.dp).height(48.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(12.dp).testTag("player-slider-thumb").background(Color(0xFFE50914), CircleShape))
+            }
+        },
         track = {
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.16f))) {
+            Box(Modifier.fillMaxWidth().height(4.dp).testTag("player-slider-track").clip(CircleShape).background(Color.White.copy(alpha = 0.16f))) {
                 Box(Modifier.fillMaxWidth(buffered.coerceIn(0f, 1f)).fillMaxHeight().background(Color.White.copy(alpha = 0.35f)))
                 Box(Modifier.fillMaxWidth(value.coerceIn(0f, 1f)).fillMaxHeight().background(Color(0xFFE50914)))
             }
