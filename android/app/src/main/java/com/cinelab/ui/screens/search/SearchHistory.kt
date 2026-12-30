@@ -14,7 +14,7 @@ class SearchHistory(context: Context) {
 
     fun add(query: String): List<String> {
         val value = query.trim()
-        if (value.length < 3) return entries()
+        if (value.length < 2) return entries()
         return save((listOf(value) + entries().filterNot { it.equals(value, ignoreCase = true) }).take(20))
     }
 

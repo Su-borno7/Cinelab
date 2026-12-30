@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import coil3.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.navigation.CinelabDestination
 import com.cinelab.ui.components.*
@@ -72,6 +75,7 @@ fun SearchScreen(navController: NavHostController) {
             query = query,
             onQueryChange = { model.setQuery(context, it) },
             onSearch = {
+                model.dismissSuggestions()
                 history = model.saveQuery(historyStore)
             },
             onClear = {
@@ -80,6 +84,24 @@ fun SearchScreen(navController: NavHostController) {
             focusRequester = focusRequester,
         )
 
+        if (model.suggestions.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())
+                .background(colors.surface2, RoundedCornerShape(10.dp))) {
+                model.suggestions.forEach { item ->
+                    Row(Modifier.fillMaxWidth().clickable {
+                        history = model.selectSuggestion(context, item, historyStore)
+                    }.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        AsyncImage(model = item.posterUrl, contentDescription = null,
+                            modifier = Modifier.size(width = 32.dp, height = 46.dp).clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(item.title, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                            Text(listOfNotNull(item.year, if (item.typeLabel == "Movie") "Movie" else "TV").joinToString(" · "), color = colors.textMuted, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
 
         if (query.isBlank() && history.isNotEmpty()) {

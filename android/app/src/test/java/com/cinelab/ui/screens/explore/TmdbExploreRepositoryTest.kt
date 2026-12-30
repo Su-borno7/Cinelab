@@ -28,4 +28,13 @@ class TmdbExploreRepositoryTest {
         assertFalse(exploreAvailable("   "))
         assertTrue(exploreAvailable("x"))
     }
+    @Test fun paginationDeduplicatesByMediaTypeAndIdAndHandlesEmptyOrError() {
+        val first = parseExplorePage("""{"page":1,"total_pages":999,"results":[{"id":1,"media_type":"movie","title":"One"},{"id":1,"media_type":"tv","name":"Show"}]}""", "all")
+        val second = parseExplorePage("""{"page":2,"total_pages":999,"results":[{"id":1,"media_type":"movie","title":"One"},{"id":2,"media_type":"movie","title":"Two"}]}""", "all")
+        val combined = appendExplorePage(first.items, second)
+        assertEquals(listOf("movie-1", "tv-1", "movie-2"), combined.map { it.id })
+        assertEquals(500, second.totalPages)
+        assertEquals(combined, appendExplorePage(combined, null))
+        assertEquals(combined, appendExplorePage(combined, ExplorePage(emptyList(), 3, 3)))
+    }
 }

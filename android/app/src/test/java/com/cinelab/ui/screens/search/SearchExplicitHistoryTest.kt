@@ -39,4 +39,21 @@ class SearchExplicitHistoryTest {
         Assert.assertEquals(listOf("Movie"), vm.saveQuery(history)) // select result, no duplicate
         history.clear()
     }
+    @Test fun suggestionsDebounceCancelAndSelectionSavesOnlyFinalTitle() = runTest(dispatcher) {
+        val context = RuntimeEnvironment.getApplication()
+        val history = SearchHistory(context); history.clear()
+        val calls = mutableListOf<String>()
+        val vm = SearchViewModel(SearchLoader { _, _ -> flowOf(CinelabBridge.SearchEvent.Finished(CinelabBridge.SearchResult.Complete(emptyList()))) },
+            SuggestionLoader { q -> calls.add(q); listOf(PosterItem("movie-1", "Final Title", null)) }, true)
+        vm.setQuery(context, "fi"); advanceTimeBy(200); runCurrent()
+        Assert.assertTrue(calls.isEmpty())
+        vm.setQuery(context, "fin"); advanceTimeBy(301); runCurrent()
+        Assert.assertEquals(listOf("fin"), calls)
+        Assert.assertTrue(history.entries().isEmpty())
+        Assert.assertEquals(listOf("Final Title"), vm.selectSuggestion(context, vm.suggestions.single(), history))
+        runCurrent()
+        Assert.assertTrue(vm.suggestions.isEmpty())
+        Assert.assertEquals("Final Title", vm.query)
+        history.clear()
+    }
 }

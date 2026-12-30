@@ -4,6 +4,12 @@ import com.cinelab.ui.components.PosterItem
 import com.lagradost.cloudstream3.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resume
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -36,24 +42,47 @@ internal fun parseExploreGenres(body: String, type: String): List<ExploreGenre> 
         ExploreGenre(id, name, type)
     }
 }
+internal data class ExplorePage(val items: List<PosterItem>, val page: Int, val totalPages: Int)
+internal fun parseExplorePage(body: String, type: String): ExplorePage {
+    val root = JSONObject(body)
+    return ExplorePage(parseExploreTitles(body, type), root.optInt("page", 1).coerceAtLeast(1),
+        root.optInt("total_pages", 1).coerceIn(0, 500))
+}
+internal fun appendExplorePage(existing: List<PosterItem>, page: ExplorePage?): List<PosterItem> =
+    if (page == null) existing else (existing + page.items).distinctBy { it.id }
+
 internal object TmdbExploreRepository {
+    private data class Entry(val body: String, val expiresAt: Long)
     private val client = OkHttpClient.Builder().callTimeout(5, TimeUnit.SECONDS).build()
-    private val cache = ConcurrentHashMap<String, String>()
-    suspend fun fetch(path: String, genre: Int? = null): String? = withContext(Dispatchers.IO) {
-        if (!exploreAvailable(BuildConfig.TMDB_API_KEY)) return@withContext null
-        val cacheKey = "$path:$genre"
-        cache[cacheKey]?.let { return@withContext it }
-        try {
-            val url = "https://api.themoviedb.org/3/$path".toHttpUrl().newBuilder()
-                .addQueryParameter("api_key", BuildConfig.TMDB_API_KEY)
-            if (genre != null) url.addQueryParameter("with_genres", genre.toString())
-            client.newCall(Request.Builder().url(url.build()).build()).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                if (cache.size > 100) cache.clear()
-                cache[cacheKey] = body
-                body
-            }
-        } catch (_: Exception) { null }
+    private val cache = ConcurrentHashMap<String, Entry>()
+    private const val CACHE_MS = 5 * 60 * 1000L
+
+    suspend fun fetch(path: String, genre: Int? = null, page: Int? = null, query: String? = null): String? {
+        if (!exploreAvailable(BuildConfig.TMDB_API_KEY)) return null
+        val cacheKey = "$path:$genre:$page:$query"
+        cache[cacheKey]?.takeIf { it.expiresAt > android.os.SystemClock.elapsedRealtime() }?.let { return it.body }
+        val url = "https://api.themoviedb.org/3/$path".toHttpUrl().newBuilder()
+            .addQueryParameter("api_key", BuildConfig.TMDB_API_KEY)
+        if (genre != null) url.addQueryParameter("with_genres", genre.toString())
+        if (page != null) url.addQueryParameter("page", page.coerceIn(1, 500).toString())
+        if (query != null) url.addQueryParameter("query", query)
+        val body = suspendCancellableCoroutine<String?> { continuation ->
+            val call = client.newCall(Request.Builder().url(url.build()).build())
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) { if (continuation.isActive) continuation.resume(null) }
+                override fun onResponse(call: Call, response: Response) {
+                    response.use {
+                        val text = try { if (it.isSuccessful) it.body?.string() else null } catch (_: IOException) { null }
+                        if (continuation.isActive) continuation.resume(text)
+                    }
+                }
+            })
+        }
+        if (body != null) {
+            if (cache.size > 200) cache.clear()
+            cache[cacheKey] = Entry(body, android.os.SystemClock.elapsedRealtime() + CACHE_MS)
+        }
+        return body
     }
 }
