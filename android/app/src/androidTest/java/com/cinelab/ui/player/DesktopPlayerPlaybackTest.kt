@@ -159,15 +159,15 @@ class DesktopPlayerPlaybackTest {
 
     @Test fun sliderThumbAlignedAndTouchScrubbingWorksAtSeekAndVolumeWidths() {
         val current = mutableStateOf(0f)
-        val width = mutableStateOf(320.dp)
+        val sliderWidthState = mutableStateOf(320.dp)
         rule.activityRule.scenario.onActivity { activity ->
             activity.setContent { CinelabTheme {
                 SlimPlayerSlider(current.value, { current.value = it },
-                    Modifier.width(width.value).testTag("test-slider"), buffered = 0.7f)
+                    Modifier.width(sliderWidthState.value).testTag("test-slider"), buffered = 0.7f)
             } }
         }
         for (sliderWidth in listOf(320.dp, 84.dp)) {
-            rule.runOnIdle { width.value = sliderWidth }
+            rule.runOnIdle { sliderWidthState.value = sliderWidth }
             for (fraction in listOf(0f, 0.5f, 1f)) {
                 rule.runOnIdle { current.value = fraction }
                 val track = rule.onNodeWithTag("player-slider-track", useUnmergedTree = true)
