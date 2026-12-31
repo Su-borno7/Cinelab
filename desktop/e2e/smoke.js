@@ -176,6 +176,9 @@ async function introToggle(window) {
     assert.ok(storedOff, `playPreRollIntro:false persisted to ${settingsFile}`);
     ok('toggle OFF persisted to store/settings.json');
 
+    // location.hash survives reload — land back on #/home first so the
+    // post-reload boot lands on the Home screen like a fresh start.
+    await window.evaluate(() => { window.location.hash = '#/home'; });
     await window.reload();
     await window.waitForFunction(() => typeof window.cinelab === 'object' && window.cinelab !== null, null, { timeout: 30000 });
     await window.waitForFunction(() => { const h = document.getElementById('screen-home'); return h && !h.hidden; }, null, { timeout: 30000 });
