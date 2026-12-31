@@ -35,16 +35,24 @@ catch (e) { console.error('[e2e] electron binary missing:', e && e.message ? e.m
 
 const WATCHDOG_MS = 150000;
 const userDataCheck = (userData) => path.join(userData, 'store', 'settings.json');
+const statusFile = path.join(artifactsDir, 'e2e-status.txt');
+function stepLog(line) {
+  try { fs.appendFileSync(statusFile, String(line) + '\n'); } catch { /* best effort */ }
+}
+process.on('uncaughtException', (err) => { stepLog(`uncaughtException: ${err && err.stack || err}`); console.error('[e2e] uncaughtException:', err && err.stack || err); process.exit(1); });
+process.on('unhandledRejection', (err) => { stepLog(`unhandledRejection: ${err && err.stack || err}`); console.error('[e2e] unhandledRejection:', err && err.stack || err); process.exit(1); });
 
 const results = [];
 const pageErrors = [];
 
 function ok(name, extra = '') {
   results.push({ name, ok: true });
+  stepLog(`ok: ${name}`);
   console.log(`  ✓ ${name}${extra ? ` — ${extra}` : ''}`);
 }
 function fail(name, err) {
   results.push({ name, ok: false, err });
+  stepLog(`FAIL: ${name}: ${err && err.stack || err}`);
   console.error(`  ✗ ${name}\n    ${err && err.message ? err.message : err}`);
 }
 

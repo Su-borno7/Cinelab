@@ -76,22 +76,31 @@ jobs:
           ldd "$BIN" 2>&1 | grep -i "not found" && echo "::error::missing shared libraries (see above)" || echo "all shared libraries resolve"
 
       - name: Run E2E smoke under xvfb
+        id: e2e
         working-directory: desktop
         run: |
+          mkdir -p e2e-artifacts
           set +e
-          xvfb-run -a npm run test:e2e 2>&1 | tee /tmp/e2e.log
-          CODE=${PIPESTATUS[0]}
-          echo "e2e exit code: $CODE"
-          if [ "$CODE" -ne 0 ]; then
-            tail -n 50 /tmp/e2e.log | while IFS= read -r line; do line="${line//%/%25}"; echo "::error::$line"; done
-            exit "$CODE"
-          fi
+          xvfb-run -a npm run test:e2e > e2e-artifacts/e2e-full.log 2>&1
+          CODE=$?
+          cat e2e-artifacts/e2e-full.log
+          echo "exit=$CODE" >> "$GITHUB_OUTPUT"
+          exit 0
 
-      - name: Upload UI screenshots
+      - name: Upload UI screenshots and full log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: desktop-e2e-screenshots
-          path: desktop/e2e-artifacts/*.png
+          path: |
+            desktop/e2e-artifacts/*.png
+            desktop/e2e-artifacts/e2e-full.log
           if-no-files-found: warn
           retention-days: 30
+
+      - name: Fail with one compact annotation (annotation cap is per check run)
+        if: steps.e2e.outputs.exit != '0'
+        working-directory: desktop
+        run: |
+          tail -n 6 e2e-artifacts/e2e-full.log | tr '\r\n' ' ' | cut -c1-900             | while IFS= read -r line; do echo "::error::e2e failed (see artifact desktop-e2e-screenshots): $line"; done
+          exit 1
