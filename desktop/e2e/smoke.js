@@ -57,7 +57,7 @@ async function launchApp(tmpRoot, label) {
   const userDataDir = path.join(tmpRoot, 'user-data');
   fs.mkdirSync(userDataDir, { recursive: true });
   const app = await _electron.launch({
-    args: [desktopRoot, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
+    args: [desktopRoot, `--user-data-dir=${userDataDir}`, '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
     cwd: desktopRoot,
     env: {
       ...process.env,
@@ -90,9 +90,22 @@ async function waitScreen(window, id) {
   }, id, { timeout: 15000 });
 }
 
-async function shoot(window, name) {
+async function shoot(window, name, electronApp) {
   const file = path.join(artifactsDir, name);
-  await window.screenshot({ path: file });
+  try {
+    await window.screenshot({ path: file });
+  } catch (err) {
+    // Headless fallback: capture straight from the main process' webContents —
+    // CDP Page.captureScreenshot can't always grab a frame without a GPU/WM.
+    const b64 = await electronApp.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      if (!win) throw new Error('no BrowserWindow to capture');
+      const img = await win.webContents.capturePage();
+      return img.toPNG().toString('base64');
+    });
+    fs.writeFileSync(file, Buffer.from(b64, 'base64'));
+    console.log(`  📸 ${name} (via webContents.capturePage fallback: ${err && err.message ? err.message : err})`);
+  }
   const kb = (fs.statSync(file).size / 1024).toFixed(1);
   console.log(`  📸 ${name} (${kb} KB)`);
   return file;
@@ -117,19 +130,20 @@ async function introToggle(window) {
     assert.equal(await window.evaluate(() => typeof window.cinelab === 'object' && window.cinelab !== null), true, 'window.cinelab bridge present');
     ok('preload bridge window.cinelab present');
 
-    await shoot(window, 'home.png');
+    await window.bringToFront();
+    await shoot(window, 'home.png', app);
     ok('home.png captured');
 
     await window.click('[data-nav="search"]');
     await waitScreen(window, 'screen-search');
-    await shoot(window, 'search.png');
+    await shoot(window, 'search.png', app);
     ok('navigation Home → Search works');
 
     await window.click('[data-nav="settings"]');
     await waitScreen(window, 'screen-settings');
     const checkbox = await introToggle(window);
     assert.equal(await checkbox.isChecked(), true, 'toggle defaults ON on a fresh profile');
-    await shoot(window, 'settings.png');
+    await shoot(window, 'settings.png', app);
     ok('navigation Search → Settings works; toggle defaults ON');
 
     await checkbox.click();
