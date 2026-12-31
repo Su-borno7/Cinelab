@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import com.cinelab.ui.theme.CinelabIcons
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -58,6 +59,7 @@ import com.cinelab.ui.bridge.CinelabBridge
 import com.cinelab.ui.downloads.DownloadPickerDialog
 import com.cinelab.ui.components.liquidGlass
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -134,10 +136,11 @@ fun DesktopPlayerScreen(
     posterUrl: String = "",
     seasonName: String? = null,
     episodeNumber: Int? = null,
-    onNextEpisode: (String, String, String?, Int?) -> Unit = { _, _, _, _ -> },
+    onNextEpisode: (String, String, String?, Int?, Boolean) -> Unit = { _, _, _, _, _ -> },
     linkExtractor: PlayerLinkExtractor = defaultPlayerLinkExtractor,
     rememberProgress: Boolean = true,
     isBackupAttempt: Boolean = false,
+    isAutoNext: Boolean = false,
     onExtractionFinished: ((Boolean, Long) -> Unit)? = null,
     tryBackupSource: (suspend () -> Boolean)? = null,
     nextEpisodeResolver: PlayerNextEpisodeResolver? = null,
@@ -148,6 +151,30 @@ fun DesktopPlayerScreen(
     val activity = context as? Activity
     val isInPip = (activity as? com.cinelab.ui.CinelabActivity)?.playerInPictureInPicture == true
     val scope = rememberCoroutineScope()
+
+    // Decide from the persisted position in parallel with provider extraction. A recreated
+    // destination remembers that an intro already started and must not replay it.
+    var introShown by rememberSaveable { mutableStateOf(false) }
+    var introBlocking by remember { mutableStateOf(
+        shouldPlayPreRollIntro(subtitleAppearance.playPreRollIntro, 0L, isAutoNext, isBackupAttempt, introShown)
+    ) }
+    var showIntro by remember { mutableStateOf(false) }
+    val progressLookup = remember(providerName, providerUrl, rememberProgress) {
+        scope.async(Dispatchers.IO) {
+            try {
+                if (rememberProgress && CinelabBridge.getPref(context, "remember_pos", true))
+                    CinelabBridge.getWatchProgress(providerUrl, providerName) else null
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        }
+    }
+    LaunchedEffect(progressLookup) {
+        val progress = progressLookup.await()
+        if (shouldPlayPreRollIntro(subtitleAppearance.playPreRollIntro, progress?.first ?: 0L,
+                isAutoNext, isBackupAttempt, introShown) && !isInPip) {
+            introShown = true
+            showIntro = true
+        } else introBlocking = false
+    }
 
     // Extraction state
     var links by remember { mutableStateOf<List<CinelabBridge.ExtractedLink>>(emptyList()) }
@@ -211,15 +238,15 @@ fun DesktopPlayerScreen(
     var seekFeedback by remember { mutableStateOf<Pair<String, Long>?>(null) }
     LaunchedEffect(seekFeedback) { if (seekFeedback != null) { delay(700); seekFeedback = null } }
     var next by remember(providerName, providerUrl, parentUrl) { mutableStateOf<PlayerNextEpisode?>(null) }
-    fun requestEpisode(episode: PlayerNextEpisode?) {
+    fun requestEpisode(episode: PlayerNextEpisode?, auto: Boolean = false) {
         episode ?: return
         if (nextDispatched) return
         nextDispatched = true
         nextCountdown = null
-        onNextEpisode(episode.url, episode.title, episode.season, episode.number)
+        onNextEpisode(episode.url, episode.title, episode.season, episode.number, auto)
     }
 
-    fun requestNextEpisode() = requestEpisode(next)
+    fun requestNextEpisode(auto: Boolean = false) = requestEpisode(next, auto)
 
     var skipSegments by remember(providerName, providerUrl, parentUrl) { mutableStateOf<List<SkipSegment>>(emptyList()) }
     var skippedSegment by remember(providerName, providerUrl) { mutableStateOf<SkipSegment?>(null) }
@@ -331,6 +358,10 @@ fun DesktopPlayerScreen(
         ExoPlayer.Builder(context, renderers)
             .setTrackSelector(trackSelector)
             .build()
+    }
+
+    LaunchedEffect(introBlocking, exoPlayer) {
+        if (!introBlocking && exoPlayer.mediaItemCount > 0) exoPlayer.play()
     }
 
     // Session files are parsed independently of provider tracks so adding one does
@@ -819,17 +850,12 @@ fun DesktopPlayerScreen(
             
                 // Read history on IO before starting this source, so an old read cannot seek a new source.
 
-                val savedProgress = if (rememberProgress) {
-                    withContext(Dispatchers.IO) {
-                        if (CinelabBridge.getPref(context, "remember_pos", true))
-                            CinelabBridge.getWatchProgress(providerUrl, providerName) else null
-                    }
-                } else null
+                val savedProgress = progressLookup.await()
 
                 exoPlayer.setMediaSource(mergedSource)
 
                 exoPlayer.prepare()
-                exoPlayer.playWhenReady = true
+                exoPlayer.playWhenReady = !introBlocking
 
                 // Restore saved watch position (continue watching)
                 if (savedProgress != null) {
@@ -898,7 +924,7 @@ fun DesktopPlayerScreen(
                     remaining = nextCountdownSecond(remaining)
                     nextCountdown = remaining
                 }
-                requestNextEpisode()
+                requestNextEpisode(auto = true)
             } finally {
                 nextCountdown = null
             }
@@ -1250,6 +1276,11 @@ fun DesktopPlayerScreen(
             .fillMaxSize()
             .background(Color(0xFF050403))
     ) {
+        if (showIntro) {
+            PreRollIntro(finishImmediately = isInPip, onFinished = { showIntro = false; introBlocking = false })
+            return
+        }
+
         // Extracting state
         if (isExtracting) {
             if (!isInPip) {
@@ -1367,7 +1398,7 @@ fun DesktopPlayerScreen(
                     .testTag("auto-next-countdown"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Next episode in ${remaining}s", color = Color.White, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PlayerPill("Play now", primary = true) { requestNextEpisode() }
+                        PlayerPill("Play now", primary = true) { requestNextEpisode(auto = true) }
                         PlayerPill("Cancel") { autoNextCancelled = true; nextCountdown = null }
                     }
                 }
@@ -1381,7 +1412,7 @@ fun DesktopPlayerScreen(
                     .padding(end = 16.dp, bottom = if (showControls) 120.dp else 24.dp).zIndex(4f),
             ) { segment ->
                 skippedSegment = segment
-                if (segment.kind == SkipKind.OUTRO && isEpisode && autoNextEnabled && next != null) requestNextEpisode()
+                if (segment.kind == SkipKind.OUTRO && isEpisode && autoNextEnabled && next != null) requestNextEpisode(auto = true)
                 else exoPlayer.seekTo(segment.endMs)
             }
         }

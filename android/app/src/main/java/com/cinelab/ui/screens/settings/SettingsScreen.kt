@@ -48,6 +48,7 @@ fun SettingsScreen(
     var subtitleSize by remember { mutableStateOf(playerPreferences.subtitleSize) }
     var subtitleColor by remember { mutableStateOf(playerPreferences.subtitleColor) }
     var autoNextEpisode by remember { mutableStateOf(playerPreferences.autoNextEpisode) }
+    var playPreRollIntro by remember { mutableStateOf(playerPreferences.playPreRollIntro) }
 
     // Appearance settings
     var themeIndex by remember { mutableIntStateOf(CinelabBridge.getPrefString(context, "theme_mode", "0").toIntOrNull() ?: 0) }
@@ -146,6 +147,11 @@ fun SettingsScreen(
         // not consume them. Avoid presenting them as working controls.
         item(key = "playback") {
             SettingsCard(title = "PLAYBACK", subtitle = "Player behaviour") {
+                SettingsRow(label = "Play intro before content", hint = "Show the Cinelab intro on fresh playback") {
+                    Switch(checked = playPreRollIntro, onCheckedChange = {
+                        playPreRollIntro = it; playerPreferences.playPreRollIntro = it
+                    }, colors = switchColors())
+                }
                 SettingsRow(label = "Auto next episode", hint = "Show a countdown when an episode ends") {
                     Switch(checked = autoNextEpisode, onCheckedChange = {
                         autoNextEpisode = it; playerPreferences.autoNextEpisode = it

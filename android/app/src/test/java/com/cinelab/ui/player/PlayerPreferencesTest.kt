@@ -61,4 +61,22 @@ class PlayerPreferencesTest {
         assertEquals(4, nextCountdownSecond(5)); assertEquals(0, nextCountdownSecond(1)); assertEquals(0, nextCountdownSecond(0))
     }
 
+    @Test fun `pre roll triggers only on fresh eligible sessions`() {
+        fun allowed(enabled: Boolean = true, position: Long = 0, auto: Boolean = false,
+                    fallback: Boolean = false, shown: Boolean = false) =
+            shouldPlayPreRollIntro(enabled, position, auto, fallback, shown)
+        assertTrue(allowed()) // fresh movie or episode
+        assertFalse(allowed(enabled = false))
+        assertFalse(allowed(position = 1))
+        assertFalse(allowed(auto = true))
+        assertFalse(allowed(fallback = true))
+        assertFalse(allowed(shown = true))
+    }
+    @Test fun `intro setting defaults on and persists`() {
+        val prefs = PlayerPreferences(context)
+        assertTrue(prefs.playPreRollIntro)
+        prefs.playPreRollIntro = false
+        assertFalse(PlayerPreferences(context).playPreRollIntro)
+    }
+
 }

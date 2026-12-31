@@ -7,6 +7,10 @@ import androidx.preference.PreferenceManager
 internal class PlayerPreferences(context: Context) {
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
 
+    var playPreRollIntro: Boolean
+        get() = prefs.getBoolean("cinelab_play_preroll_intro", true)
+        set(value) { prefs.edit().putBoolean("cinelab_play_preroll_intro", value).apply() }
+
     var autoNextEpisode: Boolean
         get() = prefs.getBoolean("cinelab_auto_next_episode", true)
         set(value) { prefs.edit().putBoolean("cinelab_auto_next_episode", value).apply() }
@@ -43,3 +47,7 @@ internal fun shouldStartAutoNext(ended: Boolean, isEpisode: Boolean, enabled: Bo
     ended && isEpisode && enabled && hasNext && !panelOpen && !cancelled && !alreadyDispatched
 
 internal fun nextCountdownSecond(seconds: Int): Int = (seconds - 1).coerceAtLeast(0)
+
+internal fun shouldPlayPreRollIntro(enabled: Boolean, resumePositionMs: Long, autoNext: Boolean,
+                                   retryOrFallback: Boolean, alreadyShown: Boolean): Boolean =
+    enabled && resumePositionMs <= 0L && !autoNext && !retryOrFallback && !alreadyShown

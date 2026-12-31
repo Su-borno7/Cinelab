@@ -67,8 +67,11 @@ class DesktopPlayerPlaybackTest {
     private val videoRequest = AtomicReference<RecordedRequest>()
     private val brokenRequested = AtomicBoolean(false)
     private val validRequested = AtomicBoolean(false)
+    private var originalIntroPreference = true
 
     @Before fun setUp() {
+        originalIntroPreference = PlayerPreferences(rule.activity).playPreRollIntro
+        PlayerPreferences(rule.activity).playPreRollIntro = false
         val bytes = InstrumentationRegistry.getInstrumentation().context.assets
             .open("cinelab-fixture.mp4").use { it.readBytes() }
         server = MockWebServer()
@@ -101,7 +104,10 @@ class DesktopPlayerPlaybackTest {
         server.start()
     }
 
-    @After fun tearDown() { if (::server.isInitialized) server.shutdown() }
+    @After fun tearDown() {
+        PlayerPreferences(rule.activity).playPreRollIntro = originalIntroPreference
+        if (::server.isInitialized) server.shutdown()
+    }
 
     private fun findPlayer(view: View): Player? {
         if (view is PlayerView) return view.player
@@ -186,6 +192,25 @@ class DesktopPlayerPlaybackTest {
         }
     }
 
+    @Test fun introBuffersContentInParallelAndCanBeSkipped() {
+        PlayerPreferences(rule.activity).playPreRollIntro = true
+        val extractor = PlayerLinkExtractor { _, _, _ ->
+            extractionCount.incrementAndGet()
+            listOf(CinelabBridge.ExtractedLink(url = server.url("/video.mp4").toString(), name = "Test",
+                referer = "", quality = 720, headers = emptyMap(), type = "mp4"))
+        }
+        rule.activityRule.scenario.onActivity { activity ->
+            activity.setContent { CinelabTheme {
+                DesktopPlayerScreen("test", "fresh-preroll", "Test", linkExtractor = extractor,
+                    rememberProgress = false, onBack = {})
+            } }
+        }
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("preroll-skip").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(4_000) { extractionCount.get() > 0 && server.requestCount > 0 }
+        rule.onNodeWithTag("preroll-skip").performClick()
+        rule.waitUntil(10_000) { readPlayer { it.playbackState == Player.STATE_READY && it.isPlaying } }
+    }
+
     @Test fun skipPillsStayActionableWithControlsHidden() {
         val clicked = AtomicReference<SkipSegment>()
         rule.activityRule.scenario.onActivity { activity ->
@@ -227,7 +252,7 @@ class DesktopPlayerPlaybackTest {
                     DesktopPlayerScreen("test", "episode-1", "Test", isEpisode = true, parentUrl = "series",
                         linkExtractor = extractor, rememberProgress = false,
                         nextEpisodeResolver = PlayerNextEpisodeResolver { _, _, _ -> PlayerNextEpisode("episode-2", "Next", "1", 2) },
-                        onNextEpisode = { _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
+                        onNextEpisode = { _, _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
                 } }
             }
             awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.duration > 0 } }
@@ -262,7 +287,7 @@ class DesktopPlayerPlaybackTest {
                     DesktopPlayerScreen("test", "episode-1", "Test", isEpisode = true, parentUrl = "series",
                         linkExtractor = extractor, rememberProgress = false,
                         nextEpisodeResolver = PlayerNextEpisodeResolver { _, _, _ -> PlayerNextEpisode("episode-2", "Next", "1", 2) },
-                        onNextEpisode = { _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
+                        onNextEpisode = { _, _, _, _, _ -> calls.incrementAndGet() }, onBack = {})
                 } }
             }
             awaitWithDiagnostics { readPlayer { it.playbackState == Player.STATE_READY && it.duration > 0 } }
