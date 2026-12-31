@@ -907,13 +907,14 @@ app.whenReady().then(async () => {
   registerIpc();
   createWindow();
   // One-time first-open credit. Flags live outside settings.json so the renderer
-  // never sees or writes the marker.
-  if (!state.getFlag('madeWithSubornoShownV1')) {
+  // never sees or writes the marker. Suppressed under CINELAB_E2E (native dialog
+  // can't be dismissed from Playwright's CDP-driven keyboard).
+  if (!process.env.CINELAB_E2E && !state.getFlag('madeWithSubornoShownV1')) {
     state.setFlag('madeWithSubornoShownV1', true);
     pendingFirstOpenCredit = true; // shown by createWindow's ready-to-show handler, parented to mainWindow
   }
   seedVerifiedCatalogueRepo();
-  autoCheckUpdates();
+  if (!process.env.CINELAB_E2E) autoCheckUpdates(); // no update prompt may appear over the settings screen in E2E runs
   reachability.probeInBackground().then((ok) => {
     const s = reachability.status();
     console.log(`[reachability] raw.githubusercontent.com ${ok ? 'reachable' : 'unreachable'} — consecutive failures: ${s.consecutiveFailures}${s.forceRaw ? ', auto-proxy undone by user (raw pinned)' : ''}${s.autoProxied ? ', jsDelivr auto-active' : ''}`);

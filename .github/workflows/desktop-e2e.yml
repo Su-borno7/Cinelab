@@ -1,0 +1,63 @@
+name: Desktop E2E (Playwright)
+
+# Playwright Electron smoke test for the desktop app: boots the real Electron binary
+# under a virtual display, checks the preload bridge + navigation, verifies the
+# "Play intro before content" setting persists across reload/relaunch, and captures
+# UI screenshots as workflow artifacts (uploaded even on failure).
+#
+# Kept separate from `npm test` (fast jsdom unit tests) — this job downloads the
+# Electron binary, so it's heavier by design.
+
+on:
+  push:
+    paths: ['desktop/**']
+  pull_request:
+    paths: ['desktop/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: Playwright Electron smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install system libraries for Electron + xvfb
+        run: |
+          sudo apt-get update
+          # ubuntu-latest is 24.04 (t64 package suffixes); fall back to pre-noble names.
+          sudo apt-get install -y xvfb libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libdrm2 libgtk-3-0t64 libgbm1 libasound2t64 \
+            || sudo apt-get install -y xvfb libnss3 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 libgbm1 libasound2
+
+      - name: Install npm dependencies (downloads the Electron binary)
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+
+      - name: Verify Electron binary
+        working-directory: desktop
+        run: npx electron --version
+
+      - name: Run E2E smoke under xvfb
+        working-directory: desktop
+        run: xvfb-run -a npm run test:e2e
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e-screenshots
+          path: desktop/e2e-artifacts/*.png
+          if-no-files-found: warn
+          retention-days: 30

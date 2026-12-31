@@ -10,6 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "test:e2e": "node e2e/smoke.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
     "dist:linux": "electron-builder --linux",
@@ -29,7 +30,8 @@
   "devDependencies": {
     "electron": "45.4.1",
     "electron-builder": "26.18.0",
-    "jsdom": "^31.0.1"
+    "jsdom": "^31.0.1",
+    "playwright-core": "^1.66.1"
   },
   "build": {
     "appId": "com.cinelab.app",

@@ -42,3 +42,6 @@ website/download/
 
 # Never commit the baked TMDB key (CI writes it before packaging)
 desktop/resources/tmdb.key
+
+# Playwright Electron e2e artifacts (uploaded as CI artifacts)
+desktop/e2e-artifacts/

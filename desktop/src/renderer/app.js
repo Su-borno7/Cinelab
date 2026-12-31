@@ -4819,6 +4819,7 @@ function teardownPreroll({ silent = false } = {}) {
   prerollSkipBtn.removeEventListener('click', session.onSkipClick);
   prerollEl.removeEventListener('click', session.onContainerClick);
   document.removeEventListener('keydown', session.onKey, true);
+  try { prerollVideo.muted = true; } catch { /* ignore */ } // never let the ident's audio outlive the overlay
   try { prerollVideo.pause(); } catch { /* ignore */ }
   prerollVideo.removeAttribute('src');
   try { prerollVideo.load(); } catch { /* ignore */ }
@@ -4886,10 +4887,20 @@ function maybeStartPreroll({ resumePositionMs = 0, autoPlayNext = false, retry =
   prerollEl.addEventListener('click', session.onContainerClick);
   document.addEventListener('keydown', session.onKey, true);
   prerollEl.hidden = false;
-  prerollVideo.muted = true;
+  // Unmuted by default — this start was user-gesture initiated and the ident carries a
+  // stereo AAC track. Fallback chain: try unmuted → on rejection retry muted once → if
+  // that also rejects, tear the intro down silently and proceed straight to content.
+  prerollVideo.muted = false;
   prerollVideo.src = 'assets/cinelab_intro.mp4';
-  const played = prerollVideo.play();
-  if (played && typeof played.catch === 'function') played.catch(() => teardownPreroll()); // autoplay block / codec error — silent skip
+  const playUnmuted = prerollVideo.play();
+  if (playUnmuted && typeof playUnmuted.catch === 'function') {
+    playUnmuted.catch(() => {
+      prerollVideo.muted = true;
+      const playMuted = prerollVideo.play();
+      if (playMuted && typeof playMuted.catch === 'function') playMuted.catch(() => teardownPreroll());
+      else if (!playMuted) teardownPreroll(); // non-promise play(): treat as failed → content goes on
+    });
+  }
   return true;
 }
 

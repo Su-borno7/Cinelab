@@ -3906,7 +3906,7 @@ test('pre-roll intro shows on a fresh start and defers main playback until Skip'
   const doc = window.document;
   const preroll = doc.querySelector('#preroll');
   assert.equal(preroll.hidden, false, 'intro is visible on a fresh start');
-  assert.equal(doc.querySelector('#preroll-video').muted, true, 'intro is muted for reliable autoplay');
+  assert.equal(doc.querySelector('#preroll-video').muted, false, 'intro plays unmuted (start is user-gesture initiated)');
   assert.equal(doc.querySelector('#preroll-video').getAttribute('src'), 'assets/cinelab_intro.mp4');
   assert.ok(window.__playLog.includes('preroll-video'), 'intro video plays');
   assert.ok(!window.__playLog.includes('player-video'), 'main player is deferred behind the intro');
@@ -3968,4 +3968,46 @@ test('pre-roll intro does NOT play for auto-played next episodes', async () => {
   const played = fake.calls.lastEpisode && (fake.calls.lastEpisode.episode ?? fake.calls.lastEpisode);
   assert.equal(String(played), '2', 'autoplay advanced to episode 2');
   assert.equal(doc.querySelector('#preroll').hidden, true, 'auto-played next episode shows no intro');
+});
+
+test('pre-roll retries muted once when unmuted autoplay is rejected', async () => {
+  const { window } = await boot({
+    prepareWindow(w) {
+      const attempts = [];
+      w.__introAttempts = attempts;
+      w.HTMLMediaElement.prototype.play = function play() {
+        if (this.id === 'preroll-video') {
+          attempts.push({ muted: this.muted });
+          if (!this.muted) return Promise.reject(new Error('autoplay not allowed'));
+          return Promise.resolve(); // muted retry succeeds
+        }
+        return Promise.resolve();
+      };
+    },
+  });
+  await playMovie(window);
+  const doc = window.document;
+  assert.equal(doc.querySelector('#preroll').hidden, false, 'intro stays up after a successful muted retry');
+  assert.equal(doc.querySelector('#preroll-video').muted, true, 'fell back to muted playback');
+  assert.deepEqual(window.__introAttempts.map((a) => a.muted), [false, true], 'unmuted attempt followed by exactly one muted retry');
+});
+
+test('pre-roll tears down silently when both unmuted and muted play are rejected', async () => {
+  const { window } = await boot({
+    prepareWindow(w) {
+      const attempts = [];
+      w.__introAttempts = attempts;
+      w.__playerPlays = 0;
+      w.HTMLMediaElement.prototype.play = function play() {
+        if (this.id === 'preroll-video') { attempts.push({ muted: this.muted }); return Promise.reject(new Error('autoplay not allowed')); }
+        w.__playerPlays += 1;
+        return Promise.resolve();
+      };
+    },
+  });
+  await playMovie(window);
+  const doc = window.document;
+  assert.equal(doc.querySelector('#preroll').hidden, true, 'intro torn down after two rejections — content proceeds');
+  assert.deepEqual(window.__introAttempts.map((a) => a.muted), [false, true], 'one unmuted attempt + one muted retry, no more');
+  assert.ok(window.__playerPlays >= 1, 'main content started without waiting for the intro');
 });
