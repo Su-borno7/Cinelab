@@ -29,6 +29,7 @@ import com.lagradost.cloudstream3.R
 import kotlinx.coroutines.delay
 
 /** Owns the intro player and releases it before allowing content playback. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun PreRollIntro(finishImmediately: Boolean, onFinished: () -> Unit) {
     val context = LocalContext.current
