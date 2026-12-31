@@ -28,6 +28,11 @@ const desktopRoot = path.join(__dirname, '..');
 const artifactsDir = path.join(desktopRoot, 'e2e-artifacts');
 fs.mkdirSync(artifactsDir, { recursive: true });
 
+// Print the resolved Electron binary up front — the first thing to check when
+// the launch fails in CI. (require('electron') prints the dist path.)
+try { console.log('[e2e] electron binary:', require('electron')); }
+catch (e) { console.error('[e2e] electron binary missing:', e && e.message ? e.message : e); }
+
 const WATCHDOG_MS = 150000;
 const userDataCheck = (userData) => path.join(userData, 'store', 'settings.json');
 
@@ -183,6 +188,7 @@ async function introToggle(window) {
     }
   } catch (err) {
     fail('e2e flow', err);
+    if (err && err.stack) console.error(err.stack);
   } finally {
     for (const ctx of [first, second]) {
       if (ctx) { try { await ctx.app.close(); } catch { /* already gone */ } }

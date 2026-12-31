@@ -55,17 +55,37 @@ jobs:
         working-directory: desktop
         run: npm ci --no-audit --no-fund
 
-      - name: Diagnose Electron install (non-fatal)
+      - name: Check Electron binary (annotate if missing)
         working-directory: desktop
         run: |
-          ELECTRON_BIN=$(node -p "require('electron')" 2>&1) || { echo "require('electron') failed: $ELECTRON_BIN"; exit 0; }
-          echo "electron binary at: $ELECTRON_BIN"
-          ls -la "$ELECTRON_BIN" || true
-          ldd "$ELECTRON_BIN" 2>&1 | grep -i "not found" || echo "all shared libraries resolve"
+          set +e
+          BIN=$(node -p "require('electron')" 2>&1); CODE=$?
+          echo "resolve exit: $CODE"
+          echo "resolve output: $BIN"
+          if [ "$CODE" -ne 0 ]; then
+            echo "::warning::electron binary missing after npm ci — attempting install.js"
+            node node_modules/electron/install.js 2>&1 | tail -20
+            BIN=$(node -p "require('electron')" 2>&1); CODE=$?
+            echo "resolve after install attempt: $CODE — $BIN"
+            if [ "$CODE" -ne 0 ]; then
+              echo "$BIN" | while IFS= read -r line; do echo "::error::electron: $line"; done
+              exit 1
+            fi
+          fi
+          ls -la "$BIN" || true
+          ldd "$BIN" 2>&1 | grep -i "not found" && echo "::error::missing shared libraries (see above)" || echo "all shared libraries resolve"
 
       - name: Run E2E smoke under xvfb
         working-directory: desktop
-        run: xvfb-run -a npm run test:e2e
+        run: |
+          set +e
+          xvfb-run -a npm run test:e2e 2>&1 | tee /tmp/e2e.log
+          CODE=${PIPESTATUS[0]}
+          echo "e2e exit code: $CODE"
+          if [ "$CODE" -ne 0 ]; then
+            tail -n 50 /tmp/e2e.log | while IFS= read -r line; do line="${line//%/%25}"; echo "::error::$line"; done
+            exit "$CODE"
+          fi
 
       - name: Upload UI screenshots
         if: always()
