@@ -150,6 +150,7 @@ const DEFAULT_SETTINGS = {
   hardwareAcceleration: true,
   skipIntroSeconds: 0, // 0 = disabled
   autoplayNext: true,
+  playPreRollIntro: true, // play the cinelab pre-roll ident before fresh playback (never on resume/autoplay/retry)
   downloadDir: null, // resolved at runtime
   language: 'en',
   reduceMotion: false,

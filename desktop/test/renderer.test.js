@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null, skipIntroOutro = false } = {}) {
+function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null, skipIntroOutro = false, playPreRollIntro = true, initialProgress = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -42,6 +42,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
   const settings = {
     accent: '#E50914', theme: 'premiere', defaultQuality: 'auto', rememberPosition: true,
     hardwareAcceleration: true, skipIntroSeconds: 0, autoplayNext: true, skipIntroOutro: !!skipIntroOutro,
+    playPreRollIntro: !!playPreRollIntro,
     downloadDir: '/tmp/cinelab-downloads', language: 'en', reduceMotion: false,
     subtitleSize: 100, subtitleColor: '#FFFFFF', jsdelivrProxy: false, checkUpdatesOnLaunch: !!checkUpdatesOnLaunch,
     secretSet: secretSet || {},
@@ -272,7 +273,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       };
     })(),
     progress: (() => {
-      const store = new Map();
+      const store = new Map(Object.entries(initialProgress || {}));
       return {
         get: async (key) => store.get(key) || null,
         set: async (key, positionMs, durationMs) => {
@@ -345,6 +346,7 @@ function attachFakeDocumentPip(w) {
 const unifyJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'unify.js'), 'utf8');
 const sourceHealthJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceHealth.js'), 'utf8');
 const sourceFallbackJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'sourceFallback.js'), 'utf8');
+const prerollIntroJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'lib', 'prerollIntro.js'), 'utf8');
 
 const createdWindows = [];
 after(() => { for (const w of createdWindows) { try { w.close(); } catch { /* ignore */ } } });
@@ -376,6 +378,7 @@ async function boot(opts) {
   window.eval(unifyJs);
   window.eval(sourceHealthJs);
   window.eval(sourceFallbackJs);
+  window.eval(prerollIntroJs);
   window.eval(appJs);
   await flush();
   return { dom, window, fake };
@@ -3290,8 +3293,9 @@ test('player: Space on a focused player button does not toggle playback', async 
   assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player is open');
 
   let mediaCalls = 0;
-  window.HTMLMediaElement.prototype.play = function play() { mediaCalls += 1; return Promise.resolve(); };
-  window.HTMLMediaElement.prototype.pause = function pause() { mediaCalls += 1; };
+  window.__playIds = [];
+  window.HTMLMediaElement.prototype.play = function play() { mediaCalls += 1; window.__playIds.push(this.id); return Promise.resolve(); };
+  window.HTMLMediaElement.prototype.pause = function pause() { mediaCalls += 1; window.__playIds.push('pause:' + this.id); };
 
   const mute = doc.querySelector('#pc-mute');
   mute.focus();
@@ -3300,12 +3304,21 @@ test('player: Space on a focused player button does not toggle playback', async 
   assert.equal(evt.defaultPrevented, false, 'Space must stay available for the focused button activation');
   assert.equal(mediaCalls, 0, 'the global Space shortcut must not hijack a focused player button');
 
-  // control: Space on the non-interactive overlay still toggles playback
+  // Space on the non-interactive overlay skips the pre-roll intro (spec: Space skips),
+  // which tears the intro down and starts the deferred main playback — the global
+  // toggle-play shortcut must not ALSO fire behind the intro.
   const overlay = doc.querySelector('#player-overlay');
   const evt2 = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
   overlay.dispatchEvent(evt2);
   assert.equal(evt2.defaultPrevented, true);
-  assert.equal(mediaCalls, 1, 'Space anywhere else in the player toggles playback');
+  assert.equal(doc.querySelector('#preroll').hidden, true, 'Space skipped the intro');
+  assert.equal(window.__playIds.filter((id) => id === 'player-video').length, 1, 'main playback started exactly once (not behind the intro)');
+  assert.equal(window.__playIds.filter((id) => id === 'pause:preroll-video').length, 1, 'intro video paused during teardown');
+
+  // with the intro gone, Space on the overlay toggles playback again
+  const evt3 = new window.KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+  overlay.dispatchEvent(evt3);
+  assert.equal(window.__playIds.filter((id) => id === 'player-video').length, 2, 'Space toggles playback once the intro is out of the way');
 });
 
 test('modal: focus moves in on open, Tab is trapped, Escape closes and focus returns to the trigger', async () => {
@@ -3861,4 +3874,98 @@ test('no playable streams on every source: toast names the tried providers and R
   assert.ok(fake.calls.loadLinks > callsBefore, 'Retry re-resolved links');
   assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player opened after Retry');
   fake.api.bridge.search = originalSearch;
+});
+
+/* ═══════════ pre-roll intro ═══════════ */
+
+function detailHashForMovie() {
+  return `#/detail/fakeprovider/${encodeURIComponent('https://example.com/movie')}`;
+}
+
+async function playMovie(window) {
+  const doc = window.document;
+  window.location.hash = detailHashForMovie();
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  playBtn.click();
+  await flush();
+}
+
+test('pre-roll intro shows on a fresh start and defers main playback until Skip', async () => {
+  const { window } = await boot({
+    prepareWindow(w) {
+      const origPlay = w.HTMLMediaElement.prototype.play;
+      w.__playLog = [];
+      w.HTMLMediaElement.prototype.play = function play() {
+        w.__playLog.push(this.id || this.tagName);
+        return origPlay.call(this);
+      };
+    },
+  });
+  await playMovie(window);
+  const doc = window.document;
+  const preroll = doc.querySelector('#preroll');
+  assert.equal(preroll.hidden, false, 'intro is visible on a fresh start');
+  assert.equal(doc.querySelector('#preroll-video').muted, true, 'intro is muted for reliable autoplay');
+  assert.equal(doc.querySelector('#preroll-video').getAttribute('src'), 'assets/cinelab_intro.mp4');
+  assert.ok(window.__playLog.includes('preroll-video'), 'intro video plays');
+  assert.ok(!window.__playLog.includes('player-video'), 'main player is deferred behind the intro');
+  // Clicking anywhere on the intro skips it and releases the main player
+  preroll.click();
+  assert.equal(preroll.hidden, true, 'clicking the intro skips it');
+  assert.ok(window.__playLog.includes('player-video'), 'main player starts after the intro ends');
+});
+
+test('pre-roll intro is dismissed with the Skip button', async () => {
+  const { window } = await boot();
+  await playMovie(window);
+  const doc = window.document;
+  assert.equal(doc.querySelector('#preroll').hidden, false);
+  doc.querySelector('#preroll-skip').click();
+  assert.equal(doc.querySelector('#preroll').hidden, true, 'Skip button hides the intro');
+});
+
+test('pre-roll intro is dismissed with the Escape key', async () => {
+  const { window } = await boot();
+  await playMovie(window);
+  const doc = window.document;
+  assert.equal(doc.querySelector('#preroll').hidden, false);
+  doc.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+  assert.equal(doc.querySelector('#preroll').hidden, true, 'Escape skips the intro');
+});
+
+test('pre-roll intro does NOT play when resuming a saved position', async () => {
+  const { window } = await boot({
+    initialProgress: {
+      'fakeprovider:https://example.com/movie': { positionMs: 300000, durationMs: 7200000, at: Date.now() },
+    },
+  });
+  await playMovie(window);
+  assert.equal(window.document.querySelector('#preroll').hidden, true, 'resume > 0 shows no intro');
+});
+
+test('pre-roll intro does NOT play when the Settings toggle is off', async () => {
+  const { window } = await boot({ playPreRollIntro: false });
+  await playMovie(window);
+  assert.equal(window.document.querySelector('#preroll').hidden, true, 'toggle off skips the intro');
+});
+
+test('pre-roll intro does NOT play for auto-played next episodes', async () => {
+  const { window, fake } = await boot();
+  const doc = window.document;
+  window.location.hash = `#/detail/fakeprovider/${encodeURIComponent('https://example.com/series')}`;
+  await flush();
+  const epButtons = doc.querySelectorAll('.episode-btn');
+  assert.equal(epButtons.length, 2, 'episodes render');
+  epButtons[0].click();
+  await flush();
+  assert.equal(doc.querySelector('#preroll').hidden, false, 'fresh episode start shows the intro');
+  // Dismiss the intro so the video element is controllable, then simulate the episode ending
+  doc.querySelector('#preroll-skip').click();
+  const videoEl = doc.querySelector('#player-video');
+  videoEl.dispatchEvent(new window.Event('ended'));
+  await flush();
+  const played = fake.calls.lastEpisode && (fake.calls.lastEpisode.episode ?? fake.calls.lastEpisode);
+  assert.equal(String(played), '2', 'autoplay advanced to episode 2');
+  assert.equal(doc.querySelector('#preroll').hidden, true, 'auto-played next episode shows no intro');
 });

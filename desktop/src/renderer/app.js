@@ -2558,6 +2558,13 @@ function episodeSummary(ep) {
 /* ═══════════ playback ═══════════ */
 /** One-shot position hand-off across a fatal-error source switch. Consumed by the next attachSource call. */
 let pendingFallbackResumeMs = null;
+/** One-shot flag: the next openPlayer was started by the autoplay-next-episode chain (no pre-roll). */
+let autoplayNextPending = false;
+/** One-shot flag: the next openPlayer was started by the Retry action after exhaustion (no pre-roll). */
+let retryPending = false;
+/** Active pre-roll intro session (null when idle) + a deferred main-play flag when resolution outlasts the intro. */
+let prerollSession = null;
+let pendingMainPlayAfterPreroll = false;
 
 const player = {
   hls: null,
@@ -2595,6 +2602,8 @@ const player = {
   skippedSkipSegments: new Set(),
   activeSkipSegment: null,
   pipHold: false,          // true while the overlay is closed but a PiP window keeps the media alive
+  autoplayNext: false,     // true for this session when started by the autoplay-next-episode chain
+  retryAttach: false,      // true for this session when started by the Retry action after exhaustion
 };
 const video = $('#player-video');
 video.addEventListener('error', () => {
@@ -2818,7 +2827,7 @@ async function restartTranscodeAt(absSec, opts = {}) {
   renderPlayerSources();
   syncSubtitleTracks(); // restartTranscodeAt wiped tracks — restore the user's subtitle
   if (wasPaused) { setPlayerLoading(false); setPlayIcon(false); return; } // user had paused — arm the new position but don't force play
-  video.play().catch(() => { setPlayerLoading(false); setPlayIcon(!video.paused); });
+  startMainPlaybackOrDefer(); // defers behind an active pre-roll intro
 }
 
 function audioTrackLabel(track, i) {
@@ -2915,7 +2924,7 @@ async function playEpisode(provider, url, d, ep, button) {
   });
 }
 
-async function startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList }) {
+async function startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList, retry = false }) {
   if (button) { button.disabled = true; }
   const dismissResolving = toastLoading('Resolving stream…');
   let session = state.detailSessions.get(detailUrl) || null;
@@ -2942,7 +2951,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
     const detail = failures.map((f) => `${f.provider}${f.error ? ` — ${f.error}` : ''}`).join('; ');
     toastWithAction(`No playable streams found. Tried: ${detail}`, 'Retry', () => {
       if (session) { session.tried = new Set(); session.failures = []; session.pickedSource = null; }
-      return startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList });
+      return startPlayback({ provider, detailUrl, data, episode, title, subtitle, entry, button, episodeList, retry: true });
     }, 15000, 'Retry started');
   };
   try {
@@ -2954,6 +2963,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
       showExhausted('no playable streams');
       return;
     }
+    if (retry) retryPending = true; // consumed synchronously by the openPlayer call below — no pre-roll on retry
     openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources: session ? session.sources : null });
   } catch (err) {
     if (await noteFailureAndSwitch(provider, err)) return;
@@ -3114,13 +3124,18 @@ async function openLocalMedia(url, { title, subtitle } = {}) {
   $('#player-panel').hidden = true;
   $('#pc-download').title = 'Download this stream';
   $('#player-overlay').hidden = false;
+  maybeStartPreroll({ resumePositionMs: 0, autoPlayNext: false, retry: false, local: true }); // fresh local starts may show the intro
   video.src = url;
-  video.play().catch(() => { /* the play listener arms the watchdog; a rejection just leaves pause */ });
+  startMainPlaybackOrDefer(); // defers behind an active pre-roll intro
   setPlayIcon(true);
   pokeHud();
 }
 
 function openPlayer({ provider, detailUrl, data, episode, title, subtitle, entry, links, subtitles, episodeList, sources }) {
+  player.autoplayNext = autoplayNextPending; // one-shot: true only for the autoplay-next-episode chain
+  player.retryAttach = retryPending;         // one-shot: true only for the Retry action after exhaustion
+  autoplayNextPending = false;
+  retryPending = false;
   player.provider = provider;
   player.detailUrl = detailUrl;
   player.data = data;
@@ -4102,6 +4117,13 @@ async function attachSource(link) {
 
   const headers = playerHeaders(link);
 
+  // Pre-roll gate: decide + start the intro BEFORE any heavy probing. Stream
+  // resolution proceeds in parallel behind the intro — never blocked by it.
+  // Consuming the one-shot hand-off here keeps flag semantics identical to before.
+  const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
+  const resumeHintMs = await computeResumeHintMs(oneShot);
+  maybeStartPreroll({ resumePositionMs: resumeHintMs, autoPlayNext: !!player.autoplayNext, retry: oneShot !== null || player.retryAttach === true, local: false });
+
   // ffmpeg sidecar: probe (cached) and route container/audio Chromium can't handle.
   const available = await transcodeAvailable();
   player.transcodeAvailable = !!available;
@@ -4112,14 +4134,8 @@ async function attachSource(link) {
   player.reEncodeVideo = !!(probe && probe.videoCodec && REENCODE_VIDEO_RE.test(String(probe.videoCodec)));
   const mode = available ? pickPlaybackMode(link.url, probe) : 'legacy';
 
-  const oneShot = pendingFallbackResumeMs; pendingFallbackResumeMs = null;
-  let resume = 0;
-  if (oneShot && oneShot > 20000) {
-    resume = oneShot / 1000; // fatal-fallback hand-off — same content, next source; beats provider-scoped storage and rememberPosition
-  } else if (state.settings?.rememberPosition !== false) {
-    const saved = await api.progress.get(player.progressKey);
-    resume = saved && saved.positionMs > 20000 ? saved.positionMs / 1000 : 0;
-  }
+  // Same hint the pre-roll gate used — consumed there, reused here so both agree on freshness.
+  const resume = resumeHintMs / 1000;
 
   // Resume positions must land on the requested second even on origins without byte
   // ranges — native Chromium silently ignores currentTime there. Re-attach through the
@@ -4166,11 +4182,12 @@ async function attachSource(link) {
   }
   renderPlayerSources();
   syncSubtitleTracks(); // attachSource wiped tracks — restore the user's subtitle
-  v.play().catch(() => { setPlayerLoading(false); setPlayIcon(!v.paused); }); // autoplay may need a gesture — stop the spinner, wait for the user
+  startMainPlaybackOrDefer(); // defers behind an active pre-roll intro — never overlapping audio
 }
 
 /** Full player teardown — pause, destroy engines, drop the src, hide the overlay, reset state. */
 async function teardownPlayerMedia() {
+  teardownPreroll({ silent: true }); // idempotent — closePlayer usually got here first
   await video.pause();
   if (player.hls) { player.hls.destroy(); player.hls = null; }
   if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
@@ -4200,6 +4217,7 @@ async function teardownPlayerMedia() {
 
 async function closePlayer() {
   // The overlay is about to stop rendering; the dialog/toast roots must not be trapped inside it.
+  teardownPreroll({ silent: true }); // never force playback when the user leaves or hands off to PiP
   try { setOverlayLayersParked(false); } catch { /* fullscreenchange will move them back */ }
   try { syncFullscreenButton(false); } catch { /* re-confirmed on fullscreenchange */ }
   if ($('#player-overlay').hidden && !pipActiveNow()) return;
@@ -4765,6 +4783,116 @@ video.addEventListener('ended', () => {
   scrobbleCurrent();
   if (state.settings?.autoplayNext && player.episode) playNextEpisode(true);
 });
+/* ═══════════ pre-roll intro ═══════════
+   The cinelab ident plays once per fresh start on a pure-black cover while the
+   main player resolves links, probes transcode needs and buffers behind it —
+   resolution is NEVER blocked. Any failure (missing file, codec error, autoplay
+   block, timeout) tears the intro down silently and content proceeds. */
+const PREROLL_TIMEOUT_MS = 20000; // hard cap — an ident longer than this is treated as broken
+const prerollEl = $('#preroll');
+const prerollVideo = $('#preroll-video');
+const prerollSkipBtn = $('#preroll-skip');
+
+function prerollActive() { return !!prerollSession; }
+
+/** Compute the resume position with the same rules attachSource uses (one-shot hand-off first, then saved progress). */
+async function computeResumeHintMs(oneShot) {
+  if (oneShot && oneShot > 20000) return oneShot;
+  if (state.settings?.rememberPosition !== false) {
+    try {
+      const saved = await api.progress.get(player.progressKey);
+      if (saved && saved.positionMs > 20000) return saved.positionMs;
+    } catch { /* best effort — a failed progress read must never block playback */ }
+  }
+  return 0;
+}
+
+function teardownPreroll({ silent = false } = {}) {
+  const session = prerollSession;
+  if (!session) return;
+  prerollSession = null;
+  clearTimeout(session.safetyTimer);
+  // Detach listeners first, then pause + drop the src — never leave audio or
+  // a stray listener alive on the intro element.
+  prerollVideo.removeEventListener('ended', session.onEnded);
+  prerollVideo.removeEventListener('error', session.onError);
+  prerollSkipBtn.removeEventListener('click', session.onSkipClick);
+  prerollEl.removeEventListener('click', session.onContainerClick);
+  document.removeEventListener('keydown', session.onKey, true);
+  try { prerollVideo.pause(); } catch { /* ignore */ }
+  prerollVideo.removeAttribute('src');
+  try { prerollVideo.load(); } catch { /* ignore */ }
+  prerollEl.hidden = true;
+  const shouldStart = pendingMainPlayAfterPreroll;
+  pendingMainPlayAfterPreroll = false;
+  // Resolution outlasted the intro (or the intro failed): the main player may
+  // have finished attaching while the intro was up — start it now. Exception:
+  // silent teardown (player closed / PiP hand-off) must never force playback.
+  if (!silent && shouldStart) {
+    video.play().catch(() => { setPlayerLoading(false); setPlayIcon(!video.paused); });
+  }
+}
+
+/** Gate the main player's play() behind an active pre-roll. Returns true when playback was deferred. */
+function startMainPlaybackOrDefer() {
+  if (prerollActive()) { pendingMainPlayAfterPreroll = true; return true; }
+  video.play().catch(() => { setPlayerLoading(false); setPlayIcon(!video.paused); });
+  return false;
+}
+
+/**
+ * Start the pre-roll intro when this is a fresh, user-initiated playback and the
+ * Settings toggle is on. Resolution/buffering proceeds in parallel either way —
+ * this only covers the screen. Fails silent: any problem tears the intro down.
+ */
+function maybeStartPreroll({ resumePositionMs = 0, autoPlayNext = false, retry = false, local = false } = {}) {
+  if (prerollActive()) return false;
+  const enabled = state.settings?.playPreRollIntro !== false; // store default is true
+  const decide = window.CinelabPrerollIntro && typeof window.CinelabPrerollIntro.shouldPlayPreRollIntro === 'function'
+    ? window.CinelabPrerollIntro.shouldPlayPreRollIntro
+    : (o) => o.enabled === true && !(Number(o.resumePositionMs) > 0) && o.autoPlayNext !== true && o.retry !== true;
+  if (!decide({ enabled, resumePositionMs, autoPlayNext, retry, local })) return false;
+  if (!prerollEl || !prerollVideo) return false;
+
+  pendingMainPlayAfterPreroll = false;
+  const session = {};
+  session.onEnded = () => teardownPreroll();
+  session.onError = () => teardownPreroll();
+  session.onSkipClick = (e) => { if (e && e.stopPropagation) e.stopPropagation(); teardownPreroll(); };
+  session.onContainerClick = () => teardownPreroll();
+  session.onKey = (e) => {
+    const k = e.key;
+    if (k !== 'Escape' && k !== 'Enter' && k !== ' ' && k !== 'Spacebar') return;
+    // An open modal owns the keyboard — let it have every key.
+    const modalRoot = $('#modal-root');
+    if (modalRoot && !modalRoot.hidden) return;
+    // Focused interactive controls keep Space/Enter for their own activation
+    // (the app's global shortcuts already yield to them) — Escape always skips.
+    if (k !== 'Escape') {
+      const t = e.target;
+      const interactive = t && typeof t.closest === 'function' && t.closest('button, input, select, textarea, [role="button"], [role="slider"]');
+      if (interactive) return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    teardownPreroll();
+  };
+  session.safetyTimer = setTimeout(() => teardownPreroll(), PREROLL_TIMEOUT_MS);
+
+  prerollSession = session; // set before wiring/playing so re-entrant events see it
+  prerollVideo.addEventListener('ended', session.onEnded);
+  prerollVideo.addEventListener('error', session.onError);
+  prerollSkipBtn.addEventListener('click', session.onSkipClick);
+  prerollEl.addEventListener('click', session.onContainerClick);
+  document.addEventListener('keydown', session.onKey, true);
+  prerollEl.hidden = false;
+  prerollVideo.muted = true;
+  prerollVideo.src = 'assets/cinelab_intro.mp4';
+  const played = prerollVideo.play();
+  if (played && typeof played.catch === 'function') played.catch(() => teardownPreroll()); // autoplay block / codec error — silent skip
+  return true;
+}
+
 function updateTimeHud() {
   // Belt and braces: the play/pause glyph is derived from video.paused — events
   // cover transitions, this covers any path that missed one (PiP close, stalls, etc.).
@@ -4844,6 +4972,7 @@ async function playNextEpisode(fromAuto = false) {
   if (!next) { if (!fromAuto) toast('This is the latest episode.', 'info'); return; }
   saveProgressNow();
   const d = await api.bridge.load(player.provider, player.detailUrl).catch(() => null);
+  if (fromAuto) autoplayNextPending = true; // tell openPlayer this is the autoplay-next chain — no pre-roll intro (a manual Next press is user-initiated and may show it)
   await playEpisode(player.provider, player.detailUrl, d || { name: player.title, posterUrl: null, episodes: { None: player.episodeList } }, next, null);
 }
 
@@ -5487,6 +5616,7 @@ async function openLocalTranscoded(job, target, probe) {
   $('#player-panel').hidden = true;
   $('#pc-download').title = 'Download this stream';
   $('#player-overlay').hidden = false;
+  maybeStartPreroll({ resumePositionMs: 0, autoPlayNext: false, retry: false, local: true }); // fresh local transcode may show the intro
   setPlayIcon(true);
   pokeHud();
   await restartTranscodeAt(0);
@@ -6235,6 +6365,7 @@ async function renderSettings() {
     return input;
   })()));
   playback.appendChild(settingRow('Autoplay next episode', 'Start the following episode automatically', toggle(!!settings.autoplayNext, (v) => patchSettings({ autoplayNext: v }))));
+  playback.appendChild(settingRow('Play intro before content', 'Show the cinelab pre-roll on fresh starts — never on resume, auto-next, retries or transcode restarts', toggle(settings.playPreRollIntro !== false, (v) => patchSettings({ playPreRollIntro: v }))));
   playback.appendChild(settingRow('Hardware acceleration', 'Use the GPU for video decode (restart required)', toggle(!!settings.hardwareAcceleration, (v) => patchSettings({ hardwareAcceleration: v }))));
   body.appendChild(playback);
 

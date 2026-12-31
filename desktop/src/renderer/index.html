@@ -16,6 +16,7 @@
 <script src="lib/unify.js" defer></script>
 <script src="lib/sourceHealth.js" defer></script>
 <script src="lib/sourceFallback.js" defer></script>
+<script src="lib/prerollIntro.js" defer></script>
 <script src="lib/homeBreaker.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -410,6 +411,14 @@
     <span>No sound? This stream&rsquo;s audio format may not be supported in-app.</span>
     <button class="btn btn-accent btn-small" id="silence-external">Open externally</button>
     <button class="silence-dismiss" id="silence-dismiss" aria-label="Dismiss">&times;</button>
+  </div>
+
+  <!-- Pre-roll intro: full-player black cover with the cinelab ident. Plays once per
+       fresh start, behind it the main player resolves + buffers in parallel. Any
+       failure (missing file, codec, autoplay block) tears down silently. -->
+  <div class="preroll" id="preroll" hidden>
+    <video id="preroll-video" playsinline muted preload="auto" tabindex="-1"></video>
+    <button class="preroll-skip" id="preroll-skip" type="button">Skip</button>
   </div>
 </div>
 
