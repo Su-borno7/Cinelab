@@ -17,7 +17,7 @@ const { JSDOM } = require('jsdom');
 const html = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'index.html'), 'utf8');
 const appJs = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'app.js'), 'utf8');
 
-function makeFakeApi({ withSecondProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null, skipIntroOutro = false, playPreRollIntro = true, initialProgress = null } = {}) {
+function makeFakeApi({ withSecondProvider = false, withThirdProvider = false, failInitialProviders = false, ffmpeg = false, probe = null, deferProviders = false, emptyProviders = false, installedPlugins = null, linkUrl = null, links = null, updateState = null, secretSet = null, checkUpdatesOnLaunch = false, pluginsUpdateAll = null, skipIntroOutro = false, playPreRollIntro = true, initialProgress = null } = {}) {
   const optsFfmpeg = ffmpeg;
   const probeResult = probe || { durationSec: 7200, audioCodec: 'aac', videoCodec: 'h264' };
   const handlers = { extChanged: null };
@@ -33,6 +33,12 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       },
       ...(withSecondProvider ? [{
         internalName: 'fakeprovider2', name: 'FakeProvider Two', mainUrl: 'https://fake2.example.com',
+        lang: 'en', supportedTypes: ['Movie'], hasMainPage: true,
+        usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
+        instantLinkLoading: false, hasDownloadSupport: false,
+      }] : []),
+      ...(withThirdProvider ? [{
+        internalName: 'fakeprovider3', name: 'FakeProvider Three', mainUrl: 'https://fake3.example.com',
         lang: 'en', supportedTypes: ['Movie'], hasMainPage: true,
         usesWebView: false, providerType: 'Extractor', vpnStatus: 'None',
         instantLinkLoading: false, hasDownloadSupport: false,
@@ -70,7 +76,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
     },
   };
   const calls = {
-    focusApp: 0, loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0, tmdbDiscover: [] };
+    focusApp: 0, loadLinks: 0, lastEpisode: null, load: 0, failLoads: false, recordArgs: [], openExternalUrls: [], updatesInstall: 0, skippedUpdate: null, transcodeUrlCalls: [], transcodeProbeCalls: 0, tmdbDiscover: [], loadsByProvider: {} };
   const updateHandlers = { available: null, ready: null };
   // Tests can override update state before boot() completes (see fake.api.updatesGetState).
   const healthState = { health: {}, lastWorking: {} };
@@ -191,7 +197,7 @@ function makeFakeApi({ withSecondProvider = false, failInitialProviders = false,
       search: async (query, provider, page) => ({
         provider, query, page, hasNext: false, items: [homeItem(11), homeItem(12)],
       }),
-      load: async (provider, url) => { calls.load += 1; if (!url.includes('series') && calls.failLoads) throw new Error('provider exploded'); return url.includes('series') ? seriesLoad : movieLoad; },
+      load: async (provider, url) => { calls.load += 1; (calls.loadsByProvider[provider] ??= []).push(url); if (!url.includes('series') && calls.failLoads) throw new Error('provider exploded'); return url.includes('series') ? seriesLoad : movieLoad; },
       loadLinks: async (provider, data, episode) => {
         calls.loadLinks += 1;
         calls.lastEpisode = episode;
@@ -4010,4 +4016,131 @@ test('pre-roll tears down silently when both unmuted and muted play are rejected
   assert.equal(doc.querySelector('#preroll').hidden, true, 'intro torn down after two rejections — content proceeds');
   assert.deepEqual(window.__introAttempts.map((a) => a.muted), [false, true], 'one unmuted attempt + one muted retry, no more');
   assert.ok(window.__playerPlays >= 1, 'main content started without waiting for the intro');
+});
+
+test('source fallback continues past a provider whose bridge:load throws (plugin returned null) and plays the next source', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true, withThirdProvider: true });
+  const doc = window.document;
+  const sharedUrl = (p) => (p === 'fakeprovider' ? 'https://a.example.com/shared'
+    : p === 'fakeprovider2' ? 'https://b.example.com/shared' : 'https://c.example.com/shared');
+  fake.api.bridge.search = async (query, provider, page) => ({
+    provider, query, page, hasNext: false,
+    items: [{ name: 'Shared Movie', url: sharedUrl(provider), type: 'Movie', posterUrl: null }],
+  });
+  const movieFor = (url) => ({
+    name: 'Shared Movie', url, type: 'Movie', posterUrl: null, year: 2024, duration: 120,
+    kind: 'movie', dataUrl: `${url}/data`,
+  });
+  fake.api.bridge.load = async (provider, url) => {
+    (fake.calls.loadsByProvider[provider] ??= []).push(url);
+    fake.calls.load += 1;
+    if (provider === 'fakeprovider2') {
+      throw new Error(`Error invoking remote method 'bridge:load': Error: plugin returned null for load('fakeprovider2', '${url}')`);
+    }
+    return movieFor(url);
+  };
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'Shared Movie';
+  doc.querySelector('#search-go').click();
+  await flush();
+  const cards = doc.querySelectorAll('#search-results .poster-card');
+  assert.equal(cards.length, 1, 'the same title unifies into one card');
+  assert.equal(doc.querySelector('#search-results .sources-chip')?.textContent, '3 sources');
+  cards[0].click();
+  await flush();
+  assert.match(doc.querySelector('#screen-detail').textContent, /Shared Movie/);
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playBtn, 'play button exists');
+  playBtn.click();
+  await flush();
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'player opened on provider A');
+  assert.deepEqual(fake.calls.loadsByProvider.fakeprovider, ['https://a.example.com/shared'], 'provider A loads on Play');
+
+  const video = doc.querySelector('#player-video');
+  video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  await flush();
+
+  assert.deepEqual(fake.calls.loadsByProvider.fakeprovider2, ['https://b.example.com/shared'], 'provider B was attempted and its error drove the fallback');
+  assert.deepEqual(fake.calls.loadsByProvider.fakeprovider3, ['https://c.example.com/shared'], 'the fallback continued past B to provider C');
+  assert.equal(doc.querySelector('#player-overlay').hidden, false, 'stayed inside the player');
+  const toastText = $toastRootText(doc);
+  assert.match(toastText, /Playing from FakeProvider Three/, 'the winning source is announced');
+  assert.match(toastText, /plugin returned null for load/, 'the underlying cause is shown, cleaned');
+  assert.doesNotMatch(toastText, /failed on every source/, 'no exhaustion message while a working source exists');
+  assert.doesNotMatch(toastText, /Error invoking remote method/, 'the Electron IPC wrapper never leaks');
+  assert.doesNotMatch(toastText, /https?:\/\//, 'upstream URLs never reach the UI');
+  const failed = fake.calls.recordArgs.filter((r) => r && r.ok === false).map((r) => r.provider);
+  assert.ok(failed.includes('fakeprovider') && failed.includes('fakeprovider2'), 'A and B recorded as failed in sourceHealth');
+  assert.ok(!failed.includes('fakeprovider3'), 'the successful source is not marked as failed');
+  // The "Switching to …" status toasts are dismissed, not stacked under the outcome toast.
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(doc.querySelectorAll('#toast-root .toast-loading').length, 0, 'switch status toasts are cleared after settling');
+});
+
+test('when every candidate fails the app reports all of them by clean name and does not leak the resume hand-off', async () => {
+  const { window, fake } = await boot({ withSecondProvider: true, withThirdProvider: true });
+  const doc = window.document;
+  const sharedUrl = (p) => (p === 'fakeprovider' ? 'https://a.example.com/shared'
+    : p === 'fakeprovider2' ? 'https://b.example.com/shared' : 'https://c.example.com/shared');
+  fake.api.bridge.search = async (query, provider, page) => ({
+    provider, query, page, hasNext: false,
+    items: [{ name: 'Shared Movie', url: sharedUrl(provider), type: 'Movie', posterUrl: null }],
+  });
+  const movieFor = (url) => ({
+    name: 'Shared Movie', url, type: 'Movie', posterUrl: null, year: 2024, duration: 120,
+    kind: 'movie', dataUrl: `${url}/data`,
+  });
+  fake.api.bridge.load = async (provider, url) => {
+    (fake.calls.loadsByProvider[provider] ??= []).push(url);
+    fake.calls.load += 1;
+    if (provider === 'fakeprovider2') {
+      throw new Error(`Error invoking remote method 'bridge:load': Error: plugin returned null for load('fakeprovider2', '${url}')`);
+    }
+    if (provider === 'fakeprovider3') return null; // bridge.load answered null — the "no data" shape
+    return movieFor(url);
+  };
+  window.location.hash = '#/search';
+  await flush();
+  doc.querySelector('#search-input').value = 'Shared Movie';
+  doc.querySelector('#search-go').click();
+  await flush();
+  const cards = doc.querySelectorAll('#search-results .poster-card');
+  assert.equal(cards.length, 1, 'the same title unifies into one card');
+  cards[0].click();
+  await flush();
+  const playBtn = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playBtn, 'play button exists');
+  playBtn.click();
+  await flush();
+
+  const video = doc.querySelector('#player-video');
+  video.dispatchEvent(new window.Event('error'));
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(doc.querySelector('#player-overlay').hidden, true, 'the player closed after exhaustion');
+  assert.deepEqual(fake.calls.loadsByProvider.fakeprovider2, ['https://b.example.com/shared'], 'candidate B was attempted');
+  assert.deepEqual(fake.calls.loadsByProvider.fakeprovider3, ['https://c.example.com/shared'], 'candidate C was attempted too');
+  const failed = fake.calls.recordArgs.filter((r) => r && r.ok === false).map((r) => r.provider);
+  for (const p of ['fakeprovider', 'fakeprovider2', 'fakeprovider3']) {
+    assert.ok(failed.includes(p), `${p} is marked tried-and-failed in sourceHealth`);
+  }
+  const toastText = $toastRootText(doc);
+  assert.match(toastText, /This stream failed on every source \(FakeProvider, FakeProvider Two, FakeProvider Three\) — choose a source\./, 'the exhaustion message names every failed provider');
+  assert.doesNotMatch(toastText, /Error invoking remote method/, 'the Electron IPC wrapper never leaks');
+  assert.doesNotMatch(toastText, /https?:\/\//, 'upstream URLs never reach the UI');
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  assert.equal(doc.querySelectorAll('#toast-root .toast-loading').length, 0, 'switch status toasts are cleared after settling');
+
+  // A fresh, unrelated play must NOT inherit a stale resume hand-off (retry one-shot) from the dead fallback.
+  const playAgain = [...doc.querySelectorAll('#screen-detail button')].find((b) => /Play/.test(b.textContent));
+  assert.ok(playAgain, 'play button is back after close');
+  playAgain.click();
+  await flush();
+  await flush();
+  assert.equal(doc.querySelector('#preroll').hidden, false, 'pre-roll intro is offered on a fresh start — no stale one-shot leaked');
 });

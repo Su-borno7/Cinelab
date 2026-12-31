@@ -771,11 +771,18 @@ function heroYearLabel(year) {
 /* ═══════════ shared helpers ═══════════ */
 /** Electron prefixes main-process errors with "Error invoking remote method '…': Error:". */
 function cleanBridgeError(err) {
-  const message = String((err && err.message) || err || 'Unknown error')
-    .replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+  let message = String((err && err.message) || err || 'Unknown error')
+    // Electron wraps renderer-invoked IPC failures as
+    // "Error invoking remote method 'channel': Error: <cause>" — never leak the wrapper.
+    .replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '');
   if (/No provider '.*' is loaded/.test(message)) return 'This provider is not loaded. Reload extensions in the Extensions tab.';
-  if (/timed out/i.test(message)) return 'The provider took too long to answer.';
-  return message;
+  if (/timed?\s*out/i.test(message)) return 'The provider took too long to answer.';
+  // Upstream URLs must never reach the UI either — the cause stays readable without leaking hosts.
+  message = message
+    .replace(/(?:https?|ftp):\/\/[^\s'"<>)\]]+/gi, '[source]')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return message || 'Unknown error';
 }
 
 /** Run `worker` over `items` with at most `limit` in flight at once. */
@@ -2558,6 +2565,8 @@ function episodeSummary(ep) {
 /* ═══════════ playback ═══════════ */
 /** One-shot position hand-off across a fatal-error source switch. Consumed by the next attachSource call. */
 let pendingFallbackResumeMs = null;
+/** Providers attempted (and failed) during the most recent in-player fatal fallback — for the exhaustion toast. */
+let lastRedirectFailures = [];
 /** One-shot flag: the next openPlayer was started by the autoplay-next-episode chain (no pre-roll). */
 let autoplayNextPending = false;
 /** One-shot flag: the next openPlayer was started by the Retry action after exhaustion (no pre-roll). */
@@ -2938,7 +2947,7 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
     try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
     if (session) {
       session.failures = session.failures || [];
-      session.failures.push({ provider: failedProvider, error: String((reason && reason.message) || reason || 'no playable streams') });
+      session.failures.push({ provider: failedProvider, error: cleanBridgeError(reason || 'no playable streams') });
     }
     if (!session) return false;
     return fallbackToNextSource(failedProvider, detailUrl);
@@ -2982,20 +2991,38 @@ async function startPlayback({ provider, detailUrl, data, episode, title, subtit
  * attempt does not protect a failing source — it counts as tried too.
  */
 /**
+ * Clean, de-duplicated display names for the providers that failed during the
+ * current fatal handler — never raw IPC errors or URLs.
+ */
+function exhaustionSourceNames(failedProvider) {
+  const names = [...new Set((lastRedirectFailures.length ? lastRedirectFailures : [failedProvider]).map(providerDisplayName))];
+  return names.join(', ');
+}
+
+/**
  * Automatic redirect to a better/working source, staying inside the player.
- * The failed provider is marked tried, the next-ranked source for the title is
- * re-resolved in place (same title, same position) via the same machinery as
- * the manual "Switch provider" panel. Returns true when a redirect started;
- * the caller falls back to the detail-screen path when this returns false.
+ * Walks EVERY untried ranked candidate in order (same machinery as the manual
+ * "Switch provider" panel) until one succeeds or none remains. Each failing
+ * candidate is marked tried and recorded as unhealthy before the next one is
+ * attempted, so a dead source is never re-picked in this pass. Returns true
+ * when a redirect started; the caller falls back to the detail-screen path
+ * when this returns false. The one-shot resume hand-off survives failed
+ * attempts and is cleared the moment the outcome is known, so it can never
+ * leak into an unrelated play.
  */
 async function tryRedirectToBetterSource(failedProvider, detailUrl, resumeMs) {
+  lastRedirectFailures = [failedProvider];
+  // One-shot; 0 → attachSource uses normal resume rules. attachSource clears it on
+  // consumption; we re-set it before every attempt and clear it on exhaustion.
+  const resumeHintMs = Number.isFinite(resumeMs) && resumeMs > 20000 ? resumeMs : 0;
+  pendingFallbackResumeMs = resumeHintMs;
   let session = state.detailSessions.get(detailUrl) || null;
   if (!session || !Array.isArray(session.sources) || session.sources.length < 2) {
     // Shelf/library plays may not have a session — synthesize one from the sources the card carried.
     const siblings = player.sources && player.sources.length
       ? player.sources
       : (player.data && Array.isArray(player.data._sources) ? player.data._sources : null);
-    if (!siblings || siblings.length < 2) return false;
+    if (!siblings || siblings.length < 2) { pendingFallbackResumeMs = null; return false; }
     session = { title: player.title || '', sources: siblings.slice(), tried: new Set([failedProvider]), pickedSource: null };
     rememberDetailSession(session);
   } else {
@@ -3011,28 +3038,33 @@ async function tryRedirectToBetterSource(failedProvider, detailUrl, resumeMs) {
   const ranked = window.CinelabSourceHealth
     ? window.CinelabSourceHealth.rankSources(session.sources, cacheKey, health, lastWorking)
     : session.sources.slice();
-  const priorTried = new Set(session.tried);
-  priorTried.delete(failedProvider); // nextSource excludes the failed one explicitly
-  const next = window.CinelabSourceFallback && typeof window.CinelabSourceFallback.nextSource === 'function'
-    ? window.CinelabSourceFallback.nextSource(ranked, failedProvider, priorTried)
-    : ranked.find((s) => s.apiName !== failedProvider && !(session.tried || new Set()).has(s.apiName));
-  if (!next) return false;
-  session.pickedSource = null; // the manual pick just failed — outrank nothing
+  session.pickedSource = null; // a failing manual pick is outranked — manual preference no longer applies
   session.fallbackTo = null;
-  const target = { apiName: next.apiName, url: next.url, quality: next.quality, year: next.year, name: next.name };
-  pendingFallbackResumeMs = resumeMs > 20000 ? resumeMs : 0; // one-shot; 0 → attachSource uses normal resume rules
-  try {
-    const switched = await switchPlayerProvider(target);
-    if (switched) {
-      toast(`Playing from ${providerDisplayName(target.apiName)}`, 'success');
-      return true;
+  for (const candidate of ranked) {
+    if (!candidate || candidate.apiName == null) continue;
+    const name = candidate.apiName;
+    if (name === failedProvider) continue; // the source that just died is never re-attempted in this pass
+    if ((session.tried || new Set()).has(name)) continue; // known-bad — never re-attempt
+    const target = { apiName: name, url: candidate.url, quality: candidate.quality, year: candidate.year, name: candidate.name };
+    // Mark tried up front — an exception must never leave a dead source eligible.
+    session.tried = new Set([...(session.tried || []), name]);
+    pendingFallbackResumeMs = resumeHintMs; // keep the hand-off alive across failed attempts
+    let switched = false;
+    try {
+      switched = await switchPlayerProvider(target);
+    } catch (err) {
+      console.warn('in-player redirect failed', err);
+      switched = false;
     }
-    session.tried = new Set([...(session.tried || []), target.apiName]); // don't re-pick a source we just failed on
-    return false; // switchPlayerProvider toasts its own reason; caller falls back to the detail-screen path
-  } catch (err) {
-    console.warn('in-player redirect failed', err);
-    return false;
+    if (switched) {
+      toast(`Playing from ${providerDisplayName(name)}`, 'success');
+      return true; // attachSource consumed the one-shot hand-off
+    }
+    lastRedirectFailures.push(name);
+    try { api.sourceHealth?.record({ provider: name, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
   }
+  pendingFallbackResumeMs = null; // every remaining candidate failed — no hint outlives this handler
+  return false; // caller falls back to the detail-screen path
 }
 
 async function handleFatalPlayback() {
@@ -3059,6 +3091,7 @@ async function handleFatalPlayback() {
   }
   const failedProvider = player.provider;
   const detailUrl = player.detailUrl;
+  lastRedirectFailures = [failedProvider];
   const redirectResumeMs = Number.isFinite(posMs) && posMs > 0 ? posMs : 0;
   try { api.sourceHealth?.record({ provider: failedProvider, ok: false })?.catch(() => {}); } catch { /* health non-fatal */ }
   try {
@@ -3070,9 +3103,12 @@ async function handleFatalPlayback() {
     console.warn('source redirect errored', err); // fall through to the detail-screen path
   }
   closePlayer();
+  // The message is only reached when every candidate in the in-player pass was
+  // tried and failed (nothing left to rank) — name them, cleaned.
+  const exhaustionMessage = `This stream failed on every source (${exhaustionSourceNames(failedProvider)}) — choose a source.`;
   fallbackToNextSource(failedProvider, detailUrl).then((switched) => {
-    if (!switched) toast('This stream failed on every source — choose a source.', 'error', 6000);
-  }).catch(() => { toast('This stream failed on every source — choose a source.', 'error', 6000); });
+    if (!switched) toast(exhaustionMessage, 'error', 6000);
+  }).catch(() => { toast(exhaustionMessage, 'error', 6000); });
 }
 
 /**
@@ -3549,7 +3585,7 @@ async function switchPlayerProvider(target) {
   if (!target || !target.apiName || target.apiName === player.provider) return false;
   saveProgressNow(); // persist position under the OUTGOING provider's key before it changes
   const resumeMs = Math.floor(absoluteCurrentSec() * 1000); // absolute — includes any transcode offset
-  toast(`Switching to ${providerDisplayName(target.apiName)}…`, 'info');
+  const dismissSwitchToast = toastLoading(`Switching to ${providerDisplayName(target.apiName)}…`);
   try {
     const d = await api.bridge.load(target.apiName, target.url);
     if (!d) throw new Error('No data from that source');
@@ -3595,6 +3631,7 @@ async function switchPlayerProvider(target) {
     }
     if (player.hls) { player.hls.destroy(); player.hls = null; }
     if (player.dash) { try { player.dash.destroy(); } catch { /* ignore */ } player.dash = null; }
+    dismissSwitchToast(); // the "Switching…" status is over — the new source is taking over
     player.provider = target.apiName;
     player.detailUrl = target.url;
     player.data = data;
@@ -3613,7 +3650,8 @@ async function switchPlayerProvider(target) {
     player.failureHandled = false; // a source switch starts a fresh attempt
     return true;
   } catch (err) {
-    toast(`Couldn’t switch source: ${err.message || err}`, 'error');
+    dismissSwitchToast(); // never stack a stale "Switching…" under the failure toast
+    toast(`Couldn’t switch source: ${cleanBridgeError(err)}`, 'error');
     return false;
   }
 }
