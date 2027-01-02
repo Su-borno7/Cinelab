@@ -46,7 +46,7 @@ function stubFetch(routes, calls) {
 function tmdbFixtures(match) {
   return [
     // The repository key fetch fails, so these exercise the manual-key fallback.
-    ['raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key', jsonResponse({}, 404)],
+    ['raw.githubusercontent.com/Su-borno7/cinelab/main/tmdb.key', jsonResponse({}, 404)],
     ['/search/multi', jsonResponse({ results: [{
       id: 42, media_type: 'tv', name: match, first_air_date: '2019-01-01', vote_average: 8.8,
     }] })],

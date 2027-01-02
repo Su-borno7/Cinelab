@@ -16,7 +16,7 @@ const MAX_PLUGIN_BYTES = 128 * 1024 * 1024; // .cs3 files are small; guard anywa
 const MAX_REDIRECTS = 10;
 
 const DESKTOP_UA =
-  'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
+  'Cinelab/1.0.0 (+https://github.com/Su-borno7/cinelab)';
 
 /** Error text that names the URL with its query stripped — a query string may carry
  *  API keys (TMDB api_key=…), and error text reaches logs and renderer toasts. */

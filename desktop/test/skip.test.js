@@ -51,7 +51,7 @@ function stubFetch(routes, calls) {
 
 function tmdbSearchFixture(results, calls) {
   return [
-    ['raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key', jsonResponse({}, 404)],
+    ['raw.githubusercontent.com/Su-borno7/cinelab/main/tmdb.key', jsonResponse({}, 404)],
     ['/search/multi', jsonResponse({ results })],
   ];
 }

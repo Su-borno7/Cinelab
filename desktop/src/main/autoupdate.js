@@ -2,7 +2,7 @@
 /**
  * Cinelab — background auto-update backed by electron-updater.
  *
- * The GitHub release (Su-borno7/Cinelab) is the update feed. electron-builder
+ * The GitHub release (Su-borno7/cinelab) is the update feed. electron-builder
  * emits latest.yml / latest-linux.yml (and .blockmap files for differential
  * downloads) at package time because package.json sets build.publish to the
  * GitHub repo; release-desktop.yml uploads those files alongside the
@@ -35,7 +35,7 @@ const { compareVersions } = require('./version');
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000; // launch + every hour while running
 const CHECK_TIMEOUT_MS = 15_000;
-const RELEASES_URL = 'https://github.com/Su-borno7/Cinelab/releases';
+const RELEASES_URL = 'https://github.com/Su-borno7/cinelab/releases';
 const TAG_PREFIX = 'desktop-v';
 // The repo publishes BOTH android-v* and desktop-v* releases, and GitHub's
 // "latest release" is repo-wide — so the built-in GitHub provider would chase

@@ -1,6 +1,6 @@
 name: Deploy website (GitHub Pages)
 
-# Publishes website/ to https://su-borno7.github.io/Cinelab/ on every push
+# Publishes website/ to https://su-borno7.github.io/cinelab/ on every push
 # that touches the site.
 #
 # NOTE: no APK is staged into the artifact anymore. The Android version is

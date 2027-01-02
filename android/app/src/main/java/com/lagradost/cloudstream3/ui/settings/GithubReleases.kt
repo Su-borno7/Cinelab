@@ -45,7 +45,7 @@ object GithubReleases : GithubRepository {
     )
 
     const val APK_USERNAME = "Su-borno7"
-    const val APK_REPOSITORY = "Cinelab"
+    const val APK_REPOSITORY = "cinelab"
     const val APK_PRERELEASE = "pre-release"
     const val APK_CONTENT_TYPE = "application/vnd.android.package-archive"
 
@@ -74,7 +74,7 @@ object GithubReleases : GithubRepository {
         val statusSuffix = code?.let { " (HTTP $it)" }.orEmpty()
         return Exception(
             if (rateLimited) {
-                "GitHub’s update limit was reached for this network (shared IPs run out of free requests)$statusSuffix. Try again in a bit, or download the APK from github.com/Su-borno7/Cinelab/releases."
+                "GitHub’s update limit was reached for this network (shared IPs run out of free requests)$statusSuffix. Try again in a bit, or download the APK from github.com/Su-borno7/cinelab/releases."
             } else {
                 "GitHub returned an unreadable response$statusSuffix while checking for updates. Check your connection and try again."
             }

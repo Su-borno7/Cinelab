@@ -26,7 +26,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const DESKTOP_UA = 'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
+const DESKTOP_UA = 'Cinelab/1.0.0 (+https://github.com/Su-borno7/cinelab)';
 
 const PROBE_URL = 'https://raw.githubusercontent.com/github/gitignore/main/Node.gitignore';
 const PROBE_TIMEOUT_MS = 5_000;

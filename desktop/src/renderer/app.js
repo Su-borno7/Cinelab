@@ -6557,7 +6557,7 @@ async function renderSettings() {
     const wrap = el('div', 'update-check');
     const b = el('button', 'btn btn-small btn-ghost', 'Check for updates');
     const status = el('div', 'setting-hint');
-    const RELEASES_PAGE = 'https://github.com/Su-borno7/Cinelab/releases';
+    const RELEASES_PAGE = 'https://github.com/Su-borno7/cinelab/releases';
     b.onclick = async () => {
       b.disabled = true;
       b.textContent = 'Checking…';
@@ -6692,7 +6692,7 @@ const goBack = () => {
 $('#tb-back').addEventListener('click', goBack);
 $('#tb-min').addEventListener('click', () => api.window.minimize());
 $('#tb-close').addEventListener('click', () => api.window.close());
-const REPORT_ISSUE_URL = 'https://github.com/Su-borno7/Cinelab/issues/new';
+const REPORT_ISSUE_URL = 'https://github.com/Su-borno7/cinelab/issues/new';
 $('#tb-report').addEventListener('click', async () => {
   let url = REPORT_ISSUE_URL;
   try {
@@ -7041,7 +7041,7 @@ function renderUpdateReadyCard(card, close, payload) {
       }
       return;
     }
-    try { api.openExternal((payload && payload.url) || 'https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ }
+    try { api.openExternal((payload && payload.url) || 'https://github.com/Su-borno7/cinelab/releases'); } catch { /* ignore */ }
     close();
   };
   actions.append(later, primary);
@@ -7085,7 +7085,7 @@ function failOpenUpdatePrompt(message) {
     card.appendChild(el('div', 'setting-hint', 'You can download the installer manually — your library and settings stay untouched.'));
     const actions = el('div', 'modal-actions');
     const dl = el('button', 'btn btn-ghost', 'Download installer');
-    dl.onclick = () => { try { api.openExternal(`https://github.com/Su-borno7/Cinelab/releases`); } catch { /* ignore */ } close(); };
+    dl.onclick = () => { try { api.openExternal(`https://github.com/Su-borno7/cinelab/releases`); } catch { /* ignore */ } close(); };
     const dismiss = el('button', 'btn btn-accent', 'Dismiss');
     dismiss.onclick = close;
     actions.append(dl, dismiss);
@@ -7094,7 +7094,7 @@ function failOpenUpdatePrompt(message) {
   }
   // No prompt open and none coming — keep the failure actionable instead of a bare error toast.
   toastWithAction(`Background update failed: ${message}`, 'Download installer',
-    () => { try { api.openExternal('https://github.com/Su-borno7/Cinelab/releases'); } catch { /* ignore */ } },
+    () => { try { api.openExternal('https://github.com/Su-borno7/cinelab/releases'); } catch { /* ignore */ } },
     15000, 'Opening the releases page…');
 }
 

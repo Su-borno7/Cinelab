@@ -52,7 +52,7 @@ Cinelab for Android (`com.cinelab.app`):
   stored as a sensitive credential like the TMDB/Trakt keys). Results are most-downloaded first
   with rating/download counts; one click downloads and attaches. External tracks are session-only
   and removable with an ✕. SRT/ASS are converted to WebVTT by the same pipeline as provider subs.
-- **In-app updater** points at `Su-borno7/Cinelab` GitHub releases — installing
+- **In-app updater** points at `Su-borno7/cinelab` GitHub releases — installing
   `android-v*` releases delivers updates inside the app.
 - Settings → About links to this repository.
 - **Reproducible public release build** — signed with the public keystore committed at
@@ -299,9 +299,9 @@ TMDB artwork is © TMDB and used under their terms — always load live from ima
 
 | Platform | Latest | Artifact (current published file names) |
 |----------|--------|----------|
-| Android phones, tablets & Android TV | [`android-v1.0.32`](https://github.com/Su-borno7/Cinelab/releases/tag/android-v1.0.32) | `Cinelab-1.0.32-android.apk` |
-| Linux    | [`desktop-v1.0.33`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-linux-x86_64.AppImage` |
-| Windows  | [`desktop-v1.0.33`](https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-win-x64.exe` |
+| Android phones, tablets & Android TV | [`android-v1.0.32`](https://github.com/Su-borno7/cinelab/releases/tag/android-v1.0.32) | `Cinelab-1.0.32-android.apk` |
+| Linux    | [`desktop-v1.0.33`](https://github.com/Su-borno7/cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-linux-x86_64.AppImage` |
+| Windows  | [`desktop-v1.0.33`](https://github.com/Su-borno7/cinelab/releases/tag/desktop-v1.0.33) | `Cinelab-1.0.33-win-x64.exe` |
 
 > **Rename note:** the project was rebranded *Skystream → Cinelab*. The published
 > `android-v1.0.5` / `desktop-v1.0.3` releases were built from the pre-rename

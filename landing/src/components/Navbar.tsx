@@ -65,7 +65,7 @@ export default function Navbar() {
 
         <div className="flex items-center gap-2.5">
           <a
-            href="https://github.com/Su-borno7/Cinelab"
+            href="https://github.com/Su-borno7/cinelab"
             target="_blank"
             rel="noreferrer"
             className="hidden rounded-full px-3 py-2 text-[13px] font-medium text-muted transition-colors hover:text-paper md:block"

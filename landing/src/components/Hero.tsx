@@ -74,7 +74,7 @@ export default function Hero() {
                   Download Cinelab
                 </a>
                 <a
-                  href="https://github.com/Su-borno7/Cinelab"
+                  href="https://github.com/Su-borno7/cinelab"
                   target="_blank"
                   rel="noreferrer"
                   className="group inline-flex items-center gap-2.5 rounded-full border border-line px-6 py-3.5 text-base font-semibold text-paper transition-all duration-300 hover:border-accent-500/60 hover:text-accent-400 active:scale-[0.98]"

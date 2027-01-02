@@ -10,7 +10,7 @@
  * it can extract it either way.
  *
  * Resolution order (the first non-empty result wins):
- *   1. `https://raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key`
+ *   1. `https://raw.githubusercontent.com/Su-borno7/cinelab/main/tmdb.key`
  *      — plain text, one line, cached in memory (6 h TTL)
  *   2. the user's manually configured key (Settings → Explore & tracking)
  *      — fallback when the repository fetch fails or returns something unusable
@@ -25,11 +25,11 @@ const fs = require('fs');
 const path = require('path');
 
 const DESKTOP_UA =
-  'Cinelab/1.0.0 (+https://github.com/Su-borno7/Cinelab)';
+  'Cinelab/1.0.0 (+https://github.com/Su-borno7/cinelab)';
 
 const TMDB_KEY_URL =
   process.env.CINELAB_TMDB_KEY_URL ||
-  'https://raw.githubusercontent.com/Su-borno7/Cinelab/main/tmdb.key';
+  'https://raw.githubusercontent.com/Su-borno7/cinelab/main/tmdb.key';
 
 /** The key baked into release installers by CI (resources/tmdb.key), or null. */
 let baked; // undefined = not evaluated yet; null = no baked key

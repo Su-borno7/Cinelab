@@ -52,7 +52,7 @@ class FakeUpdater {
 
 const silentLog = { log() {}, warn() {}, error() {}, debug() {} };
 const fakeWindow = {};
-const AVAILABLE = { status: 'update-available', version: '1.1.0', current: '1.0.10', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' };
+const AVAILABLE = { status: 'update-available', version: '1.1.0', current: '1.0.10', url: 'https://github.com/Su-borno7/cinelab/releases/tag/desktop-v1.1.0' };
 
 function makeUpdater(rest = {}) {
   const { platform = 'win32', env = {}, isPackaged = true, dialogResponse = null, discovery = AVAILABLE, updaterFails = null, userDataDir = '/tmp/cinelab-test-userdata' } = rest;
@@ -126,7 +126,7 @@ test('throttled discovery passes through untouched (renderer renders the classic
 });
 
 test('throttled discovery with a newer cached release still opens the self-update', async () => {
-  const discovery = { status: 'throttled', retryAt: 123, lastResult: { version: '1.1.0', url: 'https://github.com/Su-borno7/Cinelab/releases/tag/desktop-v1.1.0' } };
+  const discovery = { status: 'throttled', retryAt: 123, lastResult: { version: '1.1.0', url: 'https://github.com/Su-borno7/cinelab/releases/tag/desktop-v1.1.0' } };
   const { updater, fake } = makeUpdater({ discovery });
   const res = await updater.check({ auto: true });
   assert.equal(res.status, 'update-available');

@@ -40,7 +40,7 @@ import java.io.InputStreamReader
 
 object InAppUpdater {
     private const val GITHUB_USER_NAME = "Su-borno7"
-    private const val GITHUB_REPO = "Cinelab"
+    private const val GITHUB_REPO = "cinelab"
 
     private const val PRERELEASE_PACKAGE_NAME = "com.cinelab.app.prerelease"
     private const val LOG_TAG = "InAppUpdater"

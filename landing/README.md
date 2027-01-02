@@ -1,6 +1,6 @@
 # Cinelab website — source
 
-Source for the site deployed at <https://su-borno7.github.io/Cinelab/> (GitHub Pages).
+Source for the site deployed at <https://su-borno7.github.io/cinelab/> (GitHub Pages).
 
 Vite + React 19 + Tailwind CSS v4, built as a single HTML file (`vite-plugin-singlefile`).
 

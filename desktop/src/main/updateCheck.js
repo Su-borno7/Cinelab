@@ -3,7 +3,7 @@
  * Cinelab — desktop update check (port of the Android updater's semantics).
  *
  * Source of truth for releases:
- *   GET https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30
+ *   GET https://api.github.com/repos/Su-borno7/cinelab/releases?per_page=30
  * (paged up to MAX_PAGES pages deep when page 1 holds no qualifying desktop
  * release — android-v* releases can occupy the first pages)
  * Only non-draft, non-prerelease releases tagged `desktop-v*` with a platform
@@ -29,7 +29,7 @@ const fs = require('fs');
 const path = require('path');
 const { compareVersions } = require('./version');
 
-const ENDPOINT = 'https://api.github.com/repos/Su-borno7/Cinelab/releases?per_page=30';
+const ENDPOINT = 'https://api.github.com/repos/Su-borno7/cinelab/releases?per_page=30';
 const MAX_PAGES = 5; // desktop releases are a small fraction of the repo's releases — page far enough to find them
 const TIMEOUT_MS = 10_000;
 const THROTTLE_MS = 60 * 60 * 1000; // automatic (background) checks only — manual checks always reach the network
@@ -84,7 +84,7 @@ function latestDesktopRelease(releases, platform) {
     if (typeof r.tag_name !== 'string' || !r.tag_name.startsWith(TAG_PREFIX)) continue;
     const version = r.tag_name.slice(TAG_PREFIX.length);
     if (!version) continue;
-    usable.push({ version, url: typeof r.html_url === 'string' ? r.html_url : 'https://github.com/Su-borno7/Cinelab/releases', assets: Array.isArray(r.assets) ? r.assets : [] });
+    usable.push({ version, url: typeof r.html_url === 'string' ? r.html_url : 'https://github.com/Su-borno7/cinelab/releases', assets: Array.isArray(r.assets) ? r.assets : [] });
   }
   usable.sort((a, b) => compareVersions(b.version, a.version));
   for (const candidate of usable) {

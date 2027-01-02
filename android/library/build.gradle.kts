@@ -143,7 +143,7 @@ dokka {
 
             sourceLink {
                 localDirectory = file("..")
-                remoteUrl("https://github.com/Su-borno7/Cinelab/tree/main")
+                remoteUrl("https://github.com/Su-borno7/cinelab/tree/main")
                 remoteLineSuffix = "#L"
             }
         }

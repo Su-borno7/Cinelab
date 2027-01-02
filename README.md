@@ -157,7 +157,7 @@ so a bad tag can never produce an update that prompts forever without shipping.
 ### Share relay (csshare deep links)
 
 Chat apps only linkify `https://` URLs, so shared items point at
-`https://su-borno7.github.io/Cinelab/share/?to=<url-encoded csshare:…>`. The page
+`https://su-borno7.github.io/cinelab/share/?to=<url-encoded csshare:…>`. The page
 hand-offs to the `csshare:` scheme the app registers — and only to that scheme
 (anything else shows "invalid or expired" and gets no redirect). It is published from
 `website/share/` by `.github/workflows/deploy-pages.yml` (runs on pushes touching
@@ -166,9 +166,9 @@ hand-offs to the `csshare:` scheme the app registers — and only to that scheme
 Test links:
 
 - Valid (hands off to the app):
-  `https://su-borno7.github.io/Cinelab/share/?to=csshare%3AdGVzdA%3D%3D%3F0`
+  `https://su-borno7.github.io/cinelab/share/?to=csshare%3AdGVzdA%3D%3D%3F0`
 - Rejected (renders the error, no redirect):
-  `https://su-borno7.github.io/Cinelab/share/?to=https%3A%2F%2Fexample.com`
+  `https://su-borno7.github.io/cinelab/share/?to=https%3A%2F%2Fexample.com`
 
 Use the deployed page only — the desktop build does not register the `csshare:` scheme.
 
